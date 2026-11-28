@@ -36,7 +36,7 @@ A run is **delegated** when its prompt says `Delegated run`. Nobody is in the se
 2. **Fetch** the issue and its comments, and state its title. Comments can amend the brief; read them all.
 3. **Dispatchable.** It must be an implementation issue (no `wayfinder:` label), in the ready status (or claimed, as below) per **Issue statuses**, and pass every gate in [dispatch-gates.md](../do-refine/dispatch-gates.md): in particular, every blocker done and no open human gate. A delegated run uses the claim check in [Delegated runs](#delegated-runs). In a non-delegated run, an issue already in progress and assigned to you also counts; an issue assigned to someone else and not delegated is an unrelated active claim. For an unrelated active claim or a failed gate, stop and report which claim or gate, following the stop rule in [Delegated runs](#delegated-runs) when delegated.
 
-   **Resuming:** if the issue already has your branch or PR, check it out and carry on from where it stands, usually [Build](#4-build) or [the hosted checks](#9-work-the-hosted-checks). Don't open a second PR.
+   **Resuming:** if the issue already has your branch or PR, check it out and carry on from where it stands, usually [Build](#4-build) or [the hosted checks](#9-work-the-hosted-checks). If its PR is behind the default branch, repeat [step 7](#7-verify-and-push) first. Don't open a second PR.
 4. **Repo.** Read the repo tag from the description. If it has none, resolve it per **Repo routing** and add the tag before starting, as the first line of the **Agent brief**, where [brief-template.md](../do-refine/brief-template.md) puts it. Check that this checkout's `origin` is that repo, and run the cross-check **Repo routing** gives. If the repo can't be resolved, isn't this checkout, or anything disagrees, stop and report which repo the issue needs, following the stop rule in [Delegated runs](#delegated-runs) when delegated. Never guess, and never work in another repo.
 5. **Context.** Read the brief's Context, the decisions and specs it links, and the files on its **Touches:** line. Use the repo's domain language if it keeps a glossary.
 
@@ -101,6 +101,7 @@ Wait for the checks with the host's PR monitor if it has one, otherwise `gh pr c
 
 - **PR autopilot** (per the repo's review rule in `AGENTS.md`): it posts a verdict for each head commit. On "ready", stop and report the PR and its verdict. On "needs a fix", follow its hand-back steps in order.
 - **No PR autopilot:** when every check passes, stop and report the PR. The maintainer reviews, marks it ready and merges.
+- **Behind the default branch:** before reporting a PR as ready, fetch and check that it contains the latest default branch (`git merge-base --is-ancestor origin/<default> HEAD`). Green checks on a PR that is behind don't count as passing: repeat step 7, push, and wait for the checks again. The report says the PR contains the default branch as of that moment. Don't keep watching after you stop.
 - **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push. If the PR's Summary, Evidence or Merge Danger no longer match the change, update them.
 - After **three** fix rounds that still fail, stop. Comment on the PR and the issue with what is still failing and what you tried.
 
