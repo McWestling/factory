@@ -19,15 +19,16 @@ const lucide = [
 // The steps where a human is brought in to decide.
 const lit = [false, true, true, false, true, false];
 
-const css = `.fd{--ink:#17130f;--acc:#8f8372;--on:#17130f;color:var(--ink)}
-@media(prefers-color-scheme:dark){.fd{--ink:#eee6d6;--acc:#a99f8e}}
+// Black, white and grays only, set once as --ink, --tone, --on and --mark, so a site can swap in its own colours (see the contract).
+const css = `.fd{--ink:#000;--tone:#888;--on:#000;--mark:#444;color:var(--ink)}
+@media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
 .fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif;stroke:none}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
 .fd text.num{font:bold 13px system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
-.fd .n{fill:none}.fd .k{fill:none}.fd .i{fill:var(--ink)}.fd .a{fill:var(--acc)}.fd text.on{fill:var(--on)}.fd .s-on{stroke:var(--on)}
-.fd .hum{stroke:#e0632a}.fd .hum-t{fill:#e0632a}
-.fd .lamp{fill:#e0632a;animation:fd-lamp 2s steps(1,end) infinite}
-.fd .rays{stroke:#e0632a;animation:fd-rays 2s steps(1,end) infinite}
+.fd .n{fill:none}.fd .k{fill:none}.fd .i{fill:var(--ink)}.fd .a{fill:var(--tone)}.fd text.on{fill:var(--on)}.fd .s-on{stroke:var(--on)}
+.fd .hum{stroke:var(--mark)}.fd .hum-t{fill:var(--mark)}
+.fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
+.fd .rays{stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
 @keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.12}}
 @keyframes fd-rays{0%{opacity:1}50%{opacity:0}}
 .fd .bub{opacity:0;transform-box:fill-box;transform-origin:50% 100%;animation:fd-bub 12s ease-in-out infinite}
@@ -366,7 +367,7 @@ const files: Record<string, string> = {
 };
 names.forEach((name, i) => {
   files[`step-${name}.svg`] = step(i);
-  files[`icon-${name}.svg`] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 24" fill="none" stroke="#17130f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>@media(prefers-color-scheme:dark){svg{stroke:#eee6d6}}</style>${lucide[i]}</svg>\n`;
+  files[`icon-${name}.svg`] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>svg{--ink:#000;color:var(--ink)}@media(prefers-color-scheme:dark){svg{--ink:#fff}}</style>${lucide[i]}</svg>\n`;
 });
 for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/${name}`, text);
 console.log(`Wrote ${Object.keys(files).length} files to ${out}`);

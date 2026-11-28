@@ -53,7 +53,17 @@ A page may show images: drawings, screenshots or photos. They sit in `images/` b
 </figure>
 ```
 
-- **Format:** SVG for drawings, each file complete in itself: its own colours, dark mode and motion, and nothing loaded from elsewhere. PNG, JPEG or WebP for screenshots and photos.
+- **Format:** SVG for drawings, each file complete in itself: its own dark mode and motion, and nothing loaded from elsewhere. PNG, JPEG or WebP for screenshots and photos.
+- **Colour:** drawings are black, white and grays only. A drawing sets each colour once, in its `<style>`, as one of four custom properties with exactly these values, so a site can swap in its own colours when it copies the file:
+
+  | Property | For | Light | Dark |
+  | --- | --- | --- | --- |
+  | `--ink` | lines and text | `#000` | `#fff` |
+  | `--tone` | filled shapes | `#888` | `#999` |
+  | `--on` | lines and text on a filled shape | `#000` | `#000` |
+  | `--mark` | the one thing to notice | `#444` | `#bbb` |
+
+  Write each as `--ink:#000`, with no space. The drawing must read well as it is, since GitHub shows it untouched.
 - **Alt text:** every image has `alt` text that says what it shows. A purely decorative image, such as an icon beside a heading, takes `alt=""`.
 - **Two widths:** when one image can't serve both a phone and a desktop, wrap two in a `<picture>` and give the narrow one a `<source media="(max-width: 40rem)" srcset="images/example-tall.svg">`.
 - **Live drawings:** a `<picture data-live>` tells the site it may swap each still for the file of the same name ending `-live.svg` and animate it. The still must make sense when the site leaves it as it is.
