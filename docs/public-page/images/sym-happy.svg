@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+<style>.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
+@media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
+.fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
+.fd text.on{fill:var(--on)}
+.fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}
+.fd .l{fill:none;stroke:var(--ink)}.fd .o{fill:none;stroke:var(--on)}
+.fd .sa{fill:var(--tone);stroke:var(--tone)}.fd .sd{fill:var(--on);stroke:var(--on);opacity:.28}.fd .sm{fill:var(--mark);stroke:var(--mark)}
+.fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
+@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
+.fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
+@keyframes fd-rays{50%{opacity:0}}</style>
+<circle class="w" cx="12" cy="12.5" r="9"/><circle cx="8.8" cy="10.5" r="1.2" fill="var(--on)"/><circle cx="15.2" cy="10.5" r="1.2" fill="var(--on)"/><path class="o" d="M8 14.5c2 3 6 3 8 0" stroke-width="1.6"/>
+</svg>

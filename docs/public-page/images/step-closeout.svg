@@ -1,21 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 320 292" role="img" aria-label="Closeout: the checked block enters a square station and leaves as a round smiling face, a happy user." stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-<style>.fd{--ink:#17130f;--acc:#8f8372;--on:#17130f;color:var(--ink)}
-@media(prefers-color-scheme:dark){.fd{--ink:#eee6d6;--acc:#a99f8e}}
-.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif;stroke:none}
+<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 320 178" role="img" aria-label="Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user." stroke-linecap="round" stroke-linejoin="round">
+<style>.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
+@media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
+.fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
-.fd text.num{font:bold 13px system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
-.fd .n{fill:none}.fd .k{fill:none}.fd .i{fill:var(--ink)}.fd .a{fill:var(--acc)}.fd text.on{fill:var(--on)}.fd .s-on{stroke:var(--on)}
-.fd .hum{stroke:#e0632a}.fd .hum-t{fill:#e0632a}
-.fd .lamp{fill:#e0632a;animation:fd-lamp 2s steps(1,end) infinite}
-.fd .rays{stroke:#e0632a;animation:fd-rays 2s steps(1,end) infinite}
-@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.12}}
-@keyframes fd-rays{0%{opacity:1}50%{opacity:0}}
-.fd .bub{opacity:0;transform-box:fill-box;transform-origin:50% 100%;animation:fd-bub 12s ease-in-out infinite}
-@keyframes fd-bub{0%{opacity:0;transform:translateY(4px) scale(.6)}8%,24%{opacity:1;transform:none}31%,100%{opacity:0;transform:translateY(-4px) scale(.8)}}</style>
-<defs><mask id="k15-0" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="292"><rect width="320" height="292" fill="#fff" stroke="none"/><g transform="translate(160 244.5)"><path fill="#000" stroke="none" d="M-49.4,0 V-79.8 H49.4 V0 Z"/></g></mask></defs><g mask="url(#k15-0)"><g transform="translate(160 244.5)"><path class="a" stroke="none" d="M-49.4,0 V-79.8 H49.4 V0 Z" transform="translate(12 -9)"/></g><line x1="14" y1="240" x2="298" y2="240"/><polygon class="i" points="306,240 297,235.5 297,244.5" stroke="none"/>
-<g transform="translate(160 244.5)"></g></g><g transform="translate(160 244.5)"><path class="k" d="M-49.4,0 V-79.8 H49.4 V0 Z"/><circle class="n" cx="0" cy="-38" r="27"/><g class="n" stroke-width="1.15" transform="translate(-21 -59) scale(1.75)"><path d="m16 22-1-4"/><path d="M19 14a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v1a1 1 0 0 0 1 1"/><path d="M19 14H5l-1.973 6.767A1 1 0 0 0 4 22h16a1 1 0 0 0 .973-1.233z"/><path d="m8 22 1-4"/></g></g>
-
-<path class="a" d="M30,196 L42,186 H86 L74,196 Z"/><path class="a" d="M74,196 L86,186 V230 L74,240 Z"/><rect class="a" x="30" y="196" width="44" height="44"/><polyline class="n s-on" points="40,219 49,228 64,207" stroke-width="3"/>
-<g transform="translate(264 214)"><circle class="a" r="26"/><path class="n s-on" d="M-9,-11 v6 M9,-11 v6 M-13,5 Q0,18 13,5" stroke-width="3" stroke-linecap="round"/></g>
-<circle class="i" cx="52" cy="240" r="2.5" stroke="none"/><line x1="52" y1="240" x2="75.2" y2="263.2" stroke-width="0.8"/><circle class="n" cx="83" cy="271" r="11" stroke-width="0.8"/><text class="num" x="83" y="275.6" text-anchor="middle">1</text><circle class="i" cx="160" cy="240" r="2.5" stroke="none"/><line x1="160" y1="240" x2="183.2" y2="263.2" stroke-width="0.8"/><circle class="n" cx="191" cy="271" r="11" stroke-width="0.8"/><text class="num" x="191" y="275.6" text-anchor="middle">2</text><circle class="i" cx="264" cy="240" r="2.5" stroke="none"/><line x1="264" y1="240" x2="287.2" y2="263.2" stroke-width="0.8"/><circle class="n" cx="295" cy="271" r="11" stroke-width="0.8"/><text class="num" x="295" y="275.6" text-anchor="middle">3</text>
+.fd text.on{fill:var(--on)}
+.fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}
+.fd .l{fill:none;stroke:var(--ink)}.fd .o{fill:none;stroke:var(--on)}
+.fd .sa{fill:var(--tone);stroke:var(--tone)}.fd .sd{fill:var(--on);stroke:var(--on);opacity:.28}.fd .sm{fill:var(--mark);stroke:var(--mark)}
+.fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
+@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
+.fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
+@keyframes fd-rays{50%{opacity:0}}</style>
+<defs><mask id="fd-check"><rect x="-99" y="-99" width="999" height="999" fill="#fff"/><path d="M8 13.5l3 3 5-6.5" fill="none" stroke="#000" stroke-width="2.2"/></mask></defs><g transform="translate(168.4 -6.7)"><path class="sa" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/><path class="sd" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/></g><line class="l" x1="12" y1="150" x2="296" y2="150" stroke-width="3"/><polygon class="i" points="308,150 294,143 294,157"/>
+<g transform="translate(160 0)"><path class="sa" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/><g class="o" stroke-width="1.6" transform="translate(-25.2 92.2) scale(2.1)"><path d="m16 22-1-4"/><path d="M19 14a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v1a1 1 0 0 0 1 1"/><path d="M19 14H5l-1.973 6.767A1 1 0 0 0 4 22h16a1 1 0 0 0 .973-1.233z"/><path d="m8 22 1-4"/></g></g>
+<g transform="translate(27 92) scale(2.4)"><rect class="i" x="4" y="5" width="16" height="16" rx="3.5" mask="url(#fd-check)"/></g><g transform="translate(233 92) scale(2.4)"><circle class="w" cx="12" cy="12.5" r="9"/><circle cx="8.8" cy="10.5" r="1.2" fill="var(--on)"/><circle cx="15.2" cy="10.5" r="1.2" fill="var(--on)"/><path class="o" d="M8 14.5c2 3 6 3 8 0" stroke-width="1.6"/></g>
 </svg>
