@@ -245,10 +245,20 @@ ${sorter.front}`,
 
 // ---- System map ----
 // Factory's own parts are patches of the machine color, like the stations. The tools it connects are outlines.
-const plate = (cx: number, top: number, name: string, role: string, own: boolean, w = 104, h = 44, fs = 13) => {
+// Each part carries a mark in a 24 by 24 box: McWestling's castle on our own parts, and a tool's own logo on its part.
+// The logos belong to their owners. They are here only to name the tools, and are drawn in one color like everything else.
+const castle = `<path fill-rule="evenodd" d="M2 22V12H1l3.500-6L8 12H7v2h2.500V9h-1L12 3.500 15.500 9h-1v5H17v-2h-1l3.500-6 3.500 6h-1v10zM10.500 22v-3.500a1.500 1.500 0 0 1 3 0V22zM11.600 4.200V1h4l-1 .900 1 .900h-3.200v1.400z"/>`;
+const logos: Record<string, string> = {
+  Linear: `<path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/>`,
+  Orca: `<path transform="translate(0 4.400) scale(.0753) translate(-6.667 -70.667)" d="m 177.81311,248.33334 c 23.82304,-41.29793 40.54045,-66.84626 49.51207,-75.66667 6.81685,-6.70196 10.07373,-8.7374 20.07265,-12.54475 34.57822,-13.16655 61.04674,-26.78733 72.37222,-37.24295 9.62924,-8.88966 9.34286,-9.01142 -23.43671,-9.964 -35.71756,-1.03796 -43.72989,0.42119 -62.17546,11.323 -16.72118,9.88265 -34.20103,30.11225 -42.74704,49.47157 -2.57353,5.82985 -14.81294,44.3056 -27.96399,87.90747 -2.86036,9.48343 -3.02466,11.71633 -0.86213,11.71633 0.44382,0 7.29659,-11.25 15.22839,-25 z m -65.14644,-8.32267 C 120,239.3326 130.5,237.50979 136,235.95998 c 5.5,-1.5498 12.25,-3.13783 15,-3.52895 2.75,-0.39111 5,-0.95485 5,-1.25275 0,-0.29789 2.15135,-7.58487 4.78078,-16.19328 8.49209,-27.80201 12.21334,-40.41629 21.13747,-71.65166 4.81891,-16.86667 11.23502,-39.185 14.25802,-49.596301 5.12803,-17.66103 5.74763,-23.07037 2.64253,-23.07037 -1.84887,0 -4.07048,6.908293 -16.72243,52.000001 -21.78975,77.65896 -20.80806,74.74393 -26.84794,79.72251 -7.5925,6.25838 -25.03916,14.82524 -36.10856,17.73044 -17.0947,4.48656 -33.410599,3.86724 -53.116765,-2.01622 -18.569242,-5.54403 -23.142662,-5.80284 -33.639754,-1.9037 -5.875424,2.18242 -9.864152,5.04363 -16.716684,11.99127 -4.95,5.0187 -9.0000001,10.02884 -9.0000001,11.13364 0,1.75174 5.9276921,2.00299 46.3333351,1.96383 25.483334,-0.0247 52.333338,-0.59969 59.666668,-1.27777 z M 252.69513,104.63708 c 12.18267,-3.48651 15.77304,-7.895503 9.63821,-11.835773 -10.19296,-6.546726 -36.19849,-1.77301 -41.19436,7.561863 -1.2556,2.3461 -0.98698,3.2037 1.68353,5.375 2.69471,2.19098 4.59991,2.47691 12.53928,1.88189 5.14899,-0.3859 12.94899,-1.72824 17.33334,-2.98298 z"/>`,
+  GitHub: `<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>`,
+};
+const plate = (cx: number, top: number, name: string, role: string, own: boolean, w = 124, h = 44, fs = 13) => {
+  const s = fs + 4, tx = cx + s / 2 + 3; // the mark's size, and the middle of the room left for the words
+  const mark = `<g fill="${own ? "var(--on)" : "currentColor"}" stroke="none" transform="translate(${cx - w / 2 + 8} ${top + (h - s) / 2}) scale(${s / 24})">${own ? castle : logos[name]}</g>`;
   const box = (cls: string) => `<rect ${cls} x="${cx - w / 2}" y="${top}" width="${w}" height="${h}" rx="4"/>`;
   const on = own ? ' class="on"' : "";
-  return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}<text${on} x="${cx}" y="${top + h / 2 - 3}" font-size="${fs}" font-weight="bold" text-anchor="middle">${name}</text><text${on} x="${cx}" y="${top + h / 2 + fs - 1}" font-size="${fs - 3}" text-anchor="middle">${role}</text>`;
+  return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}${mark}<text${on} x="${tx}" y="${top + h / 2 - 3}" font-size="${fs}" font-weight="bold" text-anchor="middle">${name}</text><text${on} x="${tx}" y="${top + h / 2 + fs - 1}" font-size="${fs - 3}" text-anchor="middle">${role}</text>`;
 };
 // A line that stops short of x,y, and an arrowhead that ends on it.
 const arrow = (d: string, [x, y]: number[], dir: "r" | "d" | "l" | "u") => {
@@ -263,7 +273,7 @@ const parts: [string, string, boolean][] = [
   ["GitHub", "code and previews", false],
 ];
 const skills: [string, string, boolean] = ["Skills", "the instructions", true];
-const mapLabel = "What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.";
+const mapLabel = "What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.";
 const note = (x: number, y: number, s: string, size: number, anchor = "middle") => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 // The wide map is a loop read clockwise, drawn at the width a page shows it, so its text keeps its size. We are a stop on it.
 const big = (cx: number, cy: number, p: [string, string, boolean]) => plate(cx, cy - 29, ...p, 150, 58, 16);
@@ -281,9 +291,9 @@ const mapTall = svg(
   392, 548, mapLabel,
   `${parts.map(([n, r, own], i) => plate(160, 20 + i * 90, n, r, own)).join("")}
 ${[0, 1, 2, 3].map((i) => arrow(`M160,${66 + i * 90} V${102 + i * 90}`, [160, 110 + i * 90], "d")).join("")}${note(170, 92, "task", 10, "start")}
-${plate(310, 200, ...skills)}${arrow("M256,222 H230", [222, 222], "l")}
+${plate(322, 200, ...skills)}${arrow("M258,222 H242", [232, 222], "l")}
 ${arrow("M160,426 V450", [160, 458], "d")}${note(170, 446, "pull request", 10, "start")}
-${arrow("M144,524 H44 V42 H98", [106, 42], "r")}${note(52, 290, "idea", 10, "start")}
+${arrow("M144,524 H44 V42 H88", [96, 42], "r")}${note(52, 290, "idea", 10, "start")}
 ${person(160, 523)}${note(222, 510, "We review and merge", 10, "start")}`,
 );
 
@@ -323,5 +333,8 @@ names.forEach((name, i) => {
 // The work's symbols on their own, small enough to sit in a line of prose. They are decorative, so they carry no label.
 for (const name of ["sticky", "note", "map", "tasks", "change", "done", "happy"] as const)
   files[`sym-${name}.svg`] = svg(24, 24, "", G[name]).replace(` role="img" aria-label=""`, "");
+// The tools' logos on their own, to sit beside a link to the tool.
+for (const [name, mark] of Object.entries(logos))
+  files[`logo-${name.toLowerCase()}.svg`] = svg(24, 24, "", `<g fill="currentColor">${mark}</g>`).replace(` role="img" aria-label=""`, "");
 for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/${name}`, text.replace(/(\d\.\d)00\b/g, "$1"));
 console.log(`Wrote ${Object.keys(files).length} files to ${out}`);

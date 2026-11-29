@@ -58,7 +58,7 @@ An idea starts wherever we are when we have it. Ours is a sticky note written in
 <figcaption>An idea can reach us as a sticky note, a voice note, a task typed into the tracker, a message or an email.</figcaption>
 </figure>
 
-An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task <img src="images/sym-note.svg" alt="" width="20" height="20"> for the idea and gives it a number and a title, "Show who has a borrowed tool." An idea typed straight into Linear is already filed, so it skips this step.
+An agent files the idea in <img src="images/logo-linear.svg" alt="" width="20" height="20"> [Linear](https://linear.app), where we keep track of the work. It creates a task <img src="images/sym-note.svg" alt="" width="20" height="20"> for the idea and gives it a number and a title, "Show who has a borrowed tool." An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
 <img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
@@ -93,7 +93,7 @@ Now the agent can write two tasks <img src="images/sym-tasks.svg" alt="" width="
 
 ### <img src="images/icon-implement.svg" alt="" width="26" height="20">Implement
 
-An agent picks up SHED-103, the task that records who borrowed a tool and when it's due back. It writes the code, runs the checks, and opens a pull request <img src="images/sym-change.svg" alt="" width="20" height="20"> on [GitHub](https://github.com). A pull request is a proposed change to the code, and it's where the review happens. Once that change is merged, another agent can pick up SHED-104 and put the borrower on the list. We can spend that time on our other product.
+An agent picks up SHED-103, the task that records who borrowed a tool and when it's due back. It writes the code, runs the checks, and opens a pull request <img src="images/sym-change.svg" alt="" width="20" height="20"> on <img src="images/logo-github.svg" alt="" width="20" height="20"> [GitHub](https://github.com). A pull request is a proposed change to the code, and it's where the review happens. Once that change is merged, another agent can pick up SHED-104 and put the borrower on the list. We can spend that time on our other product.
 
 <figure>
 <img src="images/step-implement.svg" width="352" alt="Implement: a task card enters the station and leaves as a solid block, a built change.">
@@ -135,7 +135,7 @@ We built three pieces to connect tools we already use.
 <figure>
 <picture>
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
-<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.">
+<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.">
 </picture>
 </figure>
 
@@ -147,9 +147,9 @@ We built three pieces to connect tools we already use.
 
 **What we use**
 
-- [Linear](https://linear.app) holds the ideas, decisions, and tasks.
-- [Orca](https://onorca.dev) lets agents work side by side in separate copies of the code. We run it on one M1 iMac and connect from our other devices to steer the agents.
-- [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview of the change, which is our evidence that it works. A preview might be a running copy of the product, a screenshot, or a recording.
+- <img src="images/logo-linear.svg" alt="" width="20" height="20"> [Linear](https://linear.app) holds the ideas, decisions, and tasks.
+- <img src="images/logo-orca.svg" alt="" width="20" height="20"> [Orca](https://onorca.dev) lets agents work side by side in separate copies of the code. We run it on one M1 iMac and connect from our other devices to steer the agents.
+- <img src="images/logo-github.svg" alt="" width="20" height="20"> [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview of the change, which is our evidence that it works. A preview might be a running copy of the product, a screenshot, or a recording.
 
 ## Where it's going
 
