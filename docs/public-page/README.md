@@ -33,7 +33,7 @@ Imagine we run Shed, an app for neighbors who lend each other tools.
 <img src="images/example.svg" width="392" alt="Shed, the made-up product used as the example: a small shed as its logo, the name Shed, and the line tools on loan, up and down the block.">
 </figure>
 
-Each tool in Shed is marked in or out. On Saturday we wanted the ladder. Shed said it was out, and it took three texts to learn that Sam had it. Before we forget, we write "can't quickly tell who has the ladder" on a sticky note.
+Each tool in Shed is marked in or out. On Saturday we wanted the ladder. Shed said it was out, and it took three texts to learn that Sam had it. Before we forget, we write "can't quickly tell who has the ladder" on a sticky note <img src="images/sym-sticky.svg" alt="" width="20" height="20">.
 
 <figure>
 <img src="images/sticky.svg" width="392" alt="The sticky note, in handwriting: can't quickly tell who has the ladder, underlined.">
@@ -58,7 +58,7 @@ An idea starts wherever we are when we have it. Ours is a sticky note written in
 <figcaption>An idea can reach us as a sticky note, a voice note, a task typed into the tracker, a message or an email.</figcaption>
 </figure>
 
-An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task for the idea and gives it a number and a title, *Show who has a borrowed tool*. An idea typed straight into Linear is already filed, so it skips this step.
+An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task <img src="images/sym-note.svg" alt="" width="20" height="20"> for the idea and gives it a number and a title, *Show who has a borrowed tool*. An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
 <img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
@@ -69,7 +69,7 @@ An agent files the idea in [Linear](https://linear.app), where we keep track of 
 
 When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. We make the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
 
-So the agent opens a Linear project called *Who has it* and puts the task in it. We call that project a map. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
+So the agent opens a Linear project called *Who has it* and puts the task in it. We call that project a map <img src="images/sym-map.svg" alt="" width="20" height="20">. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
@@ -84,7 +84,7 @@ Then it asks something we hadn't thought of: what should the list say when a too
 
 This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent records each answer on the map as a decision, such as *Decide who can see the borrower*, so whoever builds the feature can find it.
 
-Now the agent can write two tasks. The first has Shed record who borrowed a tool and when it's due back. The second shows that on the list, and it can't start until the first is done.
+Now the agent can write two tasks <img src="images/sym-tasks.svg" alt="" width="20" height="20">. The first has Shed record who borrowed a tool and when it's due back. The second shows that on the list, and it can't start until the first is done.
 
 <figure>
 <img src="images/step-refine.svg" width="352" alt="Refine: a folded map enters the station and leaves as two task cards. A lit lamp and a speech bubble with a question mark show that a human decides here.">
@@ -93,7 +93,7 @@ Now the agent can write two tasks. The first has Shed record who borrowed a tool
 
 ### <img src="images/icon-implement.svg" alt="" width="26" height="20">Implement
 
-An agent picks up SHED-103, the task that records who borrowed a tool and when it's due back. It writes the code, runs the checks, and opens a pull request on [GitHub](https://github.com). A pull request is a proposed change to the code, and it's where the review happens. Once that change is merged, another agent can pick up SHED-104 and put the borrower on the list. We can spend that time on our other product.
+An agent picks up SHED-103, the task that records who borrowed a tool and when it's due back. It writes the code, runs the checks, and opens a pull request <img src="images/sym-change.svg" alt="" width="20" height="20"> on [GitHub](https://github.com). A pull request is a proposed change to the code, and it's where the review happens. Once that change is merged, another agent can pick up SHED-104 and put the borrower on the list. We can spend that time on our other product.
 
 <figure>
 <img src="images/step-implement.svg" width="352" alt="Implement: a task card enters the station and leaves as a solid block, a built change.">
@@ -104,7 +104,7 @@ An agent picks up SHED-103, the task that records who borrowed a tool and when i
 
 We ask a second agent to read the change with fresh eyes. If it spots a problem, the first agent gets another turn. Once the reviewer is satisfied, we take a look ourselves.
 
-When the list change comes up for review, we open Shed the way a neighbor would on a Saturday morning. Can we tell at a glance that Sam has the ladder, and when it's due back? If the line reads strangely, we send it back. When we're happy with it, we merge the change into Shed.
+When the list change comes up for review, we open Shed the way a neighbor would on a Saturday morning. Can we tell at a glance that Sam has the ladder, and when it's due back? If the line reads strangely, we send it back. When we're happy with it, we merge the change <img src="images/sym-done.svg" alt="" width="20" height="20"> into Shed.
 
 <figure>
 <img src="images/step-review.svg" width="352" alt="Review: a solid block enters the station and leaves with a check mark on it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
@@ -113,7 +113,7 @@ When the list change comes up for review, we open Shed the way a neighbor would 
 
 ### <img src="images/icon-closeout.svg" alt="" width="26" height="20">Closeout
 
-As soon as a change is merged, an agent starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we close the original sticky-note idea. The next time we want the ladder, the list tells us who has it.
+As soon as a change is merged, an agent starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we close the original sticky-note idea. The next time we want the ladder, the list tells us who has it <img src="images/sym-happy.svg" alt="" width="20" height="20">.
 
 <figure>
 <img src="images/step-closeout.svg" width="352" alt="Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user.">

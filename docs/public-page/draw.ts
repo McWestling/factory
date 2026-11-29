@@ -314,5 +314,8 @@ names.forEach((name, i) => {
   files[`step-${name}.svg`] = step(i);
   files[`icon-${name}.svg`] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>svg{--ink:#000;color:var(--ink)}@media(prefers-color-scheme:dark){svg{--ink:#fff}}</style>${lucide[i]}</svg>\n`;
 });
+// The work's symbols on their own, small enough to sit in a line of prose. They are decorative, so they carry no label.
+for (const name of ["sticky", "note", "map", "tasks", "change", "done", "happy"] as const)
+  files[`sym-${name}.svg`] = svg(24, 24, "", G[name]).replace(` role="img" aria-label=""`, "");
 for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/${name}`, text.replace(/(\d\.\d)00\b/g, "$1"));
 console.log(`Wrote ${Object.keys(files).length} files to ${out}`);
