@@ -137,7 +137,6 @@ We built three pieces to connect tools we already use.
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
 <img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.">
 </picture>
-<figcaption>Filled shapes belong to the Factory. Outlines are the tools we connect.</figcaption>
 </figure>
 
 **What we built**
@@ -156,7 +155,7 @@ We built three pieces to connect tools we already use.
 
 Right now we're teaching the Factory to file a task against itself when a problem gets past the checks. We'd like the checks to catch it the next time. After that, we want a passing check to start the review automatically. That's one less thing someone has to remember to ask for.
 
-We also want to be able to review a change from anywhere. Each change would come with proof that it works, in a form we can check on a phone as easily as at a desk.
+We also want to be able to review a change from anywhere, on a phone as easily as at a desk.
 
 We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes do we want to see before they ship?
 
