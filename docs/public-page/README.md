@@ -58,7 +58,7 @@ An idea starts wherever we are when we have it. Ours is a sticky note written in
 <figcaption>An idea can reach us as a sticky note, a voice note, a task typed into the tracker, a message or an email.</figcaption>
 </figure>
 
-An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task <img src="images/sym-note.svg" alt="" width="20" height="20"> for the idea and gives it a number and a title, *Show who has a borrowed tool*. An idea typed straight into Linear is already filed, so it skips this step.
+An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task <img src="images/sym-note.svg" alt="" width="20" height="20"> for the idea and gives it a number and a title, "Show who has a borrowed tool." An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
 <img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
@@ -69,11 +69,11 @@ An agent files the idea in [Linear](https://linear.app), where we keep track of 
 
 When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. We make the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
 
-So the agent opens a Linear project called *Who has it* and puts the task in it. We call that project a map <img src="images/sym-map.svg" alt="" width="20" height="20">. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
+So the agent opens a Linear project called "Who has what?" and puts the task in it. We call that project a map <img src="images/sym-map.svg" alt="" width="20" height="20">. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>We decide to build it, and SHED-101 gets a map of its own, <i>Who has it</i>.</figcaption>
+<figcaption>We decide to build it, and SHED-101 gets a map of its own, "Who has what?"</figcaption>
 </figure>
 
 ### <img src="images/icon-refine.svg" alt="" width="26" height="20">Refine
@@ -82,7 +82,7 @@ The agent asks us one question at a time and offers the answer it would pick. It
 
 Then it asks something we hadn't thought of: what should the list say when a tool is overdue? Shed doesn't ask when a tool is coming back, so today it couldn't say. We decide it should start asking.
 
-This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent records each answer on the map as a decision, such as *Decide who can see the borrower*, so whoever builds the feature can find it.
+This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent records each answer on the map as a decision, such as "Decide who can see the borrower," so whoever builds the feature can find it.
 
 Now the agent can write two tasks <img src="images/sym-tasks.svg" alt="" width="20" height="20">. The first has Shed record who borrowed a tool and when it's due back. The second shows that on the list, and it can't start until the first is done.
 
