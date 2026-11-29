@@ -16,7 +16,7 @@ The Factory splits the work to make that possible. Agents do the building. We de
 
 While an agent builds, our attention is free. If two products need us, we can talk through a tradeoff on one and turn to the other.
 
-We don't think work has to mean eight hours a day at a desk. Our part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride, a waiting room, or a walk. Often the answer to a question we were stuck on comes once we've stepped away from it. We send it from wherever we are, and the agent carries on. We want our work to fit around our lives.
+We don't think work has to mean eight hours a day at a desk. We want ours to fit around our lives. Our part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride or a waiting room. Often the answer to a question we were stuck on comes once we've stepped away from it, on a walk. We send it from wherever we are, and the agent carries on.
 
 The Factory has become how we run McWestling. Every product we make goes through it, and so does work that isn't code, like writing and design. It's also where we decide what to do next. That's how a company as small as ours can keep several products moving at once.
 
@@ -39,7 +39,7 @@ Guests use it to say whether they're coming and what they'll bring. Tonight two 
 <img src="images/sticky.svg" width="392" alt="The sticky note, in handwriting: remind people before the dinner, with two exclamation marks, underlined.">
 </figure>
 
-Here's how that note makes its way into the app. It goes through six steps, and each one hands something on to the next. Agents carry it the whole way. We weigh in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
+That note goes through six steps on its way into the app, and each one hands something on to the next. Agents carry it the whole way, and we weigh in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
 
 <figure>
 <picture data-live>
@@ -115,7 +115,7 @@ The reminder gets its own map.
 
 ### <img src="images/icon-refine.svg" alt="" width="26" height="20">Refine
 
-Our note says "remind people before the dinner!!" Those two exclamation marks tell us how much we want a reminder. They say remarkably little about how to send one. The agent suggests email because Potluck already sends invitations that way. We settle on 9 a.m. the day before dinner. One more thing occurs to us. The host should be able to turn reminders off for a particular dinner.
+Our note says "remind people before the dinner!!" Those two exclamation marks tell us how much we want a reminder. They say remarkably little about how to send one. The agent suggests email because Potluck already sends invitations that way. We settle on 9 a.m. the day before dinner. One more thing occurs to us: the host should be able to turn reminders off for a particular dinner.
 
 This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent asks one question at a time and offers the answer it would pick. It records our answer on the map as a decision, *Decide how guests are reminded*, so whoever builds the feature can find it.
 
@@ -172,7 +172,7 @@ A second agent reviews the change before we do.
 
 ### <img src="images/icon-closeout.svg" alt="" width="26" height="20">Closeout
 
-As soon as a change is merged, an agent automatically starts cleaning up. It checks what we actually delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we can close the original sticky-note idea. Next time dinner rolls around, the guests get an email.
+As soon as a change is merged, an agent automatically starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we can close the original sticky-note idea. Next time dinner rolls around, the guests get an email.
 
 <figure>
 <img src="images/step-closeout.svg" width="352" alt="Closeout: the checked block enters a square station and leaves as a round smiling face, a happy user.">
@@ -193,7 +193,7 @@ Each product has a set of tests and other checks we expect a change to pass. Ver
 
 The checks run again on the pull request. Once they pass, we ask the reviewer agent to read the change. After we merge, Verifier runs the checks once more and files a task if something breaks.
 
-So what do we know by the time we open that reminder email? The checks have passed, and a second agent has read the change. That leaves us free to spend our review time on things like what the host will actually see when they open Potluck.
+By the time we open that reminder email, the checks have passed and a second agent has read the change. That leaves us free to spend our review time on things like what the host will see when they open Potluck.
 
 ## What it's made of
 
@@ -225,7 +225,7 @@ Right now we're teaching the Factory to file a task against itself when a proble
 
 We also want to be able to review a change from anywhere. Each change would come with proof that it works, in a form we can check on a phone as easily as at a desk.
 
-We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes do we actually want to see before they ship? That one's still open.
+We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes do we want to see before they ship?
 
 ## Learn more
 
