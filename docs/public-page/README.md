@@ -135,7 +135,7 @@ We built three pieces to connect tools we already use.
 <figure>
 <picture>
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
-<img src="images/map-wide.svg" width="824" alt="What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.">
+<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.">
 </picture>
 <figcaption>Filled shapes belong to the Factory. Outlines are the tools we connect.</figcaption>
 </figure>
@@ -150,7 +150,7 @@ We built three pieces to connect tools we already use.
 
 - [Linear](https://linear.app) holds the ideas, decisions, and tasks.
 - [Orca](https://onorca.dev) lets agents work side by side in separate copies of the code. We run it on one M1 iMac and connect from our other devices to steer the agents.
-- [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes.
+- [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview, a running copy of the product with the change in it, so we can try the change before we merge.
 
 ## Where it's going
 

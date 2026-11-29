@@ -245,9 +245,10 @@ ${sorter.front}`,
 
 // ---- System map ----
 // Factory's own parts are patches of the machine color, like the stations. The tools it connects are outlines.
-const plate = (cx: number, top: number, name: string, role: string, own: boolean) => {
-  const box = (cls: string) => `<rect ${cls} x="${cx - 52}" y="${top}" width="104" height="44" rx="4"/>`;
-  return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}<text${own ? ' class="on"' : ""} x="${cx}" y="${top + 19}" font-size="13" font-weight="bold" text-anchor="middle">${name}</text><text${own ? ' class="on"' : ""} x="${cx}" y="${top + 34}" font-size="10" text-anchor="middle">${role}</text>`;
+const plate = (cx: number, top: number, name: string, role: string, own: boolean, w = 104, h = 44, fs = 13) => {
+  const box = (cls: string) => `<rect ${cls} x="${cx - w / 2}" y="${top}" width="${w}" height="${h}" rx="4"/>`;
+  const on = own ? ' class="on"' : "";
+  return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}<text${on} x="${cx}" y="${top + h / 2 - 3}" font-size="${fs}" font-weight="bold" text-anchor="middle">${name}</text><text${on} x="${cx}" y="${top + h / 2 + fs - 1}" font-size="${fs - 3}" text-anchor="middle">${role}</text>`;
 };
 // A line that stops short of x,y, and an arrowhead that ends on it.
 const arrow = (d: string, [x, y]: number[], dir: "r" | "d" | "l" | "u") => {
@@ -259,26 +260,31 @@ const parts: [string, string, boolean][] = [
   ["Delegator", "starts the work", true],
   ["Orca", "agents at work", false],
   ["Verifier", "runs the checks", true],
-  ["GitHub", "pull request", false],
+  ["GitHub", "code and previews", false],
 ];
 const skills: [string, string, boolean] = ["Skills", "the instructions", true];
-const mapLabel = "What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.";
+const mapLabel = "What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.";
+const note = (x: number, y: number, s: string, size: number, anchor = "middle") => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
+// The wide map is a loop read clockwise, drawn at the width a page shows it, so its text keeps its size. We are a stop on it.
+const big = (cx: number, cy: number, p: [string, string, boolean]) => plate(cx, cy - 29, ...p, 150, 58, 16);
 const mapWide = svg(
-  824, 250, mapLabel,
-  `${parts.map(([n, r, own], i) => plate(92 + i * 160, 110, n, r, own)).join("")}
-${[0, 1, 2, 3].map((i) => arrow(`M${154 + i * 160},132 H${192 + i * 160}`, [200 + i * 160, 132], "r")).join("")}
-${plate(412, 24, ...skills)}${arrow("M412,70 V102", [412, 110], "d")}
-${arrow("M732,156 V228 H92 V164", [92, 156], "u")}
-${person(412, 227)}<text x="462" y="218" font-size="10">You decide, review and merge</text>`,
+  600, 360, mapLabel,
+  `${big(505, 38, skills)}${arrow("M505,71 V99", [505, 109], "d")}
+${big(95, 140, parts[0])}${big(300, 140, parts[1])}${big(505, 140, parts[2])}
+${arrow("M174,140 H213", [223, 140], "r")}${note(198, 130, "task", 12)}${arrow("M386,140 H418", [428, 140], "r")}
+${arrow("M505,173 V253", [505, 263], "d")}${big(505, 300, parts[3])}${arrow("M426,300 H387", [377, 300], "l")}${big(300, 300, parts[4])}
+${arrow("M221,300 H150", [140, 300], "l")}${note(181, 290, "pull request", 12)}
+${person(88, 325)}${note(95, 348, "We review and merge", 12)}
+${arrow("M95,258 V181", [95, 171], "u")}${note(106, 218, "idea", 12, "start")}`,
 );
 const mapTall = svg(
   392, 548, mapLabel,
   `${parts.map(([n, r, own], i) => plate(160, 20 + i * 90, n, r, own)).join("")}
-${[0, 1, 2, 3].map((i) => arrow(`M160,${66 + i * 90} V${102 + i * 90}`, [160, 110 + i * 90], "d")).join("")}
+${[0, 1, 2, 3].map((i) => arrow(`M160,${66 + i * 90} V${102 + i * 90}`, [160, 110 + i * 90], "d")).join("")}${note(170, 92, "task", 10, "start")}
 ${plate(310, 200, ...skills)}${arrow("M256,222 H230", [222, 222], "l")}
-${arrow("M160,426 V450", [160, 458], "d")}
-${arrow("M144,524 H44 V42 H98", [106, 42], "r")}
-${person(160, 523)}<text x="222" y="504" font-size="10">You decide,</text><text x="222" y="517" font-size="10">review and merge</text>`,
+${arrow("M160,426 V450", [160, 458], "d")}${note(170, 446, "pull request", 10, "start")}
+${arrow("M144,524 H44 V42 H98", [106, 42], "r")}${note(52, 290, "idea", 10, "start")}
+${person(160, 523)}${note(222, 510, "We review and merge", 10, "start")}`,
 );
 
 // ---- The example's splash ----
