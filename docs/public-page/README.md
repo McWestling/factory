@@ -2,8 +2,8 @@
 name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents we can work with wherever we are.
 url: https://github.com/mcwestling/factory
-created: 2026-11-26
-updated: 2026-11-29
+created: 2026-11-30
+updated: 2026-11-30
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
