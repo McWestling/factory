@@ -23,7 +23,7 @@ const lit = [false, true, true, false, true, false];
 // Each means one thing: --tone is the machine, --work is the work passing through it, --mark is us. --on draws on a patch of any of them.
 const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
-.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif}
+.fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
 .fd text.on{fill:var(--on)}
 .fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 392 320" role="img" aria-label="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides. The belt is split into three rows of two." stroke-linecap="round" stroke-linejoin="round">
 <style>.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
-.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif}
+.fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
 .fd text.on{fill:var(--on)}
 .fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}

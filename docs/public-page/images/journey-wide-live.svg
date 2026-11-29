@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 790 112" role="img" aria-label="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides." stroke-linecap="round" stroke-linejoin="round" data-belt='{"legs":[{"f":0,"x":168,"y":92,"a":[-56,0],"b":[56,0]},{"f":1,"x":280,"y":92,"a":[-56,0],"b":[56,0]},{"f":2,"x":392,"y":92,"a":[-56,0],"b":[56,0]},{"f":3,"x":504,"y":92,"a":[-56,0],"b":[56,0]},{"f":4,"x":616,"y":92,"a":[-56,0],"b":[56,0]},{"f":5,"x":752,"y":92,"a":[-80,0],"b":[0,0],"end":1}],"from":[50,74],"slots":[[98,30.8,-8],[107,27.8,6],[117,31.8,-4],[125,28.8,10],[111,19.8,3]]}'>
 <style>.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
-.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif}
+.fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
 .fd text.on{fill:var(--on)}
 .fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}
