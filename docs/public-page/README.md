@@ -46,18 +46,7 @@ That note goes through six steps on its way into the app, and each step hands so
 <source media="(max-width: 40rem)" srcset="images/journey-tall.svg">
 <img src="images/journey-wide.svg" width="790" alt="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.">
 </picture>
-<figcaption>
-
-The six steps, and what comes out of each. A lamp marks the three where we weigh in.
-
-1. Capture: a filed note.
-2. Triage: a map of what's still to decide.
-3. Refine: small tasks, ready to build.
-4. Implement: a built change.
-5. Review: a checked change.
-6. Closeout: a happy user.
-
-</figcaption>
+<figcaption>From left to right: Capture, Triage, Refine, Implement, Review and Closeout. A lamp marks the three steps where we weigh in.</figcaption>
 </figure>
 
 ### <img src="images/icon-capture.svg" alt="" width="26" height="20">Capture
@@ -66,32 +55,14 @@ An idea starts wherever we are when we have it. Ours is a sticky note written in
 
 <figure>
 <img src="images/inputs.svg" width="480" alt="Where ideas come from: five things in a loose row. A handwritten sticky note, a voice note, a task card, a chat message and an email.">
-<figcaption>
-
-Five ways an idea can reach us.
-
-1. A sticky note.
-2. A voice note.
-3. A task typed straight into the tracker.
-4. A question in a message.
-5. An email.
-
-</figcaption>
+<figcaption>An idea can reach us as a sticky note, a voice note, a task typed into the tracker, a message or an email.</figcaption>
 </figure>
 
 An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task for the idea and gives it a number and a title, *Show who has a borrowed tool*. An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
 <img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
-<figcaption>
-
-The sticky note becomes SHED-101.
-
-1. Our sticky note.
-2. An agent reads it.
-3. The idea, filed in our task tracker as SHED-101.
-
-</figcaption>
+<figcaption>The sticky note goes in, and a filed task, SHED-101, comes out.</figcaption>
 </figure>
 
 ### <img src="images/icon-triage.svg" alt="" width="26" height="20">Triage
@@ -102,15 +73,7 @@ So the agent opens a Linear project called *Who has it* and puts the task in it.
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>
-
-The idea gets its own map.
-
-1. SHED-101, as it was captured.
-2. We decide, with the agent, what happens to it.
-3. A new map, <i>Who has it</i>. The idea is at one end and the goal at the other, with the way between still unknown.
-
-</figcaption>
+<figcaption>We decide to build it, and SHED-101 gets a map of its own, <i>Who has it</i>.</figcaption>
 </figure>
 
 ### <img src="images/icon-refine.svg" alt="" width="26" height="20">Refine
@@ -125,15 +88,7 @@ Now the agent can write two tasks. The first has Shed record who borrowed a tool
 
 <figure>
 <img src="images/step-refine.svg" width="352" alt="Refine: a folded map enters the station and leaves as two task cards. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>
-
-Three answers give us two build tasks.
-
-1. The map, with the way still unknown.
-2. We settle its open questions with the agent.
-3. Two small tasks, SHED-103 and SHED-104, ready to build.
-
-</figcaption>
+<figcaption>Our three answers turn the map into two build tasks, SHED-103 and SHED-104.</figcaption>
 </figure>
 
 ### <img src="images/icon-implement.svg" alt="" width="26" height="20">Implement
@@ -142,15 +97,7 @@ An agent picks up SHED-103, the task that records who borrowed a tool and when i
 
 <figure>
 <img src="images/step-implement.svg" width="352" alt="Implement: a task card enters the station and leaves as a solid block, a built change.">
-<figcaption>
-
-The first task comes back as a pull request.
-
-1. SHED-103, a small, clear task.
-2. An agent builds it.
-3. A pull request (PR).
-
-</figcaption>
+<figcaption>An agent turns SHED-103 into a pull request.</figcaption>
 </figure>
 
 ### <img src="images/icon-review.svg" alt="" width="26" height="20">Review
@@ -161,15 +108,7 @@ When the list change comes up for review, we open Shed the way a neighbor would 
 
 <figure>
 <img src="images/step-review.svg" width="352" alt="Review: a solid block enters the station and leaves with a check mark on it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>
-
-A second agent reviews the change before we do.
-
-1. A pull request.
-2. A reviewer agent goes through it, then we do.
-3. A change that has been checked and merged.
-
-</figcaption>
+<figcaption>A second agent reviews the pull request, then we do, and we merge it.</figcaption>
 </figure>
 
 ### <img src="images/icon-closeout.svg" alt="" width="26" height="20">Closeout
@@ -178,15 +117,7 @@ As soon as a change is merged, an agent starts cleaning up. It checks what we de
 
 <figure>
 <img src="images/step-closeout.svg" width="352" alt="Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user.">
-<figcaption>
-
-Both changes are in. We can close the original idea.
-
-1. A merged change.
-2. An agent confirms everything was delivered.
-3. A happy user.
-
-</figcaption>
+<figcaption>With both changes merged, the idea is closed and a neighbor can find the ladder.</figcaption>
 </figure>
 
 ## How the work gets checked
