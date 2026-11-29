@@ -38,6 +38,11 @@ Copy `factory-verifier.yml` to
 `scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Installation
 and ruleset configuration are separate work; this repo does not run the workflow.
 
+Give the consuming repo's default branch a ruleset that requires the `verifier`
+check and requires branches to be up to date before merging. Checks run against
+the merge commit as of their run, so a PR can pass and still break main once
+another PR merges first.
+
 PRs into main, including drafts, run triggered checks against GitHub's merge
 commit. Pushes to main run every check. Each matrix job uses the check's name, and
 the final `verifier` gate fails if planning or any check fails or is cancelled.
