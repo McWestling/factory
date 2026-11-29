@@ -21,7 +21,7 @@ We don't think work has to mean eight hours a day at a desk. We want ours to fit
 The Factory has become how we run McWestling. Every product we make goes through it, and so does work that isn't code, like writing and design. It's also where we decide what to do next. That's how a company as small as ours can keep several products moving at once.
 
 <figure>
-<img src="images/sorting.svg" width="392" alt="Sorting the work: a line of plain squares runs into a station and comes out as built blocks. One square marked with a question mark, a decision, is still on the line; another has been lifted off to a human, who thinks it over, hand on chin, under a lit orange lamp while speech and thought bubbles rise. A square with a check mark, a decision already settled, is back on the line.">
+<img src="images/sorting.svg" width="392" alt="Sorting the work: a line of plain squares runs along a belt into a station and comes out as solid blocks. One square marked with a question mark, a decision, is still on the belt; another has been lifted off to a human standing beside a lit lamp. A square with a check mark, a decision already settled, is back on the belt.">
 <figcaption>Most of the work runs straight through to the agents and comes out built. The pieces that are really decisions are lifted off for us to settle, then go back on the line.</figcaption>
 </figure>
 
@@ -44,7 +44,7 @@ That note goes through six steps on its way into the app, and each one hands som
 <figure>
 <picture data-live>
 <source media="(max-width: 40rem)" srcset="images/journey-tall.svg">
-<img src="images/journey-wide.svg" width="824" alt="An idea's journey: a sticky note travels along a timeline through six stations, each marked with its icon on a round plaque, and ends as a smiling face, a happy user. An orange lamp is lit on the second, third and fifth stations, where a human decides.">
+<img src="images/journey-wide.svg" width="790" alt="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.">
 </picture>
 <figcaption>
 
@@ -65,7 +65,7 @@ The six steps, and what comes out of each. A lamp marks the three where we weigh
 An idea starts wherever we are when we have it. Ours is a sticky note written at dinner, and a photo of it will do. We could also leave a voice note, send a message or email, or type the idea straight into our task tracker. We'd like to get back to dinner.
 
 <figure>
-<img src="images/inputs.svg" width="480" alt="Where ideas come from: a loose heap of five things. A handwritten sticky note that says remind people before the dinner, a voice note, a task typed into the tracker that says RSVP count is wrong, a chat message that asks could guests bring a plus one, and an email.">
+<img src="images/inputs.svg" width="480" alt="Where ideas come from: five things in a loose row. A handwritten sticky note, a voice note, a task card, a chat message and an email.">
 <figcaption>
 
 Five ways an idea can reach us.
@@ -82,12 +82,12 @@ Five ways an idea can reach us.
 An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a new task for the idea and gives it a number and a title, *Send reminders to guests before dinner events*. An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
-<img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note that says remind people before the dinner, on a heap with a voice note, a task, a chat message and an email, is dropped into a station shaped like a hopper, and leaves as a typed note.">
+<img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
 <figcaption>
 
 The sticky note becomes POT-101.
 
-1. Our sticky note, on the heap.
+1. Our sticky note.
 2. An agent reads it.
 3. The idea goes into our task tracker as POT-101.
 
@@ -101,7 +101,7 @@ When we go through the pile, an agent recommends which ideas to build now, which
 The agent opens a Linear project called *Dinner reminders* and puts the reminder task in it. We call that project a map. It keeps the goal, the open questions, and eventually the build tasks together. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
 
 <figure>
-<img src="images/step-triage.svg" width="352" alt="Triage: the typed note enters a station with a peaked top and leaves as a folded map named Dinner reminders. On the map, a dashed route with question marks along it runs from the idea to a flag at the destination. Speech, question and thought bubbles rise from the station one at a time, showing that a human decides here.">
+<img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
 <figcaption>
 
 The reminder gets its own map.
@@ -122,7 +122,7 @@ This conversation follows Matt Pocock's [grilling skill](https://github.com/matt
 Now the agent can make two tasks. One gives the host the switch. The other sends the email, and it can't start until the switch is in place.
 
 <figure>
-<img src="images/step-refine.svg" width="352" alt="Refine: the map named Dinner reminders, its route still marked with question marks, enters a station with a wide base and leaves as two smaller task cards, POT-103 and POT-104. Speech, question and thought bubbles rise from the station one at a time, showing that a human decides here.">
+<img src="images/step-refine.svg" width="352" alt="Refine: a folded map enters the station and leaves as two task cards. A lit lamp and a speech bubble with a question mark show that a human decides here.">
 <figcaption>
 
 One decision gives us two build tasks.
@@ -139,7 +139,7 @@ One decision gives us two build tasks.
 An agent picks up the first task, the host's switch for turning reminders off. It builds it, runs the checks, and opens a pull request on [GitHub](https://github.com). That's the proposed code change where the review happens. Once the switch is in, another agent can pick up the email. We can spend that time on our other product.
 
 <figure>
-<img src="images/step-implement.svg" width="352" alt="Implement: the small task card POT-104 enters a station with a sloped roof and leaves as a solid block marked PR, a pull request.">
+<img src="images/step-implement.svg" width="352" alt="Implement: a task card enters the station and leaves as a solid block, a built change.">
 <figcaption>
 
 The email change is ready for review.
@@ -158,7 +158,7 @@ We ask a second agent to read the change with fresh eyes. If it spots a problem,
 For the email task, we can finally read the reminder as someone who's just been invited to dinner. Would we know which dinner it meant? If it reads strangely, we can send it back. When we're happy with it, we merge the change into Potluck.
 
 <figure>
-<img src="images/step-review.svg" width="352" alt="Review: the block marked PR enters a domed station and leaves with a check mark on it. Speech, question and thought bubbles rise from the station one at a time, showing that a human decides here.">
+<img src="images/step-review.svg" width="352" alt="Review: a solid block enters the station and leaves with a check mark on it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
 <figcaption>
 
 A second agent reviews the change before we do.
@@ -175,7 +175,7 @@ A second agent reviews the change before we do.
 As soon as a change is merged, an agent automatically starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we can close the original sticky-note idea. Next time dinner rolls around, the guests get an email.
 
 <figure>
-<img src="images/step-closeout.svg" width="352" alt="Closeout: the checked block enters a square station and leaves as a round smiling face, a happy user.">
+<img src="images/step-closeout.svg" width="352" alt="Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user.">
 <figcaption>
 
 Both changes are in. We can close the original idea.
@@ -202,7 +202,7 @@ We built three pieces to connect tools we already use.
 <figure>
 <picture>
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
-<img src="images/map-wide.svg" width="824" alt="What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human under a lit orange lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled brown.">
+<img src="images/map-wide.svg" width="824" alt="What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.">
 </picture>
 <figcaption>Filled shapes belong to the Factory. Outlines are the tools we connect.</figcaption>
 </figure>

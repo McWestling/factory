@@ -19,20 +19,18 @@ const lucide = [
 // The steps where a human is brought in to decide.
 const lit = [false, true, true, false, true, false];
 
-// Black, white and grays only, set once as --ink, --tone, --on and --mark, so a site can swap in its own colours (see the contract).
-const css = `.fd{--ink:#000;--tone:#888;--on:#000;--mark:#444;color:var(--ink)}
+// Grays only, set once as custom properties, so a site can swap in its own colours (see the contract).
+// Each means one thing: --tone is the machine, --work is the work passing through it, --mark is us. --on draws on a patch of any of them.
+const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
-.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif;stroke:none}
+.fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif}
 .fd text.hand{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive}
-.fd text.num{font:bold 13px system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
-.fd .n{fill:none}.fd .k{fill:none}.fd .i{fill:var(--ink)}.fd .a{fill:var(--tone)}.fd text.on{fill:var(--on)}.fd .s-on{stroke:var(--on)}
-.fd .hum{stroke:var(--mark)}.fd .hum-t{fill:var(--mark)}
+.fd text.on{fill:var(--on)}
+.fd .a{fill:var(--tone)}.fd .w{fill:var(--work)}.fd .i{fill:var(--ink)}.fd .m{fill:var(--mark)}
+.fd .l{fill:none;stroke:var(--ink)}.fd .o{fill:none;stroke:var(--on)}
+.fd .sa{fill:var(--tone);stroke:var(--tone)}.fd .sd{fill:var(--on);stroke:var(--on);opacity:.28}.fd .sm{fill:var(--mark);stroke:var(--mark)}
 .fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
-.fd .rays{stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
-@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.12}}
-@keyframes fd-rays{0%{opacity:1}50%{opacity:0}}
-.fd .bub{opacity:0;transform-box:fill-box;transform-origin:50% 100%;animation:fd-bub 12s ease-in-out infinite}
-@keyframes fd-bub{0%{opacity:0;transform:translateY(4px) scale(.6)}8%,24%{opacity:1;transform:none}31%,100%{opacity:0;transform:translateY(-4px) scale(.8)}}`;
+@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}`;
 // Motion for the live strips only. An item enters a gap, stops, and leaves (go), or crosses without stopping (pass).
 const liveCss = `
 .fd .seal{opacity:0;transition:opacity .3s}
@@ -46,269 +44,178 @@ const liveCss = `
 .fd .fly.sink{animation:fd-sink .5s ease-in 1 forwards}
 @keyframes fd-sink{to{transform:translateY(30px);opacity:0}}`;
 
-// The drawings paint no background, so the page shows through every outlined shape.
-// A shape marked `k` still hides what was drawn before it: that earlier drawing is masked out where the shape stands.
-let drawn = 0;
-const knock = (body: string, w: number, h: number, id: string) => {
-  const open: string[] = [];
-  const masks: string[] = [];
-  let out = "";
-  let skip = 0;
-  for (const tok of body.match(/<[^>]+>|[^<]+/g) ?? []) {
-    if (/^<(defs|mask)\b/.test(tok)) skip++;
-    else if (/^<\/(defs|mask)>/.test(tok)) skip--;
-    else if (!skip && /^<g\b/.test(tok)) open.push(tok);
-    else if (!skip && tok === "</g>") open.pop();
-    else if (!skip && tok.includes('class="k"')) {
-      const frames = open.map((g) => `<g${g.match(/ transform="[^"]*"/)?.[0] ?? ""}>`).join("");
-      const close = "</g>".repeat(open.length);
-      masks.push(`<mask id="${id}${masks.length}" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#fff" stroke="none"/>${frames}${tok.replace('class="k"', 'fill="#000" stroke="none"')}${close}</mask>`);
-      out = `<g mask="url(#${id}${masks.length - 1})">${out}${close}</g>${open.join("")}`;
-    }
-    out += tok;
-  }
-  return `<defs>${masks.join("")}</defs>${out}`;
+// The drawings paint no background. Where a mark is cut out of a patch, or a gap separates two patches, a mask lets the page show through.
+const qm = "M-3.6-2.6a3.6 3.6 0 1 1 5.6 3c-1.2.8-2 1.4-2 3M0 6.4v.1"; // a question mark, centred on 0,0
+const white = `<rect x="-99" y="-99" width="999" height="999" fill="#fff"/>`;
+const cuts: Record<string, string> = {
+  "fd-check": `<path d="M8 13.5l3 3 5-6.5" fill="none" stroke="#000" stroke-width="2.2"/>`,
+  "fd-two": `<rect x="5.5" y="9" width="17" height="13" rx="2.5" fill="#000" stroke="#000" stroke-width="2.4"/>`,
+  "fd-ask": `<path d="${qm}" fill="none" stroke="#000" stroke-width="2" transform="scale(1.3)"/>`,
 };
-const svg = (w: number, h: number, label: string, body: string, live = "") =>
-  `<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"${live && ` data-belt='${live}'`}>
+const svg = (w: number, h: number, label: string, body: string, live = "") => {
+  const masks = Object.entries(cuts).filter(([id]) => body.includes(`#${id})`)).map(([id, hole]) => `<mask id="${id}">${white}${hole}</mask>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}" stroke-linecap="round" stroke-linejoin="round"${live && ` data-belt='${live}'`}>
 <style>${css}${live && liveCss}</style>
-${knock(body, w, h, `k${drawn++}-`)}
+${masks && `<defs>${masks}</defs>`}${body}
 </svg>
 `;
-
-// Station outlines, standing on y=0 and centred on x=0. `k` scales a coordinate.
-type K = (n: number) => number;
-const shapes: { d: (k: K) => string; top: number; lamp: number; icon: number }[] = [
-  { d: (k) => `M${k(-26)},${k(-60)} H${k(26)} L${k(14)},0 H${k(-14)} Z`, top: -60, lamp: 4, icon: -37 },
-  { d: (k) => `M${k(-24)},0 V${k(-42)} L0,${k(-62)} L${k(24)},${k(-42)} V0 Z`, top: -62, lamp: 4, icon: -23 },
-  { d: (k) => `M${k(-26)},0 L${k(-14)},${k(-60)} H${k(14)} L${k(26)},0 Z`, top: -60, lamp: 4, icon: -21 },
-  { d: (k) => `M${k(-24)},0 V${k(-44)} L${k(24)},${k(-60)} V0 Z`, top: -56, lamp: 8, icon: -23 },
-  { d: (k) => `M${k(-22)},0 V${k(-40)} A${k(22)},${k(22)} 0 0 1 ${k(22)},${k(-40)} V0 Z`, top: -62, lamp: 0, icon: -25 },
-  { d: (k) => `M${k(-26)},0 V${k(-42)} H${k(26)} V0 Z`, top: -42, lamp: 4, icon: -20 },
-];
-// A station is a see-through front with a solid block behind it. It stands half its depth below the timeline,
-// and the block is drawn before the line, so the line runs between the two.
-const back = (i: number, s = 1, [dx, dy] = [8, -6]) => `<path class="a" stroke="none" d="${shapes[i].d((n) => r1(n * s))}" transform="translate(${dx} ${dy})"/>`;
-const front = (i: number, s = 1) => `<path class="k" d="${shapes[i].d((n) => r1(n * s))}"/>`;
-const SINK = 3;
-const plaque = (i: number, cy: number, r: number, scale: number, width: number) =>
-  `<circle class="n" cx="0" cy="${cy}" r="${r}"/><g class="n" stroke-width="${width}" transform="translate(${r1(-12 * scale)} ${r1(cy - 12 * scale)}) scale(${scale})">${lucide[i]}</g>`;
-const lamp = (x: number, top: number, on: boolean) =>
-  `<line x1="${x}" y1="${top - 3}" x2="${x}" y2="${top - 14}"/><circle class="${on ? "lamp" : "n"}" cx="${x}" cy="${top - 19}" r="4.5"/>${
-    on ? `<g class="n rays"><line x1="${x}" y1="${top - 28}" x2="${x}" y2="${top - 33}"/><line x1="${x - 8}" y1="${top - 25}" x2="${x - 12}" y2="${top - 29}"/><line x1="${x + 8}" y1="${top - 25}" x2="${x + 12}" y2="${top - 29}"/></g>` : ""
-  }`;
-// A point on the timeline, a 45° leader and a numbered circle.
-const callout = (x: number, y: number, n: number) =>
-  `<circle class="i" cx="${x}" cy="${y}" r="2.5" stroke="none"/><line x1="${x}" y1="${y}" x2="${x + 23.2}" y2="${y + 23.2}" stroke-width="0.8"/><circle class="n" cx="${x + 31}" cy="${y + 31}" r="11" stroke-width="0.8"/><text class="num" x="${x + 31}" y="${y + 35.6}" text-anchor="middle">${n}</text>`;
-const line = (from: number, to: number, y: number) =>
-  `<line x1="${from}" y1="${y}" x2="${to - 8}" y2="${y}"/><polygon class="i" points="${to},${y} ${to - 9},${y - 4.5} ${to - 9},${y + 4.5}" stroke="none"/>`;
-const at = (x: number, y: number, s: string) => `<g transform="translate(${x} ${y})">${s}</g>`;
-const person = (x: number, y: number) => `<path class="n" d="M${x - 14},${y} L${x - 9},${y - 34} H${x + 9} L${x + 14},${y} Z"/><circle class="n" cx="${x}" cy="${y - 46}" r="9"/>`;
-
-// The ways an idea arrives besides a sticky note. Each stands on y=0, centred on x=0, w wide and h tall.
-const voice = (w: number, h: number) =>
-  `<rect class="k" x="${-w / 2}" y="${-h}" width="${w}" height="${h}" rx="${h / 2}"/><circle class="i" cx="${r1(-w / 2 + h / 2)}" cy="${-h / 2}" r="${r1(h * 0.2)}" stroke="none"/>${[0.5, 0.9, 0.35, 0.7, 1, 0.45, 0.8, 0.3]
-    .map((a, n) => {
-      const x = r1(-w / 2 + h + (n * (w - h * 1.5)) / 7);
-      return `<line x1="${x}" y1="${r1(-h / 2 - a * h * 0.3)}" x2="${x}" y2="${r1(-h / 2 + a * h * 0.3)}"/>`;
-    })
-    .join("")}`;
-const bubble = (w: number, h: number) => {
-  const [l, r, b] = [-w / 2, w / 2, r1(-h * 0.22)];
-  return `<path class="k" d="M${l + 4},${-h} H${r - 4} Q${r},${-h} ${r},${-h + 4} V${b - 4} Q${r},${b} ${r - 4},${b} H${r1(l + w * 0.34)} L${r1(l + w * 0.16)},0 L${r1(l + w * 0.18)},${b} H${l + 4} Q${l},${b} ${l},${b - 4} V${-h + 4} Q${l},${-h} ${l + 4},${-h} Z"/>`;
 };
-const mail = (w: number, h: number) => `<rect class="k" x="${-w / 2}" y="${-h}" width="${w}" height="${h}"/><polyline class="n" points="${-w / 2},${-h} 0,${r1(-h * 0.42)} ${w / 2},${-h}"/>`;
-const issue = (w: number, h: number) =>
-  `<rect class="k" x="${-w / 2}" y="${-h}" width="${w}" height="${h}"/><line x1="${-w / 2}" y1="${r1(-h * 0.64)}" x2="${w / 2}" y2="${r1(-h * 0.64)}"/><circle class="n" cx="${r1(w / 2 - h * 0.18)}" cy="${r1(-h * 0.82)}" r="${r1(h * 0.08)}"/>`;
-const tilt = (x: number, y: number, r: number, s: string) => `<g transform="translate(${x} ${y}) rotate(${r})">${s}</g>`;
+const at = (x: number, y: number, s: string) => `<g transform="translate(${r1(x)} ${r1(y)})">${s}</g>`;
+
+// ---- The work ----
+// What passes along the belt, each drawn in a 24 by 24 box. Planned work is a patch of the work colour; built work is solid ink.
+// A sticky note is scribbled and has a curled corner; a filed note is square, with straight lines.
+const taskCard = (x: number, y: number, mask = "") =>
+  `<rect class="w" x="${x}" y="${y}" width="17" height="13" rx="2.5"${mask}/><circle class="o" cx="${x + 4.6}" cy="${y + 6.5}" r="2" stroke-width="1.3"/><path class="o" d="M${x + 9} ${y + 6.5}h4.5" stroke-width="1.5"/>`;
+const change = `<rect class="i" x="4" y="5" width="16" height="16" rx="3.5"`;
+const G = {
+  sticky: `<path class="w" d="M3 3h18v12l-6 6H3z"/><path d="M21 15h-6v6z" fill="var(--on)" opacity=".35"/><path class="o" d="M6.5 8.5c1-2 2 2 3 0s2 2 3 0 2 2 3 0 1.5 1.5 2 .5M6.5 13.5c1-2 2 2 3 0s2 2 3 0" stroke-width="1.5"/>`,
+  note: `<rect class="w" x="3" y="3" width="18" height="18" rx="1.5"/><path class="o" d="M7 8h10M7 12h10M7 16h6" stroke-width="1.6"/>`,
+  map: `<path class="w" d="M2 6l7-3v15l-7 3zM9 3l6 3v15l-6-3zM15 6l7-3v15l-7 3z"/><path d="M9 3l6 3v15l-6-3z" fill="var(--on)" opacity=".18"/><path class="o" d="M5 16c2.5-6 5 1.5 8-2.5s3-3 5.5-5" stroke-width="1.4" stroke-dasharray="1.8 2.4"/>`,
+  task: taskCard(3.5, 6),
+  tasks: `<g mask="url(#fd-two)">${taskCard(2, 2.5)}</g>${taskCard(5.5, 9)}`,
+  change: `${change}/>`,
+  done: `${change} mask="url(#fd-check)"/>`,
+  happy: `<circle class="w" cx="12" cy="12.5" r="9"/><circle cx="8.8" cy="10.5" r="1.2" fill="var(--on)"/><circle cx="15.2" cy="10.5" r="1.2" fill="var(--on)"/><path class="o" d="M8 14.5c2 3 6 3 8 0" stroke-width="1.6"/>`,
+  voice: `<rect class="w" x="1" y="7" width="22" height="10" rx="5"/><circle cx="5.8" cy="12" r="1.8" fill="var(--on)"/><path class="o" d="M10 10.5v3M12.5 9.5v5M15 11v2M17.5 10v4M20 11v2" stroke-width="1.3"/>`,
+  message: `<path class="w" d="M5 4h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-8l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path class="o" d="M6.5 8.5h11M6.5 12.5h7" stroke-width="1.5"/>`,
+  mail: `<rect class="w" x="2" y="5" width="20" height="14" rx="2"/><path class="o" d="M3.5 7.5l8.500 6 8.500-6" stroke-width="1.5"/>`,
+};
+// Places one of them `size` wide, centred on cx, with its box standing on `bottom`.
+const put = (g: string, cx: number, bottom: number, size: number, turn = 0) =>
+  `<g transform="${turn ? `rotate(${turn} ${cx} ${r1(bottom - size / 2)}) ` : ""}translate(${r1(cx - size / 2)} ${r1(bottom - size)}) scale(${r1(size / 24)})">${g}</g>`;
+
+// ---- Stations ----
+// Every station is the same borderless block of the machine colour, sunk a tenth into the belt, with its own roof.
+// A darker copy stands behind it. The belt and the lamp's stem run between the two.
+const station = (i: number, cx: number, base: number, w: number, h: number, k: number) => {
+  const top = base - h * 0.9;
+  const r = w * 0.045; // corner radius, made by a round-joined stroke in the fill colour
+  const [a, t, b, e] = [w / 2 - r, top + r, top + h - r, h * 0.2].map(r1);
+  const d = [
+    `M${-a},${t} H${a} L${r1(a * 0.8)},${b} H${r1(-a * 0.8)} Z`, // capture: a hopper, wider at the top
+    `M${-a},${b} V${r1(t + e)} L0,${t} L${a},${r1(t + e)} V${b} Z`, // triage: a peak
+    `M${-a},${b} L${r1(-a * 0.8)},${t} H${r1(a * 0.8)} L${a},${b} Z`, // refine: a wide base
+    `M${-a},${b} V${r1(t + e)} L${a},${t} V${b} Z`, // implement: a sloped roof
+    `M${-a},${b} V${r1(t + e)} Q0,${r1(t - e * 0.7)} ${a},${r1(t + e)} V${b} Z`, // review: a low dome
+    `M${-a},${b} V${t} H${a} V${b} Z`, // closeout: a plain block
+  ][i];
+  const solid = (cls: string) => `<path ${cls} d="${d}" stroke-width="${r1(r * 2)}"/>`;
+  const lamp = lit[i]
+    ? at(cx + w * 0.05, -w * 0.04, `<line class="l" y1="${r1(top + h * 0.3)}" y2="${r1(top - h * 0.16)}" stroke-width="2"/><circle class="lamp" cy="${r1(top - h * 0.24)}" r="${r1(h * 0.085)}"/>`)
+    : "";
+  return {
+    top,
+    back: at(cx + w * 0.1, -w * 0.08, solid('class="sa"') + solid('class="sd"')),
+    front: `${lamp}${at(cx, 0, solid('class="sa"') + `<g class="o" stroke-width="1.6" transform="translate(${r1(-12 * k)} ${r1(top + h * 0.56 - 12 * k)}) scale(${k})">${lucide[i]}</g>`)}`,
+    hole: at(cx, 0, solid('fill="#000" stroke="#000"')), // the front, for a mask that hides what passes behind it
+  };
+};
+const belt = (from: number, to: number, y: number) =>
+  `<line class="l" x1="${from}" y1="${y}" x2="${to - 12}" y2="${y}" stroke-width="3"/><polygon class="i" points="${to},${y} ${to - 14},${y - 7} ${to - 14},${y + 7}"/>`;
+// Us: a speech bubble with a question in it, and a person. Both are patches of the mark colour.
+const ask = (x: number, y: number) => at(x, y, `<path class="m" mask="url(#fd-ask)" d="M-15-12h30a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-2l3 9-11-9h-15a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6z"/>`);
+const person = (x: number, y: number) =>
+  `<path class="sm" stroke-width="3" d="M${x - 12},${y - 1.5} L${x - 7.5},${y - 32} H${x + 7.5} L${x + 12},${y - 1.5} Z"/><circle class="m" cx="${x}" cy="${y - 46}" r="9"/><line class="l" x1="${x + 30}" y1="${y}" x2="${x + 30}" y2="${y - 24}" stroke-width="2"/><circle class="lamp" cx="${x + 30}" cy="${y - 30}" r="5"/>`;
 
 // ---- Journey strip ----
-// What each station hands on: a note, a map (a folded sheet), a stack of smaller tasks, a built block, a checked block, a smiling face.
-// Each stands on y=0, centred on x=0.
-const sq = `<rect class="a" x="-8" y="-16" width="16" height="16"/>`;
-const task = `<path class="a" d="M-11,-13 L-4,-15 L4,-13 L11,-15 V-2 L4,0 L-4,-2 L-11,0 Z"/><path class="n s-on" d="M-4,-15 V-2 M4,-13 V0" stroke-width="0.8"/>`;
-const stack = `<rect class="n" x="-11" y="-27" width="15" height="9"/><line x1="-11" y1="-24" x2="4" y2="-24" stroke-width="0.8"/><rect class="n" x="-7.5" y="-18" width="15" height="9"/><line x1="-7.5" y1="-15" x2="7.5" y2="-15" stroke-width="0.8"/><rect class="a" x="-4" y="-9" width="15" height="9"/><line class="s-on" x1="-4" y1="-6" x2="11" y2="-6" stroke-width="0.8"/>`;
-const built = `<path class="a" d="M-9,-16 L-4,-21 H12 L7,-16 Z"/><path class="a" d="M7,-16 L12,-21 V-5 L7,0 Z"/><rect class="a" x="-9" y="-16" width="16" height="16"/>`;
-const checked = `${built}<polyline class="n s-on" points="-5.5,-8 -2,-4.500 3.5,-12" stroke-width="1.6"/>`;
-const seal = `<circle class="a" cx="0" cy="-15" r="15"/><path class="n s-on" d="M-5,-21 v3.5 M5,-21 v3.5 M-7.5,-12 Q0,-4.5 7.5,-12" stroke-width="2" stroke-linecap="round"/>`;
-const forms = [sq, task, stack, built, checked, seal];
-// The same heap again, tiny, beside the hopper. The belt script flies its notes from the brown one.
-const pile = `${tilt(30, 80, -8, mail(22, 15))}${tilt(36, 60, -14, issue(20, 16))}${tilt(56, 44, 9, voice(26, 10))}${tilt(70, 80, 6, bubble(20, 16))}<rect class="a" x="42" y="54" width="20" height="20" transform="rotate(-5 52 64)"/><path class="n" d="M74,46 Q95,46 96,71"/><path class="n" d="M91.500,65 L96,72 L100.500,65"/>`;
-const behind = (i: number) => `${lamp(shapes[i].lamp, shapes[i].top, lit[i])}${back(i)}`;
-const station = (i: number) => `${front(i)}${plaque(i, shapes[i].icon, 17, 0.9, 1.6)}${callout(0, -SINK, i + 1)}`;
-
-const stripLabel = "An idea's journey: a sticky note travels along a timeline through six stations, each marked with its icon on a round plaque, and ends as a smiling face, a happy user. An orange lamp is lit on the second, third and fifth stations, where a human decides.";
-// One layout: where the six stations stand, where the still items sit, and the legs a moving item travels.
+// What each station hands on, standing just above y=0 and centred on x=0.
+const forms = [G.note, G.map, G.tasks, G.change, G.done, G.happy].map((g, i) => (i === 2 ? put(g, 0, -1, 36) : put(g, 0, -3, 30)));
+const stripLabel = "An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.";
+// One layout: where the six stations stand, where the sticky note and the still items sit, and the legs a moving item travels.
 type Leg = { f: number; x: number; y: number; a: number[]; b: number[]; pass?: 1; i?: 0; o?: 0; end?: 1 };
-type Layout = { w: number; h: number; label: string; lines: string; at: number[][]; still: [number, number, number][]; legs: Leg[] };
-const B = 140; // a row's timeline
+type Layout = { w: number; h: number; label: string; lines: string; at: number[][]; start: number; still: [number, number, number][]; legs: Leg[] };
+const B = 92; // a row's belt
 const wide: Layout = {
-  w: 824, h: 192, label: stripLabel, lines: line(16, 814, B),
-  at: [0, 1, 2, 3, 4, 5].map((i) => [104 + i * 120, B]),
-  still: [...[0, 1, 2, 3, 4].map((i): [number, number, number] => [i, 168 + i * 120, B]), [5, 778, B]],
-  legs: [...[0, 1, 2, 3, 4].map((i): Leg => ({ f: i, x: 168 + i * 120, y: B, a: [-60, 0], b: [60, 0] })), { f: 5, x: 778, y: B, a: [-74, 0], b: [0, 0], end: 1 }],
+  w: 790, h: 112, label: stripLabel, lines: belt(10, 726, B), start: 50,
+  at: [0, 1, 2, 3, 4, 5].map((i) => [112 + i * 112, B]),
+  still: [...[0, 1, 2, 3, 4].map((i): [number, number, number] => [i, 168 + i * 112, B]), [5, 752, B]],
+  legs: [...[0, 1, 2, 3, 4].map((i): Leg => ({ f: i, x: 168 + i * 112, y: B, a: [-56, 0], b: [56, 0] })), { f: 5, x: 752, y: B, a: [-80, 0], b: [0, 0], end: 1 }],
 };
-const rows = [B, B + 180, B + 360];
+const rows = [B, B + 104, B + 208];
 const tall: Layout = {
-  w: 392, h: 552, label: stripLabel + " The timeline is split into three rows of two.", lines: rows.map((y) => line(16, 384, y)).join(""),
+  w: 392, h: 320, label: stripLabel + " The belt is split into three rows of two.", lines: rows.map((y, r) => belt(10, r < 2 ? 382 : 316, y)).join(""), start: 40,
   at: [0, 1, 2, 3, 4, 5].map((i) => [104 + (i % 2) * 150, rows[i >> 1]]),
-  still: [[0, 183, rows[0]], [1, 40, rows[1]], [2, 183, rows[1]], [3, 40, rows[2]], [4, 183, rows[2]], [5, 336, rows[2]]],
+  still: [[0, 179, rows[0]], [1, 40, rows[1]], [2, 179, rows[1]], [3, 40, rows[2]], [4, 179, rows[2]], [5, 344, rows[2]]],
   // An item that reaches the end of a row slides off it and comes in at the start of the next.
   legs: rows.flatMap((y, r): Leg[] => [
     ...(r ? [{ f: r * 2 - 1, x: 254, y: rows[r - 1], a: [0, 0], b: [130, 0], pass: 1, o: 0 } as Leg, { f: r * 2 - 1, x: 40, y, a: [-30, 0], b: [64, 0], i: 0 } as Leg] : []),
-    { f: r * 2, x: 183, y, a: [-79, 0], b: [71, 0] },
-    ...(r === 2 ? [{ f: 5, x: 336, y, a: [-82, 0], b: [0, 0], end: 1 } as Leg] : []),
+    { f: r * 2, x: 179, y, a: [-75, 0], b: [75, 0] },
+    ...(r === 2 ? [{ f: 5, x: 344, y, a: [-90, 0], b: [0, 0], end: 1 } as Leg] : []),
   ]),
 };
 const strip = (L: Layout, live: boolean) => {
-  const stations = L.at.map(([x, y], i) => at(x, y + SINK, station(i))).join("\n");
-  const backs = L.at.map(([x, y], i) => at(x, y + SINK, behind(i))).join("");
-  if (!live) return svg(L.w, L.h, L.label, `${backs}${L.lines}${pile}\n${stations}\n${L.still.map(([f, x, y]) => at(x, y, forms[f])).join("")}`);
-  // Items are drawn on their own layer. The mask hides them behind each station's front, so they pass between it and its block.
-  const mask = `<mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="${L.w}" height="${L.h}"><rect width="${L.w}" height="${L.h}" fill="#fff" stroke="none"/>${L.at
-    .map(([x, y], i) => `<path transform="translate(${x} ${y + SINK})" fill="#000" stroke="#000" d="${shapes[i].d((v) => v)}"/>`)
-    .join("")}</mask>`;
+  const st = L.at.map(([x, y], i) => station(i, x, y, 52, 58, 1.25));
+  const backs = `${st.map((s) => s.back).join("")}${L.lines}${put(G.sticky, L.start, B - 3, 30, -9)}`;
+  const fronts = st.map((s) => s.front).join("\n");
+  if (!live) return svg(L.w, L.h, L.label, `${backs}\n${fronts}\n${L.still.map(([f, x, y]) => at(x, y, forms[f])).join("")}`);
+  // Items are drawn on their own layer. The mask hides them behind each station's front, so they pass between it and its darker copy.
+  const mask = `<mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="${L.w}" height="${L.h}"><rect width="${L.w}" height="${L.h}" fill="#fff"/>${st.map((s) => s.hole).join("")}</mask>`;
   const [, fx, fy] = L.still[5];
+  const [hx] = L.at[0];
   const data = JSON.stringify({
     legs: L.legs,
-    from: [52, 64], // the brown note in the pile
-    slots: [[-18, 63, -8], [-6, 60, 6], [6, 64, -4], [16, 61, 10], [-2, 52, 3]].map(([x, y, r]) => [104 + x, y + 8 + SINK, r]), // where waiting notes poke out of the hopper
+    from: [L.start, B - 18], // the sticky note at the start of the belt
+    slots: [[-14, -9, -8], [-5, -12, 6], [5, -8, -4], [13, -11, 10], [-1, -20, 3]].map(([x, y, r]) => [hx + x, r1(st[0].top + y), r]), // where waiting notes poke out of the hopper
   });
   return svg(
     L.w, L.h, L.label,
     `<defs>${mask}${forms.map((f, i) => `<g id="form${i}">${f}</g>`).join("")}</defs>
-${backs}${L.lines}${pile}
+${backs}
 <g class="wait"></g>
-${stations}
+${fronts}
 <g class="belt" mask="url(#gaps)"></g>
-<g class="seal">${at(fx, fy, seal)}</g>
-<rect class="hop" x="18" y="26" width="124" height="118"/>`,
+<g class="seal">${at(fx, fy, forms[5])}</g>
+<rect class="hop" x="${L.start - 26}" y="4" width="${hx - L.start + 58}" height="${B + 6}"/>`,
     data,
   );
 };
 
 // ---- Step drawings ----
-const S = 1.9; // stations are drawn larger here
-const BASE = 240;
-const t = (x: number, y: number, s: string, extra = "") => `<text x="${x}" y="${y}" font-size="7"${extra}>${s}</text>`;
-// Potluck's mark, a lidded pot, centred on x,y. It is stamped on the things that belong to the example.
-const pot = (x: number, y: number, k = 0.6, cls = "n") =>
-  `<g class="${cls}" transform="translate(${x} ${y}) scale(${k})" stroke-width="${r1(0.9 / k)}"><path d="M-5,-2 H5 V2 Q5,5 2,5 H-2 Q-5,5 -5,2 Z M-5,0 H-7 M5,0 H7 M-6,-2 H6 M-4,-2 Q0,-6.5 4,-2"/></g>`;
-const note = (x: number, lines: string[], hand: boolean) =>
-  `<rect class="a" x="${x}" y="${BASE - 52}" width="52" height="52"/>${lines.map((l, n) => t(x + 5, BASE - (lines.length > 3 ? 40 : 35) + n * (lines.length > 3 ? 10 : 11), l, ` class="on${hand ? " hand" : ""}"`)).join("")}${hand ? "" : pot(x + 43, BASE - 45, 0.6, "n s-on")}`;
-const card = (x: number, top: number, id: string, lines: string[], brown: boolean) =>
-  `<rect class="k" x="${x}" y="${top}" width="70" height="58"/><line x1="${x}" y1="${top + 18}" x2="${x + 70}" y2="${top + 18}"/><circle class="${brown ? "a" : "n"}" cx="${x + 61}" cy="${top + 9}" r="3"${brown ? ' stroke="none"' : ""}/>${t(x + 5, top + 12, id, ' font-weight="bold"')}${pot(x + 49, top + 9)}${lines.map((l, n) => t(x + 5, top + 30 + n * 11, l)).join("")}`;
-// A map: a folded sheet with the idea at one end, a flag at the destination, and the way between unknown.
-const map = (x: number, top: number, name: string) =>
-  `<path class="k" d="M${x},${top + 5} L${x + 25},${top} L${x + 51},${top + 5} L${x + 76},${top} V${top + 59} L${x + 51},${top + 64} L${x + 25},${top + 59} L${x},${top + 64} Z"/><path class="n" d="M${x + 25},${top} V${top + 59} M${x + 51},${top + 5} V${top + 64}" stroke-width="0.5"/>${t(x + 6, top + 18, name, ' font-weight="bold"')}<rect class="a" x="${x + 7}" y="${top + 42}" width="11" height="11" stroke="none"/><path class="n" d="M${x + 21},${top + 47} C${x + 32},${top + 28} ${x + 44},${top + 58} ${x + 61},${top + 43}" stroke-dasharray="2.5 2.5"/><line x1="${x + 63}" y1="${top + 44}" x2="${x + 63}" y2="${top + 26}"/><path class="a" d="M${x + 63},${top + 26} L${x + 72},${top + 29.5} L${x + 63},${top + 33} Z"/><text x="${x + 31}" y="${top + 35}" font-size="9" font-weight="bold">?</text><text x="${x + 47}" y="${top + 59}" font-size="9" font-weight="bold">?</text>${pot(x + 66, top + 52)}`;
-const block = (x: number, mark: string) =>
-  `<path class="a" d="M${x},${BASE - 44} L${x + 12},${BASE - 54} H${x + 56} L${x + 44},${BASE - 44} Z"/><path class="a" d="M${x + 44},${BASE - 44} L${x + 56},${BASE - 54} V${BASE - 10} L${x + 44},${BASE} Z"/><rect class="a" x="${x}" y="${BASE - 44}" width="44" height="44"/>${mark}`;
-const pr = (x: number) => block(x, `<text class="on" x="${x + 22}" y="${BASE - 18}" font-size="11" text-anchor="middle">PR</text>`);
-const passed = (x: number) => block(x, `<polyline class="n s-on" points="${x + 10},${BASE - 21} ${x + 19},${BASE - 12} ${x + 34},${BASE - 33}" stroke-width="3"/>`);
-// Three bubbles rising above a point: `cx` is its centre, `k` the scale.
-const bubbles = (top: number, cx = 160, k = 1.8) =>
-  [
-    [-32, -24, -9, `<path class="n" d="M-9,-7 H9 Q11,-7 11,-5 V3 Q11,5 9,5 H5 L5,10 L1,5 H-9 Q-11,5 -11,3 V-5 Q-11,-7 -9,-7 Z"/><text class="hum-t" x="0" y="3" font-size="11" font-weight="bold" text-anchor="middle">?</text>`],
-    [44, -34, -5, `<path class="n" d="M-9,-7 H9 Q11,-7 11,-5 V3 Q11,5 9,5 H-1 L-5,10 L-4,5 H-9 Q-11,5 -11,3 V-5 Q-11,-7 -9,-7 Z"/><path class="hum n" d="M-6,-4 V1 M-3,-3 V2 M0,-4 V0 M3,-3 V2 M6,-4 V1"/>`],
-    [-18, -54, -1, `<ellipse class="n" cx="0" cy="-1" rx="11" ry="7"/><circle class="n" cx="6" cy="9" r="2"/><circle class="n" cx="9" cy="14" r="1.1"/><g class="hum-t" stroke="none"><circle cx="-4" cy="-1" r="1.2"/><circle cx="0" cy="-1" r="1.2"/><circle cx="4" cy="-1" r="1.2"/></g>`],
-  ]
-    .map(([x, y, delay, shape]) => `<g transform="translate(${r1(cx + (+x * k) / 1.8)} ${r1(top + (+y * k) / 1.8)}) scale(${k})" stroke-width="0.7"><g class="bub" style="animation-delay:${delay}s">${shape}</g></g>`)
-    .join("");
-const handwritten = ["remind", "people before", "the dinner!!"];
-
-// ---- Where ideas come from ----
-// A heap, not a row on a line: these have no order and aren't going anywhere yet.
-const mark = (x: number, y: number, cx: number, cy: number, n: number) =>
-  `<circle class="i" cx="${x}" cy="${y}" r="2.5" stroke="none"/><line x1="${x}" y1="${y}" x2="${cx}" y2="${cy}" stroke-width="0.8"/><circle class="k" cx="${cx}" cy="${cy}" r="11" stroke-width="0.8"/><text class="num" x="${cx}" y="${cy + 4.6}" text-anchor="middle">${n}</text>`;
-const inputsLabel = "Where ideas come from: a loose heap of five things. A handwritten sticky note that says remind people before the dinner, a voice note, a task typed into the tracker that says RSVP count is wrong, a chat message that asks could guests bring a plus one, and an email.";
-const inputs = svg(
-  400, 200, inputsLabel,
-  `${tilt(128, 158, -12, mail(64, 44))}
-${tilt(182, 120, -7, card(-35, -58, "New", ["RSVP count", "is wrong"], false))}
-${tilt(236, 92, 10, voice(64, 28))}
-${tilt(268, 150, 8, bubble(68, 52) + t(-29, -36, "Could guests") + t(-29, -25, "bring a +1?"))}
-${tilt(200, 162, 4, at(-56, -BASE, note(30, handwritten, true)))}
-${mark(207, 154, 240, 184, 1)}${mark(252, 72, 288, 46, 2)}${mark(166, 72, 130, 44, 3)}${mark(292, 124, 330, 148, 4)}${mark(108, 142, 72, 168, 5)}`,
-);
-// The same five as a heap, small, for the start of the Capture drawing. The sticky note goes on top.
-const heap5 = `${tilt(102, BASE, 0, mail(34, 24))}${tilt(20, BASE - 18, -8, bubble(34, 28))}${tilt(46, BASE - 46, 5, issue(36, 28))}${tilt(52, BASE - 76, -7, voice(40, 16))}`;
-
-const ask = "Speech, question and thought bubbles rise from the station one at a time, showing that a human decides here.";
-const steps: { label: string; into: string; out: string; xs: number[] }[] = [
-  {
-    label: "Capture: a handwritten sticky note that says remind people before the dinner, on a heap with a voice note, a task, a chat message and an email, is dropped into a station shaped like a hopper, and leaves as a typed note.",
-    into: `${heap5}${note(30, handwritten, true)}<path class="n" d="M76,150 C84,112 128,84 139,116"/><path class="n" d="M133,108 L139,117 L145,108"/>`,
-    out: note(240, ["Send", "reminders to", "guests before", "dinner events"], false),
-    xs: [56, 266],
-  },
-  {
-    label: `Triage: the typed note enters a station with a peaked top and leaves as a folded map named Dinner reminders. On the map, a dashed route with question marks along it runs from the idea to a flag at the destination. ${ask}`,
-    into: note(30, ["Send", "reminders to", "guests before", "dinner events"], false),
-    out: map(226, BASE - 64, "Dinner reminders"),
-    xs: [56, 265],
-  },
-  {
-    label: `Refine: the map named Dinner reminders, its route still marked with question marks, enters a station with a wide base and leaves as two smaller task cards, POT-103 and POT-104. ${ask}`,
-    into: map(18, BASE - 64, "Dinner reminders"),
-    out: card(216, BASE - 98, "POT-103", ["Host can turn", "reminders off"], false) + card(228, BASE - 58, "POT-104", ["Email guests", "the day before"], true),
-    xs: [57, 263],
-  },
-  {
-    label: "Implement: the small task card POT-104 enters a station with a sloped roof and leaves as a solid block marked PR, a pull request.",
-    into: card(22, BASE - 58, "POT-104", ["Email guests", "the day before"], true),
-    out: pr(240),
-    xs: [57, 262],
-  },
-  {
-    label: `Review: the block marked PR enters a domed station and leaves with a check mark on it. ${ask}`,
-    into: pr(30),
-    out: passed(240),
-    xs: [52, 262],
-  },
-  {
-    label: "Closeout: the checked block enters a square station and leaves as a round smiling face, a happy user.",
-    into: passed(30),
-    out: at(264, BASE - 26, `<circle class="a" r="26"/><path class="n s-on" d="M-9,-11 v6 M9,-11 v6 M-13,5 Q0,18 13,5" stroke-width="3" stroke-linecap="round"/>`),
-    xs: [52, 264],
-  },
+// One station, large, with what goes in on its left and what comes out on its right.
+const decides = " A lit lamp and a speech bubble with a question mark show that a human decides here.";
+const steps: { label: string; into: string; out: string }[] = [
+  { label: "Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.", into: G.sticky, out: G.note },
+  { label: `Triage: a filed note enters the station and leaves as a folded map with a dashed route across it.${decides}`, into: G.note, out: G.map },
+  { label: `Refine: a folded map enters the station and leaves as two task cards.${decides}`, into: G.map, out: G.tasks },
+  { label: "Implement: a task card enters the station and leaves as a solid block, a built change.", into: G.task, out: G.change },
+  { label: `Review: a solid block enters the station and leaves with a check mark on it.${decides}`, into: G.change, out: G.done },
+  { label: "Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user.", into: G.done, out: G.happy },
 ];
 const step = (i: number) => {
-  const { label, into, out, xs } = steps[i];
-  return svg(
-    320, 292, label,
-    `${at(160, BASE + 4.5, back(i, S, [12, -9]))}${line(14, 306, BASE)}
-${at(160, BASE + 4.5, front(i, S) + plaque(i, r1(shapes[i].icon * S), 27, 1.75, 1.15))}
-${lit[i] ? bubbles(BASE + shapes[i].top * S) : ""}
-${into}
-${out}
-${[xs[0], 160, xs[1]].map((x, n) => callout(x, BASE, n + 1)).join("")}`,
-  );
+  const s = station(i, 160, 150, 84, 96, 2.1);
+  return svg(320, 178, steps[i].label, `${s.back}${belt(12, 308, 150)}\n${s.front}\n${lit[i] ? ask(105, 28) : ""}${put(steps[i].into, 56, 150, 58, i ? 0 : -9)}${put(steps[i].out, 262, i === 2 ? 152 : 150, i === 2 ? 64 : 58)}`);
 };
 
+// ---- Where ideas come from ----
+// A loose row, not a belt: these have no order and aren't going anywhere yet. Left to right, they follow the caption's list.
+const inputsLabel = "Where ideas come from: five things in a loose row. A handwritten sticky note, a voice note, a task card, a chat message and an email.";
+const inputs = svg(400, 112, inputsLabel, `${put(G.sticky, 52, 92, 64, -9)}${put(G.voice, 128, 78, 64, 7)}${put(G.task, 200, 100, 64, -5)}${put(G.message, 274, 80, 64, 6)}${put(G.mail, 348, 98, 64, -8)}`);
+
 // ---- Sorting the work ----
-// A work piece standing on y: plain, an open decision ("?") or a settled one ("v").
+// A piece of work floating just above y: plain, an open decision ("?") or a settled one ("v").
 const pc = (x: number, y: number, k = "") =>
-  `<rect class="n" x="${x - 9}" y="${y - 18}" width="18" height="18"/>${k === "?" ? `<text x="${x}" y="${y - 4.5}" font-size="13" font-weight="bold" text-anchor="middle">?</text>` : k === "v" ? `<polyline class="n" points="${x - 4.5},${y - 9} ${x - 1.5},${y - 5.5} ${x + 5},${y - 13}" stroke-width="1.6"/>` : ""}`;
-const decide = (x: number, y: number) => `${person(x, y)}${at(x + 30, y, lamp(0, -17, true))}`;
-// The person, head tilted and hand on chin, under a lit lamp, with the bubbles rising above.
-const thinker = (x: number, y: number) =>
-  `<path class="n" d="M${x - 14},${y} L${x - 9},${y - 34} H${x + 9} L${x + 14},${y} Z"/><circle class="n" cx="${x + 2}" cy="${y - 45}" r="9"/><polyline class="n" points="${x + 10},${y - 29} ${x + 17},${y - 16} ${x + 8},${y - 33}" stroke-width="1.6"/><circle class="k" cx="${x + 7}" cy="${y - 35.5}" r="2.6"/>${at(x + 34, y, lamp(0, -17, true))}${bubbles(y - 56, x, 1.1)}`;
-const sortLabel = "Sorting the work: a line of plain squares runs into a station and comes out as built blocks. One square marked with a question mark, a decision, is still on the line; another has been lifted off to a human, who thinks it over, hand on chin, under a lit orange lamp while speech and thought bubbles rise. A square with a check mark, a decision already settled, is back on the line.";
+  `<rect class="w" x="${x - 9}" y="${y - 23}" width="18" height="18" rx="3"/>${k === "?" ? `<path class="o" d="${qm}" stroke-width="1.6" transform="translate(${x} ${y - 14}) scale(.85)"/>` : k === "v" ? `<path class="o" d="M${x - 4.5},${y - 14} l3,3.5 l6,-7.5" stroke-width="1.6"/>` : ""}`;
+const sortLabel = "Sorting the work: a line of plain squares runs along a belt into a station and comes out as solid blocks. One square marked with a question mark, a decision, is still on the belt; another has been lifted off to a human standing beside a lit lamp. A square with a check mark, a decision already settled, is back on the belt.";
+const sorter = station(3, 214, 150, 52, 58, 1.25);
 const sorting = svg(
-  392, 202, sortLabel,
-  `${at(204, 182 + SINK, behind(3))}${line(16, 380, 182)}${[34, 60, 112, 138].map((x, n) => pc(x, 182, " ?v "[n].trim())).join("")}
-<line x1="86" y1="176" x2="86" y2="132" stroke-dasharray="3 4"/><polyline class="n" points="82,137 86,131 90,137"/>
-<line x1="70" y1="120" x2="176" y2="120"/>${pc(86, 120, "?")}${thinker(126, 120)}
-${at(204, 182 + SINK, front(3) + plaque(3, shapes[3].icon, 17, 0.9, 1.6))}${at(268, 182, built)}${at(302, 182, built)}`,
+  392, 170, sortLabel,
+  `${sorter.back}${belt(12, 380, 150)}${[34, 60, 112, 138].map((x, n) => pc(x, 150, " ?v "[n].trim())).join("")}
+<path class="l" d="M86,122 V98" stroke-width="1.5" stroke-dasharray="3 4"/><path class="l" d="M81.500,99 L86,93 L90.500,99" stroke-width="1.5"/>
+<line class="l" x1="68" y1="84" x2="176" y2="84" stroke-width="3"/>${pc(86, 84, "?")}${person(120, 82.5)}
+${sorter.front}${[272, 304].map((x) => put(G.change, x, 147, 26)).join("")}`,
 );
 
 // ---- System map ----
-// Brown plates are Factory's own parts; outlined plates are the tools it connects.
-const plate = (cx: number, top: number, name: string, role: string, own: boolean) =>
-  `<rect class="a" stroke="none" x="${cx - 44}" y="${top - 6}" width="104" height="44"/><rect class="${own ? "a" : "k"}" x="${cx - 52}" y="${top}" width="104" height="44"/><text${own ? ' class="on"' : ""} x="${cx}" y="${top + 19}" font-size="13" font-weight="bold" text-anchor="middle">${name}</text><text${own ? ' class="on"' : ""} x="${cx}" y="${top + 34}" font-size="10" text-anchor="middle">${role}</text>`;
+// Factory's own parts are patches of the machine colour, like the stations. The tools it connects are outlines.
+const plate = (cx: number, top: number, name: string, role: string, own: boolean) => {
+  const box = (cls: string) => `<rect ${cls} x="${cx - 52}" y="${top}" width="104" height="44" rx="4"/>`;
+  return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}<text${own ? ' class="on"' : ""} x="${cx}" y="${top + 19}" font-size="13" font-weight="bold" text-anchor="middle">${name}</text><text${own ? ' class="on"' : ""} x="${cx}" y="${top + 34}" font-size="10" text-anchor="middle">${role}</text>`;
+};
+// A line that stops short of x,y, and an arrowhead that ends on it.
 const arrow = (d: string, [x, y]: number[], dir: "r" | "d" | "l" | "u") => {
-  const head = { r: [[-9, -4.5], [-9, 4.5]], l: [[9, -4.5], [9, 4.5]], d: [[-4.5, -9], [4.5, -9]], u: [[-4.5, 9], [4.5, 9]] }[dir];
-  return `<path class="n" d="${d}"/><polygon class="i" points="${x},${y} ${head.map(([a, b]) => `${x + a},${y + b}`).join(" ")}" stroke="none"/>`;
+  const head = { r: [[-10, -5], [-10, 5]], l: [[10, -5], [10, 5]], d: [[-5, -10], [5, -10]], u: [[-5, 10], [5, 10]] }[dir];
+  return `<path class="l" d="${d}" stroke-width="2"/><polygon class="i" points="${x},${y} ${head.map(([a, b]) => `${x + a},${y + b}`).join(" ")}"/>`;
 };
 const parts: [string, string, boolean][] = [
   ["Linear", "holds the tasks", false],
@@ -318,37 +225,37 @@ const parts: [string, string, boolean][] = [
   ["GitHub", "pull request", false],
 ];
 const skills: [string, string, boolean] = ["Skills", "the instructions", true];
-const mapLabel = "What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human under a lit orange lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled brown.";
+const mapLabel = "What the Factory is made of: a task in Linear goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it, and the result goes back to Linear. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes; the tools are outlines.";
 const mapWide = svg(
   824, 250, mapLabel,
   `${parts.map(([n, r, own], i) => plate(92 + i * 160, 110, n, r, own)).join("")}
-${[0, 1, 2, 3].map((i) => arrow(`M${152 + i * 160},132 H${200 + i * 160}`, [200 + i * 160, 132], "r")).join("")}
-${plate(412, 24, ...skills)}${arrow("M412,68 V110", [412, 110], "d")}
-${arrow("M732,154 V228 H92 V154", [92, 154], "u")}
-${decide(412, 228)}<text x="462" y="218" font-size="10">You decide, review and merge</text>`,
+${[0, 1, 2, 3].map((i) => arrow(`M${154 + i * 160},132 H${192 + i * 160}`, [200 + i * 160, 132], "r")).join("")}
+${plate(412, 24, ...skills)}${arrow("M412,70 V102", [412, 110], "d")}
+${arrow("M732,156 V228 H92 V164", [92, 156], "u")}
+${person(412, 227)}<text x="462" y="218" font-size="10">You decide, review and merge</text>`,
 );
 const mapTall = svg(
   392, 548, mapLabel,
   `${parts.map(([n, r, own], i) => plate(160, 20 + i * 90, n, r, own)).join("")}
-${[0, 1, 2, 3].map((i) => arrow(`M160,${64 + i * 90} V${110 + i * 90}`, [160, 110 + i * 90], "d")).join("")}
-${plate(310, 200, ...skills)}${arrow("M258,222 H220", [220, 222], "l")}
-${arrow("M160,424 V458", [160, 458], "d")}
-${arrow("M210,524 H44 V42 H108", [108, 42], "r")}
-${decide(160, 524)}<text x="222" y="504" font-size="10">You decide,</text><text x="222" y="517" font-size="10">review and merge</text>`,
+${[0, 1, 2, 3].map((i) => arrow(`M160,${66 + i * 90} V${102 + i * 90}`, [160, 110 + i * 90], "d")).join("")}
+${plate(310, 200, ...skills)}${arrow("M256,222 H230", [222, 222], "l")}
+${arrow("M160,426 V450", [160, 458], "d")}
+${arrow("M144,524 H44 V42 H98", [106, 42], "r")}
+${person(160, 523)}<text x="222" y="504" font-size="10">You decide,</text><text x="222" y="517" font-size="10">review and merge</text>`,
 );
 
 // ---- The example's splash ----
+// These two belong to the example and are the only drawings that carry its words. A different example redraws them and nothing else.
 // The sticky note at full size, in whatever handwriting font the reader's device has.
 const stickyLabel = "The sticky note, in handwriting: remind people before the dinner, with two exclamation marks, underlined.";
 const sticky = svg(
   392, 208, stickyLabel,
-  tilt(196, 104, -4, `<rect class="a" x="-84" y="-84" width="168" height="168"/>${handwritten.map((l, n) => `<text class="on hand" x="-70" y="${-30 + n * 30}" font-size="20">${l}</text>`).join("")}<path class="n s-on" d="M-70,42 q32,-6 62,0 t56,-3" stroke-width="1.5"/>`),
+  `<g transform="translate(196 104) rotate(-4)"><path class="w" d="M-84,-84 H84 V44 L44,84 H-84 Z"/><path d="M84,44 H44 V84 Z" fill="var(--on)" opacity=".35"/>${["remind", "people before", "the dinner!!"].map((l, n) => `<text class="on hand" x="-70" y="${-30 + n * 30}" font-size="20">${l}</text>`).join("")}<path class="o" d="M-70,42 q32,-6 62,0 t40,-2" stroke-width="1.5"/></g>`,
 );
 const potluck = svg(
-  392, 132, "Potluck, the made-up product used as the example: a pot with a lid as its logo, the name Potluck, and the line dinners with friends, hosted in turns.",
-  `<rect class="a" stroke="none" x="54" y="22" width="300" height="92"/><rect class="k" x="46" y="28" width="300" height="92"/>
-<circle class="n" cx="100" cy="84" r="27"/>${pot(100, 86, 2.6)}<path class="n" d="M94,68 q-2.5,-3 0,-6 M100,68 q-2.5,-3 0,-6 M106,68 q-2.5,-3 0,-6" stroke-width="1"/>
-<text x="140" y="88" font-size="34" font-style="italic">Potluck</text><text x="141" y="106" font-size="10.5">Dinners with friends, hosted in turns.</text>`,
+  392, 96, "Potluck, the made-up product used as the example: a pot with a lid as its logo, the name Potluck, and the line dinners with friends, hosted in turns.",
+  `<circle class="w" cx="100" cy="50" r="32"/><g class="o" transform="translate(100 56) scale(2.6)" stroke-width=".7"><path d="M-5,-2 H5 V2 Q5,5 2,5 H-2 Q-5,5 -5,2 Z M-5,0 H-7 M5,0 H7 M-6,-2 H6 M-4,-2 Q0,-6.5 4,-2"/></g><path class="o" d="M94,36 q-2.5,-3 0,-6 M100,36 q-2.5,-3 0,-6 M106,36 q-2.5,-3 0,-6" stroke-width="1.2"/>
+<text x="146" y="56" font-size="34" font-style="italic">Potluck</text><text x="147" y="74" font-size="10.5">Dinners with friends, hosted in turns.</text>`,
 );
 
 // ---- Write ----
@@ -369,5 +276,5 @@ names.forEach((name, i) => {
   files[`step-${name}.svg`] = step(i);
   files[`icon-${name}.svg`] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>svg{--ink:#000;color:var(--ink)}@media(prefers-color-scheme:dark){svg{--ink:#fff}}</style>${lucide[i]}</svg>\n`;
 });
-for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/${name}`, text);
+for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/${name}`, text.replace(/(\d\.\d)00\b/g, "$1"));
 console.log(`Wrote ${Object.keys(files).length} files to ${out}`);
