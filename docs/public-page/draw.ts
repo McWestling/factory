@@ -30,7 +30,10 @@ const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:
 .fd .l{fill:none;stroke:var(--ink)}.fd .o{fill:none;stroke:var(--on)}
 .fd .sa{fill:var(--tone);stroke:var(--tone)}.fd .sd{fill:var(--on);stroke:var(--on);opacity:.28}.fd .sm{fill:var(--mark);stroke:var(--mark)}
 .fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
-@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}`;
+@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
+.fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
+@keyframes fd-rays{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.fd .lamp,.fd .rays{animation:none}}`;
 // Motion for the live strips only. An item enters a gap, stops, and leaves (go), or crosses without stopping (pass).
 const liveCss = `
 .fd .seal{opacity:0;transition:opacity .3s}
@@ -52,10 +55,10 @@ const cuts: Record<string, string> = {
   "fd-two": `<rect x="5.5" y="9" width="17" height="13" rx="2.5" fill="#000" stroke="#000" stroke-width="2.4"/>`,
   "fd-ask": `<path d="${qm}" fill="none" stroke="#000" stroke-width="2" transform="scale(1.3)"/>`,
 };
-const svg = (w: number, h: number, label: string, body: string, live = "") => {
+const svg = (w: number, h: number, label: string, body: string, live = "", moreCss = "") => {
   const masks = Object.entries(cuts).filter(([id]) => body.includes(`#${id})`)).map(([id, hole]) => `<mask id="${id}">${white}${hole}</mask>`).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}" stroke-linecap="round" stroke-linejoin="round"${live && ` data-belt='${live}'`}>
-<style>${css}${live && liveCss}</style>
+<style>${css}${live && liveCss}${moreCss}</style>
 ${masks && `<defs>${masks}</defs>`}${body}
 </svg>
 `;
@@ -102,7 +105,7 @@ const station = (i: number, cx: number, base: number, w: number, h: number, k: n
   ][i];
   const solid = (cls: string) => `<path ${cls} d="${d}" stroke-width="${r1(r * 2)}"/>`;
   const lamp = lit[i]
-    ? at(cx + w * 0.05, -w * 0.04, `<line class="l" y1="${r1(top + h * 0.3)}" y2="${r1(top - h * 0.16)}" stroke-width="2"/><circle class="lamp" cy="${r1(top - h * 0.24)}" r="${r1(h * 0.085)}"/>`)
+    ? at(cx + w * 0.05, -w * 0.04, `<line class="l" y1="${r1(top + h * 0.3)}" y2="${r1(top - h * 0.16)}" stroke-width="2"/>${lampAt(0, top - h * 0.24, h * 0.085)}`)
     : "";
   return {
     top,
@@ -111,12 +114,17 @@ const station = (i: number, cx: number, base: number, w: number, h: number, k: n
     hole: at(cx, 0, solid('fill="#000" stroke="#000"')), // the front, for a mask that hides what passes behind it
   };
 };
+// A lamp, with three short rays above it that show while it is lit.
+const lampAt = (cx: number, cy: number, r: number) =>
+  `<circle class="lamp" cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}"/><path class="rays" stroke-width="${r > 6 ? 2 : 1.5}" d="${[-42, 0, 42].map((a) => { const [x, y] = [Math.sin((a * Math.PI) / 180), -Math.cos((a * Math.PI) / 180)]; return `M${r1(cx + x * (r + 3.5))},${r1(cy + y * (r + 3.5))} L${r1(cx + x * (r * 1.6 + 6))},${r1(cy + y * (r * 1.6 + 6))}`; }).join(" ")}"/>`;
 const belt = (from: number, to: number, y: number) =>
   `<line class="l" x1="${from}" y1="${y}" x2="${to - 12}" y2="${y}" stroke-width="3"/><polygon class="i" points="${to},${y} ${to - 14},${y - 7} ${to - 14},${y + 7}"/>`;
 // Us: a speech bubble with a question in it, and a person. Both are patches of the mark colour.
-const ask = (x: number, y: number) => at(x, y, `<path class="m" mask="url(#fd-ask)" d="M-15-12h30a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-2l3 9-11-9h-15a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6z"/>`);
+const ask = (x: number, y: number) => at(x, y, `<path class="m" mask="url(#fd-ask)" d="M-15-12h30a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-2l3 9-11-9h-20a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6z"/>`);
+// A person standing on y: head with hair and eyes, arms a little out, darker legs. Their lamp stands beside them.
 const person = (x: number, y: number) =>
-  `<path class="sm" stroke-width="3" d="M${x - 12},${y - 1.5} L${x - 7.5},${y - 32} H${x + 7.5} L${x + 12},${y - 1.5} Z"/><circle class="m" cx="${x}" cy="${y - 46}" r="9"/><line class="l" x1="${x + 30}" y1="${y}" x2="${x + 30}" y2="${y - 24}" stroke-width="2"/><circle class="lamp" cx="${x + 30}" cy="${y - 30}" r="5"/>`;
+  at(x, y, `<path class="sm" stroke-width="4.5" d="M-10,-31 L-17,-21 M10,-31 L15,-19"/><path class="sm" stroke-width="4" d="M-9,-33 H9 L8,-17 H-8 Z"/>${["sm", "sd"].map((c) => `<path class="${c}" stroke-width="3" d="M-8,-17 L-9,-1.5 H-2.500 L0,-11 L2.500,-1.5 H9 L8,-17 Z"/>`).join("")}<circle class="m" cy="-46.5" r="8.5"/><path d="M-8.100,-49 A8.500,8.500 0 0 1 8.100,-49 Q0,-52.500 -8.100,-49 Z" fill="var(--on)" opacity=".35"/><circle cx="-3" cy="-44.5" r="1.1" fill="var(--on)"/><circle cx="3" cy="-44.5" r="1.1" fill="var(--on)"/>`) +
+  `<line class="l" x1="${x + 30}" y1="${y}" x2="${x + 30}" y2="${y - 24}" stroke-width="2"/>${lampAt(x + 30, y - 30, 5)}`;
 
 // ---- Journey strip ----
 // What each station hands on, standing just above y=0 and centred on x=0.
@@ -198,12 +206,45 @@ const pc = (x: number, y: number, k = "") =>
   `<rect class="w" x="${x - 9}" y="${y - 23}" width="18" height="18" rx="3"/>${k === "?" ? `<path class="o" d="${qm}" stroke-width="1.6" transform="translate(${x} ${y - 14}) scale(.85)"/>` : k === "v" ? `<path class="o" d="M${x - 4.5},${y - 14} l3,3.5 l6,-7.5" stroke-width="1.6"/>` : ""}`;
 const sortLabel = "Sorting the work: a line of plain squares runs along a belt into a station and comes out as solid blocks. One square marked with a question mark, a decision, is still on the belt; another has been lifted off to a human standing beside a lit lamp. A square with a check mark, a decision already settled, is back on the belt.";
 const sorter = station(3, 214, 150, 52, 58, 1.25);
+// The moving version, all in CSS so it runs in a plain image. The belt carries a slot every 50 units at 40 units a second.
+// Of every four slots, two hold plain pieces, one holds a decision, and one is empty until a settled decision comes back down into it.
+// A decision takes 15 seconds: along the belt to the lift, up, a stop beside the person, across, down, and on through the station.
+const SPEED = 40;
+const path: [number, number, number][] = [[0, -10, 0], [2.4, 86, 0], [3.3, 86, -66], [3.55, 96, -66], [5.5, 96, -66], [7.25, 166, -66], [8.15, 166, 0], [13.75, 390, 0], [15, 390, 0]];
+const pc2 = (n: number) => +n.toFixed(2);
+// Shown from a to b seconds of a d-second loop, fading out over the last `fade` seconds.
+const shown = (name: string, a: number, b: number, d: number, fade = 0) =>
+  `@keyframes ${name}{${a ? `0%,${pc2((a / d) * 100)}%{opacity:0}` : ""}${pc2((a / d) * 100 + (a ? 0.01 : 0))}%,${pc2(((b - fade) / d) * 100)}%{opacity:1}${pc2((b / d) * 100 + (fade ? 0 : 0.01))}%,100%{opacity:0}}`;
+const inStation = (214 + 10) / SPEED; // seconds until a plain piece is hidden behind the station
+const sortCss = `
+.fd .moving{display:none}
+@media(prefers-reduced-motion:no-preference){.fd .still{display:none}.fd .moving{display:inline}}
+.fd .moving g{animation-timing-function:linear;animation-iteration-count:infinite;animation-delay:var(--d)}
+.fd .run{animation-name:fd-run;animation-duration:10s}
+@keyframes fd-run{from{transform:translateX(-10px)}to{transform:translateX(390px)}}
+.fd .run .raw{animation-name:fd-raw;animation-duration:10s}.fd .run .built{animation-name:fd-built;animation-duration:10s}
+${shown("fd-raw", 0, inStation, 10)}${shown("fd-built", inStation, 9.3, 10, 0.8)}
+.fd .ask{animation-name:fd-ask;animation-duration:15s}
+@keyframes fd-ask{${path.map(([t, x, y]) => `${pc2((t / 15) * 100)}%{transform:translate(${x}px,${y}px)}`).join("")}}
+.fd .ask g{animation-duration:15s}
+.fd .ask .raw{animation-name:fd-araw}.fd .ask .built{animation-name:fd-abuilt}.fd .ask .q{animation-name:fd-q}.fd .ask .v{animation-name:fd-v}
+${shown("fd-araw", 0, 9.35, 15)}${shown("fd-abuilt", 9.35, 13.05, 15, 0.8)}${shown("fd-q", 0, 5.2, 15)}${shown("fd-v", 5.2, 9.35, 15)}`;
+const built = `<g class="built">${put(G.change, 0, 147, 26)}</g>`;
+const mark = (k: string) => pc(0, 150, k).replace(/^<rect[^>]*>/, "");
+const moving = [
+  ...[1, 2].flatMap((j) => [0, 1].map((n) => `<g class="run" style="--d:${1.25 * j + 5 * n - 10}s"><g class="raw">${pc(0, 150)}</g>${built}</g>`)),
+  ...[0, 1, 2].map((n) => `<g class="ask" style="--d:${5 * n - 15}s"><g class="raw">${pc(0, 150)}<g class="q">${mark("?")}</g><g class="v">${mark("v")}</g></g>${built}</g>`),
+].join("");
+const lift = (x: number, down: boolean) =>
+  `<path class="l" d="M${x},${down ? 96 : 122} V${down ? 118 : 100}" stroke-width="1.5" stroke-dasharray="3 4"/><path class="l" d="M${x - 4.5},${down ? 117 : 101} L${x},${down ? 123 : 95} L${x + 4.5},${down ? 117 : 101}" stroke-width="1.5"/>`;
 const sorting = svg(
   392, 170, sortLabel,
-  `${sorter.back}${belt(12, 380, 150)}${[34, 60, 112, 138].map((x, n) => pc(x, 150, " ?v "[n].trim())).join("")}
-<path class="l" d="M86,122 V98" stroke-width="1.5" stroke-dasharray="3 4"/><path class="l" d="M81.500,99 L86,93 L90.500,99" stroke-width="1.5"/>
-<line class="l" x1="68" y1="84" x2="176" y2="84" stroke-width="3"/>${pc(86, 84, "?")}${person(120, 82.5)}
-${sorter.front}${[272, 304].map((x) => put(G.change, x, 147, 26)).join("")}`,
+  `${sorter.back}${belt(12, 380, 150)}${lift(86, false)}${lift(166, true)}<line class="l" x1="68" y1="84" x2="184" y2="84" stroke-width="3"/>
+<g class="still">${[34, 60, 112, 138].map((x, n) => pc(x, 150, " ?v "[n].trim())).join("")}${pc(96, 84, "?")}${[272, 304].map((x) => put(G.change, x, 147, 26)).join("")}</g>
+<g class="moving">${moving}</g>
+${person(120, 82.5)}
+${sorter.front}`,
+  "", sortCss,
 );
 
 // ---- System map ----

@@ -8,7 +8,10 @@
 .fd .l{fill:none;stroke:var(--ink)}.fd .o{fill:none;stroke:var(--on)}
 .fd .sa{fill:var(--tone);stroke:var(--tone)}.fd .sd{fill:var(--on);stroke:var(--on);opacity:.28}.fd .sm{fill:var(--mark);stroke:var(--mark)}
 .fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
-@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}</style>
+@keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
+.fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
+@keyframes fd-rays{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.fd .lamp,.fd .rays{animation:none}}</style>
 <defs><mask id="fd-check"><rect x="-99" y="-99" width="999" height="999" fill="#fff"/><path d="M8 13.5l3 3 5-6.5" fill="none" stroke="#000" stroke-width="2.2"/></mask></defs><g transform="translate(168.4 -6.7)"><path class="sa" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/><path class="sd" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/></g><line class="l" x1="12" y1="150" x2="296" y2="150" stroke-width="3"/><polygon class="i" points="308,150 294,143 294,157"/>
 <g transform="translate(160 0)"><path class="sa" d="M-38.2,155.8 V67.4 H38.2 V155.8 Z" stroke-width="7.6"/><g class="o" stroke-width="1.6" transform="translate(-25.2 92.2) scale(2.1)"><path d="m16 22-1-4"/><path d="M19 14a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v1a1 1 0 0 0 1 1"/><path d="M19 14H5l-1.973 6.767A1 1 0 0 0 4 22h16a1 1 0 0 0 .973-1.233z"/><path d="m8 22 1-4"/></g></g>
 <g transform="translate(27 92) scale(2.4)"><rect class="i" x="4" y="5" width="16" height="16" rx="3.5" mask="url(#fd-check)"/></g><g transform="translate(233 92) scale(2.4)"><circle class="w" cx="12" cy="12.5" r="9"/><circle cx="8.8" cy="10.5" r="1.2" fill="var(--on)"/><circle cx="15.2" cy="10.5" r="1.2" fill="var(--on)"/><path class="o" d="M8 14.5c2 3 6 3 8 0" stroke-width="1.6"/></g>
