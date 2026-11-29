@@ -12,16 +12,16 @@ At McWestling we build most of our software with coding agents. The Factory is t
 
 We wanted to be able to choose a problem, go make dinner, and come back to a change we could try.
 
-The Factory splits the work to make that possible. Agents do the building. We decide what's worth building, and whether what comes back solves the problem. Trying a change gives us another chance to think. Now that we've used it, would we ask for something different?
+The Factory splits the work to make that possible. Humans decide what's worth building, agents do the building, and humans decide whether the work solves the problem. Trying a change gives us another chance to think. Now that we've used it, would we ask for something different?
 
 <figure>
 <img src="images/sorting.svg" width="392" alt="Sorting the work: a line of plain squares runs along a belt into a station and comes out as solid blocks. One square marked with a question mark, a decision, is still on the belt; another has been lifted off to a human standing beside a lit lamp. A square with a check mark, a decision already settled, is back on the belt.">
-<figcaption>Most of the work runs straight through to the agents and comes out built. The pieces that are really decisions are lifted off for us to settle, then go back on the line.</figcaption>
+<figcaption>Most of the work runs straight through to the agents and comes out built. The pieces that are really decisions are lifted off for a human to settle, then go back on the line.</figcaption>
 </figure>
 
 While an agent builds, our attention is free. If two products need us, we can talk through a tradeoff on one and then turn to the other.
 
-We don't think work has to mean eight hours a day at a desk. We want ours to fit around our lives. Our part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride or a waiting room. Often the answer to a question we were stuck on comes on a walk, once we've stepped away. We send it from wherever we are, and the agent carries on.
+We don't think work has to mean eight hours a day at a desk. We want ours to fit around our lives. The human part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride or a waiting room. Often the answer to a question we were stuck on comes on a walk, once we've stepped away. We send it from wherever we are, and the agent carries on.
 
 The Factory has become how we run McWestling. Every product we make goes through it, and so does work that isn't code, like writing and design. It's also where we decide what to do next. That's how a company as small as ours keeps several products moving at once.
 
@@ -39,14 +39,14 @@ Each tool in Shed is marked in or out. On Saturday we wanted the ladder. Shed sa
 <img src="images/sticky.svg" width="392" alt="The sticky note, in handwriting: can't quickly tell who has the ladder, underlined.">
 </figure>
 
-That note goes through six steps on its way into the app, and each step hands something to the next. Agents carry it the whole way, and we weigh in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
+That note goes through six steps on its way into the app, and each step hands something to the next. Agents carry it the whole way, and a human weighs in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
 
 <figure>
 <picture data-live>
 <source media="(max-width: 40rem)" srcset="images/journey-tall.svg">
 <img src="images/journey-wide.svg" width="790" alt="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.">
 </picture>
-<figcaption>From left to right: Capture, Triage, Refine, Implement, Review and Closeout. A lamp marks the three steps where we weigh in.</figcaption>
+<figcaption>From left to right: Capture, Triage, Refine, Implement, Review and Closeout. A lamp marks the three steps where a human weighs in.</figcaption>
 </figure>
 
 ### <img src="images/icon-capture.svg" alt="" width="26" height="20">Capture
@@ -67,18 +67,18 @@ An agent files the idea in <img src="images/logo-linear.svg" alt="" width="20" h
 
 ### <img src="images/icon-triage.svg" alt="" width="26" height="20">Triage
 
-When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. We make the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
+When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. A human makes the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
 
 So the agent opens a Linear project called "Who has what?" and puts the task in it. We call that project a map <img src="images/sym-map.svg" alt="" width="20" height="20">. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>We decide to build it, and SHED-101 gets a map of its own, "Who has what?"</figcaption>
+<figcaption>A human decides to build it, and SHED-101 gets a map of its own, "Who has what?"</figcaption>
 </figure>
 
 ### <img src="images/icon-refine.svg" alt="" width="26" height="20">Refine
 
-The agent asks us one question at a time and offers the answer it would pick. Its first question is who gets to see the borrower's name. We say everyone on the block. Any of them might be the one looking for the ladder. Next it asks where the name should appear. We want it on the list of tools, so nobody has to open the ladder's page to find out.
+The agent asks a human one question at a time and offers the answer it would pick. Its first question is who gets to see the borrower's name. We say everyone on the block. Any of them might be the one looking for the ladder. Next it asks where the name should appear. We want it on the list of tools, so nobody has to open the ladder's page to find out.
 
 Then it asks something we hadn't thought of: what should the list say when a tool is overdue? Shed doesn't ask when a tool is coming back, so today it couldn't say. We decide it should start asking.
 
@@ -88,7 +88,7 @@ Now the agent can write two tasks <img src="images/sym-tasks.svg" alt="" width="
 
 <figure>
 <img src="images/step-refine.svg" width="352" alt="Refine: a folded map enters the station and leaves as two task cards. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>Our three answers turn the map into two build tasks, SHED-103 and SHED-104.</figcaption>
+<figcaption>The human's three answers turn the map into two build tasks, SHED-103 and SHED-104.</figcaption>
 </figure>
 
 ### <img src="images/icon-implement.svg" alt="" width="26" height="20">Implement
@@ -102,13 +102,13 @@ An agent picks up SHED-103, the task that records who borrowed a tool and when i
 
 ### <img src="images/icon-review.svg" alt="" width="26" height="20">Review
 
-We ask a second agent to read the change with fresh eyes. If it spots a problem, the first agent gets another turn. Once the reviewer is satisfied, we take a look ourselves.
+We ask a second agent to read the change with fresh eyes. If it spots a problem, the first agent gets another turn. Once the reviewer is satisfied, a human takes a look.
 
 When the list change comes up for review, we open Shed the way a neighbor would on a Saturday morning. Can we tell at a glance that Sam has the ladder, and when it's due back? If the line reads strangely, we send it back. When we're happy with it, we merge the change <img src="images/sym-done.svg" alt="" width="20" height="20"> into Shed.
 
 <figure>
 <img src="images/step-review.svg" width="352" alt="Review: a solid block enters the station and leaves with a check mark on it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
-<figcaption>A second agent reviews the pull request, then we do, and we merge it.</figcaption>
+<figcaption>A second agent reviews the pull request, then a human reviews it and merges it.</figcaption>
 </figure>
 
 ### <img src="images/icon-closeout.svg" alt="" width="26" height="20">Closeout
@@ -126,7 +126,7 @@ Each product has a set of tests and other checks we expect a change to pass. Ver
 
 The checks run again on the pull request. Once they pass, we ask the reviewer agent to read the change. After we merge, Verifier runs the checks once more and files a task if something breaks.
 
-By the time we open the list in Shed, the checks have passed and a second agent has read the change. That leaves our review time for questions the checks can't answer, like whether a neighbor would mind seeing their name on the list.
+By the time we open the list in Shed, the checks have passed and a second agent has read the change. That leaves the human's review time for questions the checks can't answer, like whether a neighbor would mind seeing their name on the list.
 
 ## What it's made of
 
@@ -135,7 +135,7 @@ We built three pieces to connect tools we already use.
 <figure>
 <picture>
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
-<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.">
+<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.">
 </picture>
 </figure>
 
@@ -149,15 +149,15 @@ We built three pieces to connect tools we already use.
 
 - <img src="images/logo-linear.svg" alt="" width="20" height="20"> [Linear](https://linear.app) holds the ideas, decisions, and tasks.
 - <img src="images/logo-orca.svg" alt="" width="20" height="20"> [Orca](https://onorca.dev) lets agents work side by side in separate copies of the code. We run it on one M1 iMac and connect from our other devices to steer the agents.
-- <img src="images/logo-github.svg" alt="" width="20" height="20"> [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview of the change, which is our evidence that it works. A preview might be a running copy of the product, a screenshot, or a recording.
+- <img src="images/logo-github.svg" alt="" width="20" height="20"> [GitHub](https://github.com) holds the code and the pull requests where a human reviews and merges changes. Each pull request links to a preview of the change, which is the human's evidence that it works. A preview might be a running copy of the product, a screenshot, or a recording.
 
 ## Where it's going
 
-Right now we're teaching the Factory to file a task against itself when a problem gets past the checks. We'd like the checks to catch it the next time. After that, we want a passing check to start the review automatically. That's one less thing someone has to remember to ask for.
+Right now we're teaching the Factory to file a task against itself when a problem gets past the checks. We'd like the checks to catch it the next time. After that, we want a passing check to start the review automatically. That's one less thing a human has to remember to ask for.
 
-We also want to be able to review a change from anywhere, on a phone as easily as at a desk.
+We also want a human to be able to review a change from anywhere, on a phone as easily as at a desk.
 
-We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes do we want to see before they ship?
+We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes should a human see before they ship?
 
 ## Learn more
 

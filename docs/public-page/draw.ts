@@ -20,7 +20,7 @@ const lucide = [
 const lit = [false, true, true, false, true, false];
 
 // Grays only, set once as custom properties, so a site can swap in its own colors (see the contract).
-// Each means one thing: --tone is the machine, --work is the work passing through it, --mark is us. --on draws on a patch of any of them.
+// Each means one thing: --tone is the machine, --work is the work passing through it, --mark is the human. --on draws on a patch of any of them.
 const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
 .fd text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -49,7 +49,10 @@ const liveCss = `
 // The drawings paint no background. Where a mark is cut out of a patch, or a gap separates two patches, a mask lets the page show through.
 const qm = "M-3.6-2.6a3.6 3.6 0 1 1 5.6 3c-1.2.8-2 1.4-2 3M0 6.4v.1"; // a question mark, centred on 0,0
 const white = `<rect x="-99" y="-99" width="999" height="999" fill="#fff"/>`;
+// Orca's logo is a black tile with these marks cut out of it.
+const orca = "m 177.81311,248.33334 c 23.82304,-41.29793 40.54045,-66.84626 49.51207,-75.66667 6.81685,-6.70196 10.07373,-8.7374 20.07265,-12.54475 34.57822,-13.16655 61.04674,-26.78733 72.37222,-37.24295 9.62924,-8.88966 9.34286,-9.01142 -23.43671,-9.964 -35.71756,-1.03796 -43.72989,0.42119 -62.17546,11.323 -16.72118,9.88265 -34.20103,30.11225 -42.74704,49.47157 -2.57353,5.82985 -14.81294,44.3056 -27.96399,87.90747 -2.86036,9.48343 -3.02466,11.71633 -0.86213,11.71633 0.44382,0 7.29659,-11.25 15.22839,-25 z m -65.14644,-8.32267 C 120,239.3326 130.5,237.50979 136,235.95998 c 5.5,-1.5498 12.25,-3.13783 15,-3.52895 2.75,-0.39111 5,-0.95485 5,-1.25275 0,-0.29789 2.15135,-7.58487 4.78078,-16.19328 8.49209,-27.80201 12.21334,-40.41629 21.13747,-71.65166 4.81891,-16.86667 11.23502,-39.185 14.25802,-49.596301 5.12803,-17.66103 5.74763,-23.07037 2.64253,-23.07037 -1.84887,0 -4.07048,6.908293 -16.72243,52.000001 -21.78975,77.65896 -20.80806,74.74393 -26.84794,79.72251 -7.5925,6.25838 -25.03916,14.82524 -36.10856,17.73044 -17.0947,4.48656 -33.410599,3.86724 -53.116765,-2.01622 -18.569242,-5.54403 -23.142662,-5.80284 -33.639754,-1.9037 -5.875424,2.18242 -9.864152,5.04363 -16.716684,11.99127 -4.95,5.0187 -9.0000001,10.02884 -9.0000001,11.13364 0,1.75174 5.9276921,2.00299 46.3333351,1.96383 25.483334,-0.0247 52.333338,-0.59969 59.666668,-1.27777 z M 252.69513,104.63708 c 12.18267,-3.48651 15.77304,-7.895503 9.63821,-11.835773 -10.19296,-6.546726 -36.19849,-1.77301 -41.19436,7.561863 -1.2556,2.3461 -0.98698,3.2037 1.68353,5.375 2.69471,2.19098 4.59991,2.47691 12.53928,1.88189 5.14899,-0.3859 12.94899,-1.72824 17.33334,-2.98298 z";
 const cuts: Record<string, string> = {
+  "fd-orca": `<path transform="translate(3.500 6.600) scale(.0534) translate(-6.667 -70.667)" d="${orca}" fill="#000"/>`,
   "fd-check": `<path d="M8 13.5l3 3 5-6.5" fill="none" stroke="#000" stroke-width="2.2"/>`,
   "fd-two": `<rect x="5.5" y="9" width="17" height="13" rx="2.5" fill="#000" stroke="#000" stroke-width="2.4"/>`,
   "fd-ask": `<path d="${qm}" fill="none" stroke="#000" stroke-width="2" transform="scale(1.3)"/>`,
@@ -250,7 +253,7 @@ ${sorter.front}`,
 const castle = `<path fill-rule="evenodd" d="M2 22V12H1l3.500-6L8 12H7v2h2.500V9h-1L12 3.500 15.500 9h-1v5H17v-2h-1l3.500-6 3.500 6h-1v10zM10.500 22v-3.500a1.500 1.500 0 0 1 3 0V22zM11.600 4.200V1h4l-1 .900 1 .900h-3.200v1.400z"/>`;
 const logos: Record<string, string> = {
   Linear: `<path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/>`,
-  Orca: `<path transform="translate(0 4.400) scale(.0753) translate(-6.667 -70.667)" d="m 177.81311,248.33334 c 23.82304,-41.29793 40.54045,-66.84626 49.51207,-75.66667 6.81685,-6.70196 10.07373,-8.7374 20.07265,-12.54475 34.57822,-13.16655 61.04674,-26.78733 72.37222,-37.24295 9.62924,-8.88966 9.34286,-9.01142 -23.43671,-9.964 -35.71756,-1.03796 -43.72989,0.42119 -62.17546,11.323 -16.72118,9.88265 -34.20103,30.11225 -42.74704,49.47157 -2.57353,5.82985 -14.81294,44.3056 -27.96399,87.90747 -2.86036,9.48343 -3.02466,11.71633 -0.86213,11.71633 0.44382,0 7.29659,-11.25 15.22839,-25 z m -65.14644,-8.32267 C 120,239.3326 130.5,237.50979 136,235.95998 c 5.5,-1.5498 12.25,-3.13783 15,-3.52895 2.75,-0.39111 5,-0.95485 5,-1.25275 0,-0.29789 2.15135,-7.58487 4.78078,-16.19328 8.49209,-27.80201 12.21334,-40.41629 21.13747,-71.65166 4.81891,-16.86667 11.23502,-39.185 14.25802,-49.596301 5.12803,-17.66103 5.74763,-23.07037 2.64253,-23.07037 -1.84887,0 -4.07048,6.908293 -16.72243,52.000001 -21.78975,77.65896 -20.80806,74.74393 -26.84794,79.72251 -7.5925,6.25838 -25.03916,14.82524 -36.10856,17.73044 -17.0947,4.48656 -33.410599,3.86724 -53.116765,-2.01622 -18.569242,-5.54403 -23.142662,-5.80284 -33.639754,-1.9037 -5.875424,2.18242 -9.864152,5.04363 -16.716684,11.99127 -4.95,5.0187 -9.0000001,10.02884 -9.0000001,11.13364 0,1.75174 5.9276921,2.00299 46.3333351,1.96383 25.483334,-0.0247 52.333338,-0.59969 59.666668,-1.27777 z M 252.69513,104.63708 c 12.18267,-3.48651 15.77304,-7.895503 9.63821,-11.835773 -10.19296,-6.546726 -36.19849,-1.77301 -41.19436,7.561863 -1.2556,2.3461 -0.98698,3.2037 1.68353,5.375 2.69471,2.19098 4.59991,2.47691 12.53928,1.88189 5.14899,-0.3859 12.94899,-1.72824 17.33334,-2.98298 z"/>`,
+  Orca: `<rect mask="url(#fd-orca)" width="24" height="24" rx="5.400"/>`,
   GitHub: `<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>`,
 };
 const plate = (cx: number, top: number, name: string, role: string, own: boolean, w = 124, h = 44, fs = 13) => {
@@ -273,7 +276,7 @@ const parts: [string, string, boolean][] = [
   ["GitHub", "code and previews", false],
 ];
 const skills: [string, string, boolean] = ["Skills", "the instructions", true];
-const mapLabel = "What the Factory is made of, as a loop: we put an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.";
+const mapLabel = "What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.";
 const note = (x: number, y: number, s: string, size: number, anchor = "middle") => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 // The wide map is a loop read clockwise, drawn at the width a page shows it, so its text keeps its size. We are a stop on it.
 const big = (cx: number, cy: number, p: [string, string, boolean]) => plate(cx, cy - 29, ...p, 150, 58, 16);
@@ -284,7 +287,7 @@ ${big(95, 140, parts[0])}${big(300, 140, parts[1])}${big(505, 140, parts[2])}
 ${arrow("M174,140 H213", [223, 140], "r")}${note(198, 130, "task", 12)}${arrow("M386,140 H418", [428, 140], "r")}
 ${arrow("M505,173 V253", [505, 263], "d")}${big(505, 300, parts[3])}${arrow("M426,300 H387", [377, 300], "l")}${big(300, 300, parts[4])}
 ${arrow("M221,300 H150", [140, 300], "l")}${note(181, 290, "pull request", 12)}
-${person(88, 325)}${note(95, 348, "We review and merge", 12)}
+${person(88, 325)}${note(95, 348, "A human reviews and merges", 12)}
 ${arrow("M95,258 V181", [95, 171], "u")}${note(106, 218, "idea", 12, "start")}`,
 );
 const mapTall = svg(
@@ -294,7 +297,7 @@ ${[0, 1, 2, 3].map((i) => arrow(`M160,${66 + i * 90} V${102 + i * 90}`, [160, 11
 ${plate(322, 200, ...skills)}${arrow("M258,222 H242", [232, 222], "l")}
 ${arrow("M160,426 V450", [160, 458], "d")}${note(170, 446, "pull request", 10, "start")}
 ${arrow("M144,524 H44 V42 H88", [96, 42], "r")}${note(52, 290, "idea", 10, "start")}
-${person(160, 523)}${note(222, 510, "We review and merge", 10, "start")}`,
+${person(160, 523)}${note(222, 510, "A human reviews and merges", 10, "start")}`,
 );
 
 // ---- The example's splash ----
