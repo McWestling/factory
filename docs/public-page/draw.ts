@@ -147,9 +147,9 @@ const tall: Layout = {
   w: 392, h: 320, label: stripLabel + " The belt is split into three rows of two.", lines: rows.map((y, r) => belt(10, r < 2 ? 382 : 316, y)).join(""), start: 40,
   at: [0, 1, 2, 3, 4, 5].map((i) => [104 + (i % 2) * 150, rows[i >> 1]]),
   still: [[0, 179, rows[0]], [1, 40, rows[1]], [2, 179, rows[1]], [3, 40, rows[2]], [4, 179, rows[2]], [5, 344, rows[2]]],
-  // An item that reaches the end of a row slides off it while it comes in at the start of the next (along: the next leg starts with this one).
+  // An item that reaches the end of a row runs off the drawing's right edge while it runs in from the left edge of the next (along: the next leg starts with this one).
   legs: rows.flatMap((y, r): Leg[] => [
-    ...(r ? [{ f: r * 2 - 1, x: 254, y: rows[r - 1], a: [0, 0], b: [130, 0], pass: 1, along: 1, o: 0 } as Leg, { f: r * 2 - 1, x: 40, y, a: [-30, 0], b: [64, 0], i: 0 } as Leg] : []),
+    ...(r ? [{ f: r * 2 - 1, x: 254, y: rows[r - 1], a: [0, 0], b: [160, 0], pass: 1, along: 1 } as Leg, { f: r * 2 - 1, x: 40, y, a: [-60, 0], b: [64, 0] } as Leg] : []),
     { f: r * 2, x: 179, y, a: [-75, 0], b: [75, 0] },
     ...(r === 2 ? [{ f: 5, x: 344, y, a: [-90, 0], b: [0, 0], end: 1 } as Leg] : []),
   ]),
