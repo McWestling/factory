@@ -46,7 +46,7 @@ That note goes through six steps on its way into the app, and each step hands so
 <source media="(max-width: 40rem)" srcset="images/journey-tall.svg">
 <img src="images/journey-wide.svg" width="790" alt="An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.">
 </picture>
-<figcaption>From left to right: Capture, Triage, Refine, Implement, Review and Closeout. A lamp marks the three steps where a human weighs in.</figcaption>
+<figcaption>The six steps, in order: Capture, Triage, Refine, Implement, Review and Closeout. A lamp marks the three steps where a human weighs in.</figcaption>
 </figure>
 
 ### <img src="images/icon-capture.svg" alt="" width="26" height="20">Capture

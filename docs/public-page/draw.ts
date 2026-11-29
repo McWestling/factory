@@ -133,7 +133,7 @@ const person = (x: number, y: number) =>
 const forms = [G.note, G.map, G.tasks, G.change, G.done, G.happy].map((g, i) => (i === 2 ? put(g, 0, -1, 36) : put(g, 0, -3, 30)));
 const stripLabel = "An idea's journey: a handwritten sticky note travels along a belt through six stations, each marked with its icon. It leaves them in turn as a filed note, a folded map, two task cards, a solid block, a block with a check mark, and a smiling face, a happy user. A lamp is lit on the second, third and fifth stations, where a human decides.";
 // One layout: where the six stations stand, where the sticky note and the still items sit, and the legs a moving item travels.
-type Leg = { f: number; x: number; y: number; a: number[]; b: number[]; pass?: 1; i?: 0; o?: 0; end?: 1 };
+type Leg = { f: number; x: number; y: number; a: number[]; b: number[]; pass?: 1; along?: 1; i?: 0; o?: 0; end?: 1 };
 type Layout = { w: number; h: number; label: string; lines: string; at: number[][]; start: number; still: [number, number, number][]; legs: Leg[] };
 const B = 92; // a row's belt
 const wide: Layout = {
@@ -147,9 +147,9 @@ const tall: Layout = {
   w: 392, h: 320, label: stripLabel + " The belt is split into three rows of two.", lines: rows.map((y, r) => belt(10, r < 2 ? 382 : 316, y)).join(""), start: 40,
   at: [0, 1, 2, 3, 4, 5].map((i) => [104 + (i % 2) * 150, rows[i >> 1]]),
   still: [[0, 179, rows[0]], [1, 40, rows[1]], [2, 179, rows[1]], [3, 40, rows[2]], [4, 179, rows[2]], [5, 344, rows[2]]],
-  // An item that reaches the end of a row slides off it and comes in at the start of the next.
+  // An item that reaches the end of a row slides off it while it comes in at the start of the next (along: the next leg starts with this one).
   legs: rows.flatMap((y, r): Leg[] => [
-    ...(r ? [{ f: r * 2 - 1, x: 254, y: rows[r - 1], a: [0, 0], b: [130, 0], pass: 1, o: 0 } as Leg, { f: r * 2 - 1, x: 40, y, a: [-30, 0], b: [64, 0], i: 0 } as Leg] : []),
+    ...(r ? [{ f: r * 2 - 1, x: 254, y: rows[r - 1], a: [0, 0], b: [130, 0], pass: 1, along: 1, o: 0 } as Leg, { f: r * 2 - 1, x: 40, y, a: [-30, 0], b: [64, 0], i: 0 } as Leg] : []),
     { f: r * 2, x: 179, y, a: [-75, 0], b: [75, 0] },
     ...(r === 2 ? [{ f: 5, x: 344, y, a: [-90, 0], b: [0, 0], end: 1 } as Leg] : []),
   ]),
