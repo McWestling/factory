@@ -1,6 +1,6 @@
 ---
 name: Factory
-pitch: The Factory turns ideas into finished software changes, with coding agents we can work with wherever we are.
+pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
 updated: 2026-11-30
