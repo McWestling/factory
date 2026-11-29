@@ -150,7 +150,7 @@ We built three pieces to connect tools we already use.
 
 - [Linear](https://linear.app) holds the ideas, decisions, and tasks.
 - [Orca](https://onorca.dev) lets agents work side by side in separate copies of the code. We run it on one M1 iMac and connect from our other devices to steer the agents.
-- [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview, a running copy of the product with the change in it, so we can try the change before we merge.
+- [GitHub](https://github.com) holds the code and the pull requests where we review and merge changes. Each pull request links to a preview of the change, which is our evidence that it works. A preview might be a running copy of the product, a screenshot, or a recording.
 
 ## Where it's going
 
