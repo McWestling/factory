@@ -6,7 +6,7 @@ created: 2026-11-26
 updated: 2026-11-29
 ---
 
-At McWestling we build most of our software with coding agents. The Factory is a consistent set of processes and rules for how we work with them.
+At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
 
 ## Why we built it
 
@@ -14,32 +14,32 @@ We wanted to be able to choose a problem, go make dinner, and come back to a cha
 
 The Factory splits the work to make that possible. Agents do the building. We decide what's worth building, and whether what comes back solves the problem. Trying a change gives us another chance to think. Now that we've used it, would we ask for something different?
 
-While an agent builds, our attention is free. If two products need us, we can talk through a tradeoff on one and turn to the other.
-
-We don't think work has to mean eight hours a day at a desk. We want ours to fit around our lives. Our part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride or a waiting room. Often the answer to a question we were stuck on comes once we've stepped away from it, on a walk. We send it from wherever we are, and the agent carries on.
-
-The Factory has become how we run McWestling. Every product we make goes through it, and so does work that isn't code, like writing and design. It's also where we decide what to do next. That's how a company as small as ours can keep several products moving at once.
-
 <figure>
 <img src="images/sorting.svg" width="392" alt="Sorting the work: a line of plain squares runs along a belt into a station and comes out as solid blocks. One square marked with a question mark, a decision, is still on the belt; another has been lifted off to a human standing beside a lit lamp. A square with a check mark, a decision already settled, is back on the belt.">
 <figcaption>Most of the work runs straight through to the agents and comes out built. The pieces that are really decisions are lifted off for us to settle, then go back on the line.</figcaption>
 </figure>
 
+While an agent builds, our attention is free. If two products need us, we can talk through a tradeoff on one and then turn to the other.
+
+We don't think work has to mean eight hours a day at a desk. We want ours to fit around our lives. Our part of it comes in small pieces: an answer to a question, a new idea, a yes or a no. Those fit into a subway ride or a waiting room. Often the answer to a question we were stuck on comes on a walk, once we've stepped away. We send it from wherever we are, and the agent carries on.
+
+The Factory has become how we run McWestling. Every product we make goes through it, and so does work that isn't code, like writing and design. It's also where we decide what to do next. That's how a company as small as ours keeps several products moving at once.
+
 ## How an idea becomes a finished change
 
-Imagine we run Potluck, an app for friends who take turns hosting dinner.
+Imagine we run Shed, an app for neighbors who lend each other tools.
 
 <figure>
-<img src="images/potluck.svg" width="392" alt="Potluck, the made-up product used as the example: a pot with a lid as its logo, the name Potluck, and the line dinners with friends, hosted in turns.">
+<img src="images/example.svg" width="392" alt="Shed, the made-up product used as the example: a small shed as its logo, the name Shed, and the line tools on loan, up and down the block.">
 </figure>
 
-Guests use it to say whether they're coming and what they'll bring. Tonight two of them forgot the date. While it's still on our minds, we scribble "remind people before the dinner!!" on a sticky note.
+Each tool in Shed is marked in or out. On Saturday we wanted the ladder. Shed said it was out, and it took three texts to learn that Sam had it. Before we forget, we write "can't quickly tell who has the ladder" on a sticky note.
 
 <figure>
-<img src="images/sticky.svg" width="392" alt="The sticky note, in handwriting: remind people before the dinner, with two exclamation marks, underlined.">
+<img src="images/sticky.svg" width="392" alt="The sticky note, in handwriting: can't quickly tell who has the ladder, underlined.">
 </figure>
 
-That note goes through six steps on its way into the app, and each one hands something on to the next. Agents carry it the whole way, and we weigh in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
+That note goes through six steps on its way into the app, and each step hands something to the next. Agents carry it the whole way, and we weigh in at three of the steps. You can also skip ahead to [the checks](#how-the-work-gets-checked), [the tools](#what-its-made-of), or [what we're working on next](#where-its-going).
 
 <figure>
 <picture data-live>
@@ -50,9 +50,9 @@ That note goes through six steps on its way into the app, and each one hands som
 
 The six steps, and what comes out of each. A lamp marks the three where we weigh in.
 
-1. Capture: a note.
+1. Capture: a filed note.
 2. Triage: a map of what's still to decide.
-3. Refine: a stack of small tasks.
+3. Refine: small tasks, ready to build.
 4. Implement: a built change.
 5. Review: a checked change.
 6. Closeout: a happy user.
@@ -62,7 +62,7 @@ The six steps, and what comes out of each. A lamp marks the three where we weigh
 
 ### <img src="images/icon-capture.svg" alt="" width="26" height="20">Capture
 
-An idea starts wherever we are when we have it. Ours is a sticky note written at dinner, and a photo of it will do. We could also leave a voice note, send a message or email, or type the idea straight into our task tracker. We'd like to get back to dinner.
+An idea starts wherever we are when we have it. Ours is a sticky note written in the driveway, and a photo of it will do. We could also leave a voice note, send a message or an email, or type the idea straight into our task tracker. Then we can go find Sam.
 
 <figure>
 <img src="images/inputs.svg" width="480" alt="Where ideas come from: five things in a loose row. A handwritten sticky note, a voice note, a task card, a chat message and an email.">
@@ -72,79 +72,81 @@ Five ways an idea can reach us.
 
 1. A sticky note.
 2. A voice note.
-3. A flaw someone spotted, typed straight into the task tracker.
+3. A task typed straight into the tracker.
 4. A question in a message.
 5. An email.
 
 </figcaption>
 </figure>
 
-An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a new task for the idea and gives it a number and a title, *Send reminders to guests before dinner events*. An idea typed straight into Linear is already filed, so it skips this step.
+An agent files the idea in [Linear](https://linear.app), where we keep track of the work. It creates a task for the idea and gives it a number and a title, *Show who has a borrowed tool*. An idea typed straight into Linear is already filed, so it skips this step.
 
 <figure>
 <img src="images/step-capture.svg" width="352" alt="Capture: a handwritten sticky note, tilted and scribbled, enters the station and leaves as a filed note, square with straight lines.">
 <figcaption>
 
-The sticky note becomes POT-101.
+The sticky note becomes SHED-101.
 
 1. Our sticky note.
 2. An agent reads it.
-3. The idea goes into our task tracker as POT-101.
+3. The idea, filed in our task tracker as SHED-101.
 
 </figcaption>
 </figure>
 
 ### <img src="images/icon-triage.svg" alt="" width="26" height="20">Triage
 
-When we go through the pile, an agent recommends which ideas to build now, which need a little planning, and which to drop. We make the call. We'd like to build reminders. Reading our note again, though, we couldn't tell you what time a guest should expect one.
+When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. We make the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
 
-The agent opens a Linear project called *Dinner reminders* and puts the reminder task in it. We call that project a map. It keeps the goal, the open questions, and eventually the build tasks together. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
+So the agent opens a Linear project called *Who has it* and puts the task in it. We call that project a map. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
 <figcaption>
 
-The reminder gets its own map.
+The idea gets its own map.
 
-1. POT-101, as it was captured.
+1. SHED-101, as it was captured.
 2. We decide, with the agent, what happens to it.
-3. A new map, <i>Dinner reminders</i>: the idea at one end, the goal at the other, the way between unknown.
+3. A new map, <i>Who has it</i>. The idea is at one end and the goal at the other, with the way between still unknown.
 
 </figcaption>
 </figure>
 
 ### <img src="images/icon-refine.svg" alt="" width="26" height="20">Refine
 
-Our note says "remind people before the dinner!!" Those two exclamation marks tell us how much we want a reminder. They say remarkably little about how to send one. The agent suggests email because Potluck already sends invitations that way. We settle on 9 a.m. the day before dinner. One more thing occurs to us: the host should be able to turn reminders off for a particular dinner.
+The agent asks us one question at a time and offers the answer it would pick. Its first question is who gets to see the borrower's name. We say everyone on the block. Any of them might be the one looking for the ladder. Next it asks where the name should appear. We want it on the list of tools, so nobody has to open the ladder's page to find out.
 
-This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent asks one question at a time and offers the answer it would pick. It records our answer on the map as a decision, *Decide how guests are reminded*, so whoever builds the feature can find it.
+Then it asks something we hadn't thought of: what should the list say when a tool is overdue? Shed doesn't ask when a tool is coming back, so today it couldn't say. We decide it should start asking.
 
-Now the agent can make two tasks. One gives the host the switch. The other sends the email, and it can't start until the switch is in place.
+This conversation follows Matt Pocock's [grilling skill](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling). The agent records each answer on the map as a decision, such as *Decide who can see the borrower*, so whoever builds the feature can find it.
+
+Now the agent can write two tasks. The first has Shed record who borrowed a tool and when it's due back. The second shows that on the list, and it can't start until the first is done.
 
 <figure>
 <img src="images/step-refine.svg" width="352" alt="Refine: a folded map enters the station and leaves as two task cards. A lit lamp and a speech bubble with a question mark show that a human decides here.">
 <figcaption>
 
-One decision gives us two build tasks.
+Three answers give us two build tasks.
 
 1. The map, with the way still unknown.
-2. We settle its open question with the agent.
-3. Two small tasks, ready to build.
+2. We settle its open questions with the agent.
+3. Two small tasks, SHED-103 and SHED-104, ready to build.
 
 </figcaption>
 </figure>
 
 ### <img src="images/icon-implement.svg" alt="" width="26" height="20">Implement
 
-An agent picks up the first task, the host's switch for turning reminders off. It builds it, runs the checks, and opens a pull request on [GitHub](https://github.com). That's the proposed code change where the review happens. Once the switch is in, another agent can pick up the email. We can spend that time on our other product.
+An agent picks up SHED-103, the task that records who borrowed a tool and when it's due back. It writes the code, runs the checks, and opens a pull request on [GitHub](https://github.com). A pull request is a proposed change to the code, and it's where the review happens. Once that change is merged, another agent can pick up SHED-104 and put the borrower on the list. We can spend that time on our other product.
 
 <figure>
 <img src="images/step-implement.svg" width="352" alt="Implement: a task card enters the station and leaves as a solid block, a built change.">
 <figcaption>
 
-The email change is ready for review.
+The first task comes back as a pull request.
 
-1. POT-104, a small, clear task.
+1. SHED-103, a small, clear task.
 2. An agent builds it.
 3. A pull request (PR).
 
@@ -153,9 +155,9 @@ The email change is ready for review.
 
 ### <img src="images/icon-review.svg" alt="" width="26" height="20">Review
 
-We ask a second agent to read the change with fresh eyes. If it spots a problem, the first agent gets another turn. Once the reviewer is satisfied, we get a look.
+We ask a second agent to read the change with fresh eyes. If it spots a problem, the first agent gets another turn. Once the reviewer is satisfied, we take a look ourselves.
 
-For the email task, we can finally read the reminder as someone who's just been invited to dinner. Would we know which dinner it meant? If it reads strangely, we can send it back. When we're happy with it, we merge the change into Potluck.
+When the list change comes up for review, we open Shed the way a neighbor would on a Saturday morning. Can we tell at a glance that Sam has the ladder, and when it's due back? If the line reads strangely, we send it back. When we're happy with it, we merge the change into Shed.
 
 <figure>
 <img src="images/step-review.svg" width="352" alt="Review: a solid block enters the station and leaves with a check mark on it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
@@ -172,7 +174,7 @@ A second agent reviews the change before we do.
 
 ### <img src="images/icon-closeout.svg" alt="" width="26" height="20">Closeout
 
-As soon as a change is merged, an agent automatically starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we can close the original sticky-note idea. Next time dinner rolls around, the guests get an email.
+As soon as a change is merged, an agent starts cleaning up. It checks what we delivered, runs anything that had to wait for the merge, and gives us a verdict of "Good to close" or "Not yet." It also suggests what to pick up next. Once both changes are in and accounted for, we close the original sticky-note idea. The next time we want the ladder, the list tells us who has it.
 
 <figure>
 <img src="images/step-closeout.svg" width="352" alt="Closeout: a block with a check mark enters the station and leaves as a round smiling face, a happy user.">
@@ -193,7 +195,7 @@ Each product has a set of tests and other checks we expect a change to pass. Ver
 
 The checks run again on the pull request. Once they pass, we ask the reviewer agent to read the change. After we merge, Verifier runs the checks once more and files a task if something breaks.
 
-By the time we open that reminder email, the checks have passed and a second agent has read the change. That leaves us free to spend our review time on things like what the host will see when they open Potluck.
+By the time we open the list in Shed, the checks have passed and a second agent has read the change. That leaves our review time for questions the checks can't answer, like whether a neighbor would mind seeing their name on the list.
 
 ## What it's made of
 
@@ -210,7 +212,7 @@ We built three pieces to connect tools we already use.
 **What we built**
 
 - [Skills](https://github.com/mcwestling/factory#skills) give an agent written instructions for each step. You can use them on their own.
-- [Delegator](https://github.com/mcwestling/factory/tree/main/packages/delegator#readme) starts an agent in its own Orca workspace when a Linear task is ready. A small hosted service keeps the queue of tasks, and a small macOS app on each machine in the pool takes the next one.
+- [Delegator](https://github.com/mcwestling/factory/tree/main/packages/delegator#readme) starts an agent in its own Orca workspace when a Linear task is ready. A hosted service keeps the queue of tasks, and a small macOS app on the machine that runs Orca takes the next one.
 - [Verifier](https://github.com/mcwestling/factory/tree/main/packages/verifier#readme) runs the product's checks.
 
 **What we use**

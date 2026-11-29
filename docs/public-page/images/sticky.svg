@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 392 208" role="img" aria-label="The sticky note, in handwriting: remind people before the dinner, with two exclamation marks, underlined." stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" class="fd" viewBox="0 0 392 208" role="img" aria-label="The sticky note, in handwriting: can't quickly tell who has the ladder, underlined." stroke-linecap="round" stroke-linejoin="round">
 <style>.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
 .fd text{fill:var(--ink);font-family:Georgia,"Times New Roman",serif}
@@ -10,7 +10,6 @@
 .fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
 @keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
 .fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
-@keyframes fd-rays{50%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.fd .lamp,.fd .rays{animation:none}}</style>
-<g transform="translate(196 104) rotate(-4)"><path class="w" d="M-84,-84 H84 V44 L44,84 H-84 Z"/><path d="M84,44 H44 V84 Z" fill="var(--on)" opacity=".35"/><text class="on hand" x="-70" y="-30" font-size="20">remind</text><text class="on hand" x="-70" y="0" font-size="20">people before</text><text class="on hand" x="-70" y="30" font-size="20">the dinner!!</text><path class="o" d="M-70,42 q32,-6 62,0 t40,-2" stroke-width="1.5"/></g>
+@keyframes fd-rays{50%{opacity:0}}</style>
+<g transform="translate(196 104) rotate(-4)"><path class="w" d="M-84,-84 H84 V44 L44,84 H-84 Z"/><path d="M84,44 H44 V84 Z" fill="var(--on)" opacity=".35"/><text class="on hand" x="-70" y="-30" font-size="20">can't quickly</text><text class="on hand" x="-70" y="0" font-size="20">tell who has</text><text class="on hand" x="-70" y="30" font-size="20">the ladder</text><path class="o" d="M-70,42 q32,-6 62,0 t40,-2" stroke-width="1.5"/></g>
 </svg>

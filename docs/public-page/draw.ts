@@ -1,5 +1,5 @@
 // Draws the figures for Factory's public page. Run `node docs/public-page/draw.ts`; it rewrites the `images/` folder beside it.
-// Every figure is one SVG file that carries its own colours, dark mode and motion, so it works as a plain image.
+// Every figure is one SVG file that carries its own colors, dark mode and motion, so it works as a plain image.
 // The `-live` strips are the same drawing with no items on it, plus what a site's belt script needs to move items along it.
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -19,7 +19,7 @@ const lucide = [
 // The steps where a human is brought in to decide.
 const lit = [false, true, true, false, true, false];
 
-// Grays only, set once as custom properties, so a site can swap in its own colours (see the contract).
+// Grays only, set once as custom properties, so a site can swap in its own colors (see the contract).
 // Each means one thing: --tone is the machine, --work is the work passing through it, --mark is us. --on draws on a patch of any of them.
 const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:var(--ink)}
 @media(prefers-color-scheme:dark){.fd{--ink:#fff;--tone:#999;--mark:#bbb}}
@@ -32,8 +32,7 @@ const css = `.fd{--ink:#000;--tone:#888;--work:#ccc;--on:#000;--mark:#444;color:
 .fd .lamp{fill:var(--mark);animation:fd-lamp 2s steps(1,end) infinite}
 @keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
 .fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
-@keyframes fd-rays{50%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.fd .lamp,.fd .rays{animation:none}}`;
+@keyframes fd-rays{50%{opacity:0}}`;
 // Motion for the live strips only. An item enters a gap, stops, and leaves (go), or crosses without stopping (pass).
 const liveCss = `
 .fd .seal{opacity:0;transition:opacity .3s}
@@ -66,7 +65,7 @@ ${masks && `<defs>${masks}</defs>`}${body}
 const at = (x: number, y: number, s: string) => `<g transform="translate(${r1(x)} ${r1(y)})">${s}</g>`;
 
 // ---- The work ----
-// What passes along the belt, each drawn in a 24 by 24 box. Planned work is a patch of the work colour; built work is solid ink.
+// What passes along the belt, each drawn in a 24 by 24 box. Planned work is a patch of the work color; built work is solid ink.
 // A sticky note is scribbled and has a curled corner; a filed note is square, with straight lines.
 const taskCard = (x: number, y: number, mask = "") =>
   `<rect class="w" x="${x}" y="${y}" width="17" height="13" rx="2.5"${mask}/><circle class="o" cx="${x + 4.6}" cy="${y + 6.5}" r="2" stroke-width="1.3"/><path class="o" d="M${x + 9} ${y + 6.5}h4.5" stroke-width="1.5"/>`;
@@ -89,11 +88,11 @@ const put = (g: string, cx: number, bottom: number, size: number, turn = 0) =>
   `<g transform="${turn ? `rotate(${turn} ${cx} ${r1(bottom - size / 2)}) ` : ""}translate(${r1(cx - size / 2)} ${r1(bottom - size)}) scale(${r1(size / 24)})">${g}</g>`;
 
 // ---- Stations ----
-// Every station is the same borderless block of the machine colour, sunk a tenth into the belt, with its own roof.
+// Every station is the same borderless block of the machine color, sunk a tenth into the belt, with its own roof.
 // A darker copy stands behind it. The belt and the lamp's stem run between the two.
 const station = (i: number, cx: number, base: number, w: number, h: number, k: number) => {
   const top = base - h * 0.9;
-  const r = w * 0.045; // corner radius, made by a round-joined stroke in the fill colour
+  const r = w * 0.045; // corner radius, made by a round-joined stroke in the fill color
   const [a, t, b, e] = [w / 2 - r, top + r, top + h - r, h * 0.2].map(r1);
   const d = [
     `M${-a},${t} H${a} L${r1(a * 0.8)},${b} H${r1(-a * 0.8)} Z`, // capture: a hopper, wider at the top
@@ -119,7 +118,7 @@ const lampAt = (cx: number, cy: number, r: number) =>
   `<circle class="lamp" cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}"/><path class="rays" stroke-width="${r > 6 ? 2 : 1.5}" d="${[-42, 0, 42].map((a) => { const [x, y] = [Math.sin((a * Math.PI) / 180), -Math.cos((a * Math.PI) / 180)]; return `M${r1(cx + x * (r + 3.5))},${r1(cy + y * (r + 3.5))} L${r1(cx + x * (r * 1.6 + 6))},${r1(cy + y * (r * 1.6 + 6))}`; }).join(" ")}"/>`;
 const belt = (from: number, to: number, y: number) =>
   `<line class="l" x1="${from}" y1="${y}" x2="${to - 12}" y2="${y}" stroke-width="3"/><polygon class="i" points="${to},${y} ${to - 14},${y - 7} ${to - 14},${y + 7}"/>`;
-// Us: a speech bubble with a question in it, and a person. Both are patches of the mark colour.
+// Us: a speech bubble with a question in it, and a person. Both are patches of the mark color.
 const ask = (x: number, y: number) => at(x, y, `<path class="m" mask="url(#fd-ask)" d="M-15-12h30a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6h-2l3 9-11-9h-20a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6z"/>`);
 // A person standing on y: head with hair and eyes, arms a little out, darker legs. Their lamp stands beside them.
 const person = (x: number, y: number) =>
@@ -217,8 +216,6 @@ const shown = (name: string, a: number, b: number, d: number, fade = 0) =>
   `@keyframes ${name}{${a ? `0%,${pc2((a / d) * 100)}%{opacity:0}` : ""}${pc2((a / d) * 100 + (a ? 0.01 : 0))}%,${pc2(((b - fade) / d) * 100)}%{opacity:1}${pc2((b / d) * 100 + (fade ? 0 : 0.01))}%,100%{opacity:0}}`;
 const inStation = (214 + 10) / SPEED; // seconds until a plain piece is hidden behind the station
 const sortCss = `
-.fd .moving{display:none}
-@media(prefers-reduced-motion:no-preference){.fd .still{display:none}.fd .moving{display:inline}}
 .fd .moving g{animation-timing-function:linear;animation-iteration-count:infinite;animation-delay:var(--d)}
 .fd .run{animation-name:fd-run;animation-duration:10s}
 @keyframes fd-run{from{transform:translateX(-10px)}to{transform:translateX(390px)}}
@@ -240,7 +237,6 @@ const lift = (x: number, down: boolean) =>
 const sorting = svg(
   392, 170, sortLabel,
   `${sorter.back}${belt(12, 380, 150)}${lift(86, false)}${lift(166, true)}<line class="l" x1="68" y1="84" x2="184" y2="84" stroke-width="3"/>
-<g class="still">${[34, 60, 112, 138].map((x, n) => pc(x, 150, " ?v "[n].trim())).join("")}${pc(96, 84, "?")}${[272, 304].map((x) => put(G.change, x, 147, 26)).join("")}</g>
 <g class="moving">${moving}</g>
 ${person(120, 82.5)}
 ${sorter.front}`,
@@ -248,7 +244,7 @@ ${sorter.front}`,
 );
 
 // ---- System map ----
-// Factory's own parts are patches of the machine colour, like the stations. The tools it connects are outlines.
+// Factory's own parts are patches of the machine color, like the stations. The tools it connects are outlines.
 const plate = (cx: number, top: number, name: string, role: string, own: boolean) => {
   const box = (cls: string) => `<rect ${cls} x="${cx - 52}" y="${top}" width="104" height="44" rx="4"/>`;
   return `${own ? `<g transform="translate(7 -6)">${box('class="a"')}${box('fill="var(--on)" opacity=".28"')}</g>${box('class="a"')}` : box('class="l" stroke-width="1.5"')}<text${own ? ' class="on"' : ""} x="${cx}" y="${top + 19}" font-size="13" font-weight="bold" text-anchor="middle">${name}</text><text${own ? ' class="on"' : ""} x="${cx}" y="${top + 34}" font-size="10" text-anchor="middle">${role}</text>`;
@@ -288,22 +284,23 @@ ${person(160, 523)}<text x="222" y="504" font-size="10">You decide,</text><text 
 // ---- The example's splash ----
 // These two belong to the example and are the only drawings that carry its words. A different example redraws them and nothing else.
 // The sticky note at full size, in whatever handwriting font the reader's device has.
-const stickyLabel = "The sticky note, in handwriting: remind people before the dinner, with two exclamation marks, underlined.";
+const stickyLabel = "The sticky note, in handwriting: can't quickly tell who has the ladder, underlined.";
 const sticky = svg(
   392, 208, stickyLabel,
-  `<g transform="translate(196 104) rotate(-4)"><path class="w" d="M-84,-84 H84 V44 L44,84 H-84 Z"/><path d="M84,44 H44 V84 Z" fill="var(--on)" opacity=".35"/>${["remind", "people before", "the dinner!!"].map((l, n) => `<text class="on hand" x="-70" y="${-30 + n * 30}" font-size="20">${l}</text>`).join("")}<path class="o" d="M-70,42 q32,-6 62,0 t40,-2" stroke-width="1.5"/></g>`,
+  `<g transform="translate(196 104) rotate(-4)"><path class="w" d="M-84,-84 H84 V44 L44,84 H-84 Z"/><path d="M84,44 H44 V84 Z" fill="var(--on)" opacity=".35"/>${["can't quickly", "tell who has", "the ladder"].map((l, n) => `<text class="on hand" x="-70" y="${-30 + n * 30}" font-size="20">${l}</text>`).join("")}<path class="o" d="M-70,42 q32,-6 62,0 t40,-2" stroke-width="1.5"/></g>`,
 );
-const potluck = svg(
-  392, 96, "Potluck, the made-up product used as the example: a pot with a lid as its logo, the name Potluck, and the line dinners with friends, hosted in turns.",
-  `<circle class="w" cx="100" cy="50" r="32"/><g class="o" transform="translate(100 56) scale(2.6)" stroke-width=".7"><path d="M-5,-2 H5 V2 Q5,5 2,5 H-2 Q-5,5 -5,2 Z M-5,0 H-7 M5,0 H7 M-6,-2 H6 M-4,-2 Q0,-6.5 4,-2"/></g><path class="o" d="M94,36 q-2.5,-3 0,-6 M100,36 q-2.5,-3 0,-6 M106,36 q-2.5,-3 0,-6" stroke-width="1.2"/>
-<text x="146" y="56" font-size="34" font-style="italic">Potluck</text><text x="147" y="74" font-size="10.5">Dinners with friends, hosted in turns.</text>`,
+const exampleLabel = "Shed, the made-up product used as the example: a small shed as its logo, the name Shed, and the line tools on loan, up and down the block.";
+const example = svg(
+  392, 96, exampleLabel,
+  `<circle class="w" cx="100" cy="50" r="32"/><g class="o" transform="translate(100 52) scale(2.6)" stroke-width=".7"><path d="M-6,5.500 V-1.500 L0,-6 L6,-1.500 V5.500 Z M-1.800,5.500 V0.500 H1.800 V5.500"/></g>
+<text x="146" y="56" font-size="34" font-style="italic">Shed</text><text x="147" y="74" font-size="10.5">Tools on loan, up and down the block.</text>`,
 );
 
 // ---- Write ----
 mkdirSync(out, { recursive: true });
 const files: Record<string, string> = {
   "inputs.svg": inputs,
-  "potluck.svg": potluck,
+  "example.svg": example,
   "sticky.svg": sticky,
   "journey-wide.svg": strip(wide, false),
   "journey-tall.svg": strip(tall, false),

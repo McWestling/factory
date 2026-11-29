@@ -11,7 +11,6 @@
 @keyframes fd-lamp{0%{fill-opacity:1}50%{fill-opacity:.4}}
 .fd .rays{fill:none;stroke:var(--mark);animation:fd-rays 2s steps(1,end) infinite}
 @keyframes fd-rays{50%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.fd .lamp,.fd .rays{animation:none}}
 .fd .seal{opacity:0;transition:opacity .3s}
 .fd .hop{fill:transparent;stroke:none;cursor:pointer;pointer-events:all}
 .fd .go,.fd .pass{opacity:0;animation:fd-go 3.4s ease-in-out 1}
