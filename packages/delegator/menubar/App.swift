@@ -6,6 +6,7 @@ private let menuBarLabel = "com.mcwestling.factory-delegator.menubar"
 /// The Keychain item setup stores for a Mac without a Runner: the viewer secret, with the Cloud Inbox URL as its comment.
 private let poolService = "com.mcwestling.factory-delegator.pool"
 private let configFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/factory-delegator/config.json")
+private let logDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/factory-delegator")
 
 @MainActor
 private final class RunnerModel: ObservableObject {
@@ -14,6 +15,10 @@ private final class RunnerModel: ObservableObject {
     @Published var loginEnabled = true
     @Published var actionError: String?
     @Published var routing: ModelRouting?
+    /// The last `worktrees-cleared` entry in runner.log, for Recent.
+    @Published var cleared: ClearedRun?
+    /// True from a click on Clear finished worktrees until its last dialog closes.
+    @Published var clearing = false
 
     private var stateDirectory: URL {
         let configured = ProcessInfo.processInfo.environment["XDG_STATE_HOME"] ?? ""
@@ -55,7 +60,8 @@ private final class RunnerModel: ObservableObject {
             let status = runnerState(json: try? Data(contentsOf: path), launchAgentLoaded: loaded, now: .now)
             let loginEnabled = AppCommands.loginEnabled(menuBarLabel)
             let routing = (try? Data(contentsOf: configFile)).flatMap(modelRouting)
-            await self?.finishRefresh(loaded: loaded, status: status, loginEnabled: loginEnabled, routing: routing)
+            let cleared = AppCommands.logTail(logDirectory.appending(path: "runner.log")).flatMap(lastClearedRun)
+            await self?.finishRefresh(loaded: loaded, status: status, loginEnabled: loginEnabled, routing: routing, cleared: cleared)
         }
     }
 
@@ -120,8 +126,48 @@ private final class RunnerModel: ObservableObject {
         NSWorkspace.shared.open(path)
     }
 
-    private func finishRefresh(loaded: Bool, status: RunnerStatus, loginEnabled: Bool, routing: ModelRouting?) {
+    /// Lists the finished worktrees, asks before removing them, then shows the counts. The Runner's command does the
+    /// work off the main thread, whether or not the Runner is running; one run at a time.
+    func clearFinishedWorktrees() {
+        guard !clearing else { return }
+        clearing = true
+        Task { @MainActor in
+            defer { clearing = false; refresh() }
+            let (output, error) = await Task.detached(priority: .userInitiated) { AppCommands.runner("--list-finished-worktrees") }.value
+            let list = clearList(output: output, error: error)
+            guard case .confirm(let title, let lines) = list else { alert(list.title, list.detail); return }
+            guard alert(title, list.detail, lines: lines, confirm: "Clear") else { return }
+            let removal = await Task.detached(priority: .userInitiated) { AppCommands.runner("--remove-finished-worktrees") }.value
+            let outcome = clearOutcome(output: removal.0, error: removal.1)
+            alert(outcome.title, outcome.detail)
+        }
+    }
+
+    /// A front-most alert, with `lines` in a scrolling box; true when the `confirm` button was chosen.
+    @discardableResult
+    private func alert(_ title: String, _ detail: String, lines: [String] = [], confirm: String? = nil) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        if !lines.isEmpty {
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x: 0, y: 0, width: 420, height: min(CGFloat(lines.count) * 17 + 10, 260))
+            let text = scroll.documentView as! NSTextView
+            text.isEditable = false
+            text.string = lines.joined(separator: "\n")
+            alert.accessoryView = scroll
+        }
+        if let confirm {
+            alert.addButton(withTitle: confirm)
+            alert.addButton(withTitle: "Cancel")
+        }
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn && confirm != nil
+    }
+
+    private func finishRefresh(loaded: Bool, status: RunnerStatus, loginEnabled: Bool, routing: ModelRouting?, cleared: ClearedRun?) {
         refreshing = false
+        if self.cleared != cleared { self.cleared = cleared }
         if self.routing != routing { self.routing = routing }
         if runnerLoaded != loaded { runnerLoaded = loaded }
         if self.status != status { self.status = status }
@@ -217,6 +263,22 @@ private enum AppCommands {
               let inbox = (config["inboxUrl"] as? String).flatMap(URL.init(string:)),
               let secret = config["bearerSecret"] as? String else { return nil }
         return (inbox, secret)
+    }
+
+    /// Runs the bundled `runner.ts` in a login shell, as the installer does, so `node` and `orca` are on PATH: its stdout,
+    /// and its error when it exits non-zero.
+    static func runner(_ mode: String) -> (String, String) {
+        guard let script = Bundle.main.resourceURL?.appending(path: "runner/runner.ts") else { return ("", "The bundled Runner is missing.") }
+        return runWithOutput("/bin/zsh", ["-l", "-c", "exec node \"$@\"", "node", script.path, mode]) ?? ("", "Couldn't start the Runner.")
+    }
+
+    /// runner.log's last 256 KB.
+    /// ponytail: a clearing run older than that drops out of Recent; read further back if it matters.
+    static func logTail(_ url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let end = try? handle.seekToEnd(), (try? handle.seek(toOffset: end > 262_144 ? end - 262_144 : 0)) != nil else { return nil }
+        return try? handle.readToEnd()
     }
 
     static func launchctl(_ args: String...) -> Bool {
@@ -321,9 +383,13 @@ private struct RunnerMenu: View {
             Button("Install Runner") { runner.run("--install-runner") }
         }
         if runner.runnerInstalled || runner.configured {
-            Button("Open logs") { runner.open(FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/factory-delegator")) }
+            Button("Open logs") { runner.open(logDirectory) }
             Button("Open config") { runner.open(configFile) }
-            if runner.runnerInstalled { Button("Open reports") { runner.open(URL(string: "http://127.0.0.1:8765/")!) } }
+            if runner.runnerInstalled {
+                Button("Open reports") { runner.open(URL(string: "http://127.0.0.1:8765/")!) }
+                Button(runner.clearing ? "Clearing finished worktrees…" : "Clear finished worktrees") { runner.clearFinishedWorktrees() }
+                    .disabled(runner.clearing)
+            }
             Divider()
         }
         Toggle("Start at login", isOn: Binding(
@@ -357,11 +423,10 @@ private struct RunnerMenu: View {
         if let error = runner.status.snapshot?.lastError {
             Text("Last error: \(error.outcome)\(error.identifier.map { " (\($0))" } ?? "")")
         }
-        if let recent = runner.status.snapshot?.recent, !recent.isEmpty {
+        let recent = recentLines(runner.status.snapshot?.recent ?? [], cleared: runner.cleared, now: .now)
+        if !recent.isEmpty {
             Menu("Recent") {
-                ForEach(Array(recent.enumerated()), id: \.offset) { item in
-                    Text(recentLine(item.element, now: .now))
-                }
+                ForEach(Array(recent.enumerated()), id: \.offset) { Text($0.element) }
             }
         }
     }

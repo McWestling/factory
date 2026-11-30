@@ -142,6 +142,8 @@ to finish. Its setting survives restarts. Turning it on starts the Runner if nee
 **Start at login** controls the menu bar app's LaunchAgent. The menu also opens
 logs, config and reports. Status shows readiness, current work, PR watches, connection
 failures or the last failed job; **Off** can also mean the Runner is not running.
+**Clear finished worktrees** runs the [command below](#clear-finished-worktrees), shows the
+list and removes nothing until you confirm; **Recent** then shows the counts.
 These lines and the Runner controls appear only when a Runner is installed on this Mac;
 **Install Runner** appears only once its config exists.
 
@@ -169,7 +171,9 @@ machine's tailnet address, and that config survives restarts.
 
 ### Clear finished worktrees
 
-The Runner can remove the Orca worktrees of finished issues, so they stop piling up:
+The Runner can remove the Orca worktrees of finished issues, so they stop piling up.
+From the Runner's menu, one click clears the worktrees of finished issues, after
+showing you the list. From a shell:
 
 ```sh
 node packages/delegator/runner/runner.ts --list-finished-worktrees

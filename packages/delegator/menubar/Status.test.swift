@@ -84,5 +84,60 @@ enum StatusCheck {
         assert(modelRouting(json: edited)!.levels["deep"] == "Luna")
         assert(settingLevel("deep", to: "Unknown", in: Data(config.utf8)) == nil)
         assert(settingLevel("deep", to: "Luna", in: Data("[]".utf8)) == nil)
+
+        // Clear finished worktrees: the Runner's list mode, as it prints it, becomes the confirm dialog.
+        let listed = """
+        [
+          {"name":"🛠️ abc-1-fix-login","repo":"acme/web","branch":"agent/abc-1-fix-login","path":"/w/abc-1","identifier":"ABC-1"},
+          {"name":"abc-2","repo":"","branch":"abc-2","path":"/w/abc-2","identifier":"ABC-2"}
+        ]
+        """
+        assert(clearList(output: listed, error: "") == .confirm(title: "Clear 2 finished worktrees?", lines: ["acme/web · 🛠️ abc-1-fix-login", "abc-2"]))
+        assert(clearList(output: #"[{"name":"abc-2","repo":"","branch":"abc-2","path":"/w/abc-2","identifier":"ABC-2"}]"#, error: "").title == "Clear 1 finished worktree?")
+        assert(clearList(output: "[]\n", error: "") == .nothing)
+        assert(ClearList.nothing.title == "Nothing to clear")
+        assert(ClearList.nothing.detail == "No worktree on this Mac belongs to a finished issue.")
+        assert(clearList(output: "", error: "factory-runner: cloud-inbox-unreachable; nothing removed") == .failed("Can't reach Cloud Inbox. Nothing was removed."))
+        assert(clearList(output: "", error: "factory-runner: orca-unreachable; nothing removed") == .failed("Can't reach Orca. Nothing was removed."))
+        assert(clearList(output: "", error: "zsh: command not found: node") == .failed("zsh: command not found: node"))
+        assert(clearList(output: "oops", error: "") == .failed("The Runner sent no worktree list."))
+
+        // The remove mode's outcomes become the counts shown when it ends, with each failure's reason.
+        let removed = """
+        [
+          {"name":"a","repo":"acme/web","branch":"a","path":"/w/a","identifier":"ABC-1","outcome":"removed"},
+          {"name":"b","repo":"acme/web","branch":"b","path":"/w/b","identifier":"ABC-2","outcome":"removed"},
+          {"name":"c","repo":"acme/web","branch":"c","path":"/w/c","identifier":"ABC-3","outcome":"kept","reason":"no-longer-finished"},
+          {"name":"d","repo":"acme/api","branch":"d","path":"/w/d","identifier":"ABC-4","outcome":"failed","reason":"orca-archive_hook_failed"}
+        ]
+        """
+        assert(clearOutcome(output: removed, error: "") == ClearOutcome(
+            title: "Removed 2 worktrees, 1 failed",
+            detail: "Kept 1 that is no longer finished.\nacme/api · d: orca-archive_hook_failed"))
+        assert(clearOutcome(output: #"[{"name":"a","repo":"r","outcome":"removed"}]"#, error: "") == ClearOutcome(title: "Removed 1 worktree, 0 failed", detail: ""))
+        assert(clearOutcome(output: "", error: "factory-runner: orca-unreachable; nothing removed") == ClearOutcome(
+            title: "Couldn't clear finished worktrees", detail: "Can't reach Orca. Nothing was removed."))
+        assert(clearOutcome(output: "oops", error: "").title == "Couldn't clear finished worktrees")
+
+        // Recent shows the last clearing run from runner.log among the Runner's jobs, by time; entries with string counts are skipped.
+        let log = Data("""
+        {"event":"worktrees","outcome":"worktrees-cleared","removed":2,"kept":0,"failed":1,"time":"2026-01-15T06:00:00Z"}
+        {"event":"watch","session":"s1","outcome":"no-pr-yet"}
+        {"event":"worktrees","outcome":"worktrees-cleared","removed":3,"kept":1,"failed":0,"time":"2026-01-15T07:30:00.000Z"}
+        {"event":"worktrees","outcome":"worktrees-cleared","removed":"9","kept":"0","failed":"0","time":"2026-01-15T07:45:00Z"}
+        node: some warning
+        {"event":"job","session":"s2","outcome":"launched"}
+
+        """.utf8)
+        let cleared = lastClearedRun(log: log)!
+        assert(cleared == ClearedRun(removed: 3, kept: 1, failed: 0, time: "2026-01-15T07:30:00.000Z"))
+        assert(lastClearedRun(log: Data(#"{"event":"job","outcome":"launched"}"#.utf8)) == nil)
+        let jobs = runnerState(json: Data(recent.utf8), launchAgentLoaded: true, now: now).snapshot!.recent
+        let early = RunnerSnapshot.Outcome(identifier: "ABC-0", outcome: "launched", stage: nil, time: "2026-01-15T06:00:00Z")
+        assert(recentLines([early] + jobs.prefix(1), cleared: cleared, now: now) == [
+            "ABC-0 · launched · 2 hours ago", "🗺️ ABC-1 · launched · 1 hour ago", "Cleared worktrees · 3 removed, 1 kept, 0 failed · 30 minutes ago",
+        ])
+        assert(recentLines([], cleared: cleared, now: now) == ["Cleared worktrees · 3 removed, 1 kept, 0 failed · 30 minutes ago"])
+        assert(recentLines(Array(jobs.prefix(1)), cleared: nil, now: now) == ["🗺️ ABC-1 · launched · 1 hour ago"])
     }
 }
