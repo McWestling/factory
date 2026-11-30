@@ -5,6 +5,9 @@ name = "factory-cloud-inbox"
 main = "cloud-inbox/worker.ts"
 compatibility_date = "2026-11-01"
 
+[observability]
+enabled = true
+
 [[durable_objects.bindings]]
 name = "MACHINE"
 class_name = "Machine"
