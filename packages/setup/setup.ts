@@ -485,8 +485,8 @@ export const keychain: SetupDeps['keychain'] = (url, secret) => new Promise((don
   child.stdin.end(`add-generic-password -U -s ${POOL_SERVICE} -a viewer -j "${url}" -w "${secret}"\n`);
 });
 
-/** Runs setup and returns the exit code: 0 only when every step passed, and with --verify every live check too. */
 async function relaunchMenu(deps: SetupDeps) {
+  if (!existsSync(join(deps.home, 'Applications/Factory Runner.app'))) return;
   try {
     // pkill exits 1 when no menu bar app is running.
     await deps.exec('pkill', ['-x', 'FactoryRunnerMenuBar'], 30_000).catch((error) => { if (error.code !== 1) throw error; });
@@ -496,6 +496,7 @@ async function relaunchMenu(deps: SetupDeps) {
   }
 }
 
+/** Runs setup and returns the exit code: 0 only when every step passed, and with --verify every live check too. */
 export async function setup(deps: SetupDeps): Promise<number> {
   if (deps.platform !== 'darwin') { deps.print('setup: refused. Factory setup supports macOS only. Nothing was changed.'); return 1; }
   return withLock(deps, async () => {
@@ -537,7 +538,7 @@ export async function setup(deps: SetupDeps): Promise<number> {
     }
     results.push(runner ? await updateRunner(deps) : await offerRunner(deps).catch((error: Error) => ({ ok: false, line: `runner: not installed (${error.message}).` })));
     deps.print(results.at(-1)!.line);
-    if (results.at(-1)!.ok && existsSync(join(deps.home, 'Applications/Factory Runner.app'))) await relaunchMenu(deps);
+    if (results.at(-1)!.ok) await relaunchMenu(deps);
     for (const result of await readRoots(deps, found)) { results.push(result); deps.print(result.line); }
     if (deps.verify) for (const name of found) { results.push(await verify(deps, name)); deps.print(results.at(-1)!.line); }
     else deps.print('live checks: skipped. Run npm run setup -- --verify to run them.');

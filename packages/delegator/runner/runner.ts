@@ -55,7 +55,7 @@ export type Deps = {
   /** Setup's drain request; the acknowledgment is written beside it as `<drain>.ack`. */
   drain?: string;
   /** The Factory checkout this Runner was installed from, and how to start its setup script apart from this process. */
-  update?: { checkout: string; start: (setupScript: string) => void };
+  update?: { checkout: string; start: (setupScript: string, failed: () => void) => void };
   now?: () => number;
 };
 
@@ -248,8 +248,8 @@ function inbox(config: RunnerConfig, deps: Deps) {
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(30_000),
       });
-      const version = Number(response.headers.get('Factory-Contract-Version') ?? NaN);
-      versions(deps).inbox = Number.isInteger(version) ? version : null;
+      const version = response.headers.get('Factory-Contract-Version') ?? '';
+      versions(deps).inbox = /^\d+$/.test(version) ? Number(version) : null;
       if (!response.ok) throw new Error(`cloud-inbox-${response.status}`);
       status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
     } catch (error) {
@@ -1102,7 +1102,14 @@ async function tryUpdate(deps: Deps, inboxVersion: number): Promise<[outcome: st
   if (!(pulled > CONTRACT_VERSION)) {
     return ['main-behind', `Update waiting: Cloud Inbox is on contract v${inboxVersion}, but main is still on v${pulled || '?'}.`];
   }
-  try { update.start(join(update.checkout, 'packages', 'setup', 'setup.ts')); } catch {
+  // A setup someone started by hand while the pull ran already holds the lock.
+  if (drainRequest(deps)) return ['draining', 'Update waiting: setup is already running.'];
+  const failed = () => {
+    versions(deps).reason = 'Update failed: see update.log in the Runner\'s logs folder.';
+    deps.log({ event: 'update', outcome: 'failed' });
+    writeStatus(deps);
+  };
+  try { update.start(join(update.checkout, 'packages', 'setup', 'setup.ts'), failed); } catch {
     return ['start-failed', 'Update waiting: couldn\'t start setup.'];
   }
   return ['started', 'Updating this Runner to match Cloud Inbox.'];
@@ -1114,7 +1121,8 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
   report(config, deps);
   // Setup's drain request follows within seconds, so this poll claims nothing.
   // Awaited only when due: an idle poll must reach its drain check below in the same tick.
-  if (updateDue(deps) && await updateIfBehind(deps)) return false;
+  // Busy, so a drain isn't acknowledged in the middle of the pull.
+  if (updateDue(deps) && await busy(deps, () => updateIfBehind(deps))) return false;
   const value = status(deps);
   // Checked and counted with no await between, so a drain can't slip in before the claim.
   if (value.paused || drainRequest(deps)) return false;
@@ -1165,11 +1173,11 @@ if (import.meta.main) {
     deps.update = {
       checkout: readFileSync(checkoutFile, 'utf8').trim(),
       // Its own session, so it outlives this Runner when setup stops the LaunchAgent.
-      start(setupScript) {
+      start(setupScript, failed) {
         const log = openSync(join(homedir(), 'Library', 'Logs', 'factory-delegator', 'update.log'), 'a');
         try {
           spawn(process.execPath, [setupScript, '--runner-only'], { detached: true, stdio: ['ignore', log, log] })
-            .on('error', () => deps.log({ event: 'update', outcome: 'start-failed' })).unref();
+            .on('error', failed).on('exit', (code) => { if (code !== 0) failed(); }).unref();
         } finally { closeSync(log); }
       },
     };

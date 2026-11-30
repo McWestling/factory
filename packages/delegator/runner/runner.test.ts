@@ -978,12 +978,13 @@ function inboxOn(f: Awaited<ReturnType<typeof fakes>>, version: number) {
 }
 const notice = (f: Awaited<ReturnType<typeof fakes>>) => JSON.parse(readFileSync(f.deps.status, 'utf8')).notice;
 /** A Factory checkout on contract `version`, and a git that answers for it and records each call. */
-function checkout(f: Awaited<ReturnType<typeof fakes>>, version: number, git: { branch?: string; dirty?: string; pull?: Error } = {}) {
+function checkout(f: Awaited<ReturnType<typeof fakes>>, version: number, git: { branch?: string; dirty?: string; pull?: Error; pulling?: () => void | Promise<void> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'runner-checkout-'));
   mkdirSync(join(root, 'packages', 'delegator'), { recursive: true });
   writeFileSync(join(root, 'packages', 'delegator', 'contract.ts'), `export const CONTRACT_VERSION = ${version};\n`);
   const calls: string[] = [];
   const started: string[] = [];
+  const setup = { failed: () => {} };
   const exec = f.deps.exec;
   f.deps.exec = async (file, args, timeout) => {
     if (file !== 'git') return exec(file, args, timeout);
@@ -991,11 +992,11 @@ function checkout(f: Awaited<ReturnType<typeof fakes>>, version: number, git: { 
     calls.push(args.slice(2).join(' '));
     if (args.includes('symbolic-ref')) return { stdout: `${git.branch ?? 'main'}\n` };
     if (args.includes('status')) return { stdout: git.dirty ?? '' };
-    if (args.includes('pull') && git.pull) throw git.pull;
+    if (args.includes('pull')) { await git.pulling?.(); if (git.pull) throw git.pull; }
     return { stdout: '' };
   };
-  f.deps.update = { checkout: root, start: (script) => { started.push(script); } };
-  return { root, calls, started };
+  f.deps.update = { checkout: root, start: (script, failed) => { started.push(script); setup.failed = failed; } };
+  return { root, calls, started, setup };
 }
 
 test('a Runner on the same contract version as Cloud Inbox shows no notice and updates nothing', async () => {
@@ -1043,6 +1044,49 @@ test('a behind Runner whose checkout is dirty or off main stays as it is and say
     assert.deepEqual(c.started, []);
     assert.equal(c.calls.includes('pull --ff-only origin main'), 'pull' in git);
     assert.equal(notice(f), why);
+  }
+});
+
+test('a setup run that fails while the Runner is still up replaces the updating notice', async () => {
+  const f = await fakes(null);
+  const c = checkout(f, CONTRACT_VERSION + 1);
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.equal(notice(f), 'Updating this Runner to match Cloud Inbox.');
+  c.setup.failed();
+  assert.equal(notice(f), 'Update failed: see update.log in the Runner\'s logs folder.');
+});
+
+test('a drain asked for during the pull is acknowledged only after it, and no second setup starts', async () => {
+  const f = await fakes(null);
+  f.deps.drain = join(dirname(f.deps.status), 'drain.json');
+  const c = checkout(f, CONTRACT_VERSION + 1, { pulling: () => {
+    writeFileSync(f.deps.drain!, JSON.stringify({ nonce: 'by-hand', until: Date.now() + 60_000 }));
+    acknowledgeDrain(f.deps);
+    assert.equal(fs.existsSync(`${f.deps.drain}.ack`), false, 'not acknowledged mid-pull');
+  } });
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.ok(c.calls.includes('pull --ff-only origin main'));
+  assert.deepEqual(c.started, []);
+  assert.equal(fs.existsSync(`${f.deps.drain}.ack`), true);
+  assert.equal(notice(f), 'Update waiting: setup is already running.');
+});
+
+test('an answer with an empty or malformed contract version is ignored', async () => {
+  for (const version of ['', '-1', '1.5', 'two']) {
+    const f = await fakes(null);
+    const fetch = f.inbox.fetch;
+    f.inbox.fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      response.headers.set('Factory-Contract-Version', version);
+      return response;
+    };
+    await poll(config, f.deps);
+    await poll(config, f.deps);
+    assert.equal(notice(f), null);
   }
 });
 

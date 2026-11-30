@@ -636,6 +636,11 @@ test('--runner-only, the Runner\'s own update, refreshes the app from a clean de
   assert.ok(mac.m.calls.includes(`open ${join(mac.home, 'Applications/Factory Runner.app')}`), 'relaunches the menu bar app');
   assert.ok(!mac.m.calls.some((call) => /^(npx|gh|claude|codex|agy) /.test(call)), mac.m.calls.join('\n'));
 
+  const bare = machine({ installed: [] });
+  bare.m.deps.runnerOnly = true;
+  assert.equal(await bare.run(), 0, bare.m.output.join('\n'));
+  assert.ok(!bare.m.calls.some((call) => call.startsWith('open ')) && !bare.m.output.some((line) => line.startsWith('menu bar:')), 'no app, so nothing to relaunch');
+
   mac.m.git.status = ' M README.md';
   mac.m.calls.length = 0;
   assert.equal(await mac.run(), 1);
