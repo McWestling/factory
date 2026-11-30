@@ -47,6 +47,8 @@ test('setup resumes an interrupted registration and reruns without changing cred
     assert.equal(manifest.searchParams.get('webhook.enabled'), 'true');
     assert.equal(manifest.searchParams.get('oauth.client_name'), 'Delegator');
     assert.equal(manifest.searchParams.get('oauth.redirect_uris'), 'https://factory-cloud-inbox.example.workers.dev/delegator/callback');
+    const toml = await readFile(`${file}.toml`, 'utf8');
+    assert.match(toml, /^\[observability\]\nenabled = true\nredact_query_string = true$/m);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

@@ -2161,7 +2161,10 @@ test('a delegation notification with no created event opens one session and queu
   const h = setup();
   const lines = webhookLog(t);
   assert.equal((await h.deliver(delegatedPayload())).status, 200);
-  assert.deepEqual(lines(), [{ event: 'webhook', type: 'AppUserNotification', action: 'issueAssignedToYou', issue: 'issue-1', outcome: 'waiting' }]);
+  assert.deepEqual(lines(), [{
+    event: 'webhook', type: 'AppUserNotification', action: 'issueAssignedToYou', issue: 'issue-1',
+    notification: 'notification-1', createdAt: '2026-11-20T12:00:00.000Z', outcome: 'waiting',
+  }]);
   // Nothing starts until Linear's own `created` event has had its chance.
   assert.equal(sessionsCreated(h), 0);
   assert.deepEqual(h.rows().jobs, []);
@@ -2486,4 +2489,46 @@ test('a delegation whose newest history entry only clears the delegate opens its
   await delegatedAgain(h);
   assert.deepEqual(outcomes(), ['waiting', 'no-history', 'queued']);
   assert.equal(sessionsCreated(h), 1);
+});
+
+test('delegation notification webhook logs omit absent or invalid createdAt and never log secrets or bodies', async (t) => {
+  const h = setup();
+  const lines = webhookLog(t);
+  await h.deliver(delegatedPayload('notification-2', (payload) => {
+    delete payload.notification.createdAt;
+    payload.notification.issue.title = 'secret-title-body';
+  }));
+  await h.deliver(delegatedPayload('notification-3', (payload) => {
+    payload.notification.createdAt = 'not-a-timestamp';
+  }));
+  assert.deepEqual(lines(), [
+    { event: 'webhook', type: 'AppUserNotification', action: 'issueAssignedToYou', issue: 'issue-1',
+      notification: 'notification-2', outcome: 'waiting' },
+    { event: 'webhook', type: 'AppUserNotification', action: 'issueAssignedToYou', issue: 'issue-1',
+      notification: 'notification-3', outcome: 'waiting' },
+  ]);
+  const raw = JSON.stringify(lines());
+  assert.doesNotMatch(raw, /secret-title-body|webhook-secret-example|access-example|not-a-timestamp/);
+});
+
+test('session webhook logs include valid createdAt when present, omitting absent or invalid times and never logging secrets or bodies', async (t) => {
+  const h = setup();
+  const lines = webhookLog(t);
+  const created = h.createdPayload('session-1');
+  created.agentSession.createdAt = '2026-11-04T12:00:00.000Z';
+  created.promptContext = 'secret-prompt-context';
+  await h.deliver(created);
+  const prompted = fixture('prompted');
+  prompted.agentActivity.content.body = 'secret-reply-body';
+  await h.deliver(prompted);
+  const badTime = h.createdPayload('session-2', 'issue-2');
+  badTime.agentSession.createdAt = 'not-a-timestamp';
+  await h.deliver(badTime);
+  assert.deepEqual(lines(), [
+    { event: 'webhook', action: 'created', session: 'session-1', createdAt: '2026-11-04T12:00:00.000Z', outcome: 'queued' },
+    { event: 'webhook', action: 'prompted', session: 'session-1', outcome: 'answered' },
+    { event: 'webhook', action: 'created', session: 'session-2', outcome: 'queued' },
+  ]);
+  const raw = JSON.stringify(lines());
+  assert.doesNotMatch(raw, /secret-prompt-context|secret-reply-body|webhook-secret-example|access-example|not-a-timestamp/);
 });

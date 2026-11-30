@@ -144,7 +144,12 @@ export async function handleWebhook(request: Request, config: Config, inbox: Inb
   const delegated = type === 'AppUserNotification' ? delegatedEvent(payload) : null;
   if (delegated) {
     const outcome = await inbox.webhook(delegated);
-    log({ event: 'webhook', type: label(type), action: label(action), issue: delegated.issueId, outcome });
+    log({
+      event: 'webhook', type: label(type), action: label(action), issue: delegated.issueId,
+      notification: delegated.notificationId,
+      ...(delegated.createdAt && { createdAt: new Date(delegated.createdAt).toISOString() }),
+      outcome,
+    });
     return outcome === 'app-user' ? text(403, 'Forbidden') : text(200, 'OK');
   }
   if (type !== 'AgentSessionEvent' || (action !== 'created' && action !== 'prompted')) {
@@ -170,7 +175,11 @@ export async function handleWebhook(request: Request, config: Config, inbox: Inb
   };
 
   const result = await inbox.webhook(event);
-  log({ event: 'webhook', action, session: sessionId, outcome: result });
+  log({
+    event: 'webhook', action, session: sessionId,
+    ...(event.createdAt && { createdAt: new Date(event.createdAt).toISOString() }),
+    outcome: result,
+  });
   return result === 'app-user' ? text(403, 'Forbidden') : text(200, 'OK');
 }
 

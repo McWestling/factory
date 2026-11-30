@@ -61,6 +61,14 @@ Runner is off. Stop the session and check for its stopped response. With a confi
 Runner on, delegate a valid issue and check that Orca starts it. Local checks and
 bundle validation are in [Test locally](../README.md#test-locally); they need no deployment.
 
+Past log lines are kept in Cloudflare Workers Logs (**Workers & Pages** → the Worker →
+**Observability** → **Logs** in the Cloudflare dashboard: 3 days on Workers Free, 7 days on
+Workers Paid); an Inbox deployed before this change starts keeping them after
+`npm run inbox -- update`. Stream live lines with `npx wrangler tail` from `packages/delegator`
+(pass `--config .cloud-inbox.local.json.toml` when using setup's generated config). Query strings
+are redacted from Workers Logs, and Cloud Inbox's own log lines record ids, times and outcomes
+only, never secrets or payload bodies.
+
 ## Secrets
 
 [`.dev.vars.example`](../.dev.vars.example) shows the shape. Setup uploads:
