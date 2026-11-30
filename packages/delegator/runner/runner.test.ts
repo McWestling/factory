@@ -1104,6 +1104,37 @@ test('claim failures preserve last contact time without copying error text into 
   assert.deepEqual(status.lastError, { identifier: null, outcome: 'unreachable', time: '2027-01-15T08:00:01.000Z' });
 });
 
+test('a successful claim clears an inbox lastError once Cloud Inbox comes back', async () => {
+  const f = await fakes();
+  await f.claim(); // Leaves the queue empty.
+  const healthyFetch = f.deps.fetch;
+  f.deps.now = () => 1_800_000_000_000;
+  f.deps.fetch = async () => new Response(null, { status: 502 });
+  await assert.rejects(() => poll(config, f.deps));
+  assert.deepEqual(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, {
+    identifier: null, outcome: 'cloud-inbox-502', time: '2027-01-15T08:00:00.000Z',
+  });
+  f.deps.now = () => 1_800_000_001_000;
+  f.deps.fetch = healthyFetch;
+  assert.equal(await poll(config, f.deps), false);
+  const status = JSON.parse(readFileSync(f.deps.status, 'utf8'));
+  assert.deepEqual(status.inbox, { status: 'ok', lastOkAt: '2027-01-15T08:00:01.000Z' });
+  assert.equal(status.lastError, null);
+});
+
+test('a successful empty claim leaves a job lastError intact', async () => {
+  const f = await fakes(goodTask, [ok, orcaError('worktree_conflict')]);
+  f.deps.now = () => 1_800_000_000_000;
+  assert.equal(await poll(config, f.deps), true);
+  const failure = { identifier: 'ABC-123', outcome: 'orca-worktree_conflict', stage: 'implement', time: '2027-01-15T08:00:00.000Z' };
+  assert.deepEqual(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, failure);
+  f.deps.now = () => 1_800_000_001_000;
+  assert.equal(await poll(config, f.deps), false);
+  const status = JSON.parse(readFileSync(f.deps.status, 'utf8'));
+  assert.deepEqual(status.inbox, { status: 'ok', lastOkAt: '2027-01-15T08:00:01.000Z' });
+  assert.deepEqual(status.lastError, failure);
+});
+
 test('a stale status temporary file cannot weaken permissions or leak through a symlink', async () => {
   const f = await fakes();
   const other = join(dirname(f.deps.status), 'other');
