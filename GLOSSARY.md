@@ -16,6 +16,10 @@ _Avoid_: lease id, job id
 Delegator's always-on hosted service, a Cloudflare Worker: it installs the one `Delegator` Linear app, alone holds Linear credentials, takes Linear's webhooks and keeps one shared queue that any machine's Runner can claim from.
 _Avoid_: relay, proxy, server
 
+**Contract version**:
+The number in `packages/delegator/contract.ts` for what the Runner and Cloud Inbox say to each other. Cloud Inbox sends its number with every answer. A Runner on a lower number updates itself; one on a higher number says Cloud Inbox needs a deploy.
+_Avoid_: API version, protocol version
+
 **Delegated run**:
 An agent session the Runner launched, with nobody watching it; a refine launch is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open.
 _Avoid_: unattended run

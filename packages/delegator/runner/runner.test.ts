@@ -14,7 +14,7 @@ import type { AppAuth } from '../cloud-inbox/auth.ts';
 import { JobQueue } from '../cloud-inbox/queue.ts';
 import { handleRunner } from '../cloud-inbox/routes.ts';
 import { acknowledgeDrain, checkWatches, finishedWorktrees, removeFinishedWorktrees, readWatches, startStatusHeartbeat, handleJob, launchArgs, loadConfig, NOT_ALLOWED, poll, rereadConfig, resumeWatches, serveReports, watchJobs, type Deps, type RunnerConfig } from './runner.ts';
-import { JOB_KINDS, type Task } from '../contract.ts';
+import { CONTRACT_VERSION, JOB_KINDS, type Task } from '../contract.ts';
 
 const example = new URL('../config.example.json', import.meta.url);
 const config: RunnerConfig = {
@@ -962,9 +962,136 @@ test('an idle poll publishes the private menu bar status contract', async () => 
   assert.deepEqual(JSON.parse(readFileSync(f.deps.status, 'utf8')), {
     version: 1, updatedAt: '2027-01-15T08:00:00.000Z', pid: process.pid,
     inbox: { status: 'ok', lastOkAt: '2027-01-15T08:00:00.000Z' },
-    paused: false, current: null, watching: [], lastError: null, recent: [],
+    paused: false, current: null, watching: [], notice: null, lastError: null, recent: [],
   });
   assert.equal(fs.statSync(f.deps.status).mode & 0o777, 0o600);
+});
+
+/** Makes Cloud Inbox answer as if it were on contract `version`. */
+function inboxOn(f: Awaited<ReturnType<typeof fakes>>, version: number) {
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    response.headers.set('Factory-Contract-Version', String(version));
+    return response;
+  };
+}
+const notice = (f: Awaited<ReturnType<typeof fakes>>) => JSON.parse(readFileSync(f.deps.status, 'utf8')).notice;
+/** A Factory checkout on contract `version`, and a git that answers for it and records each call. */
+function checkout(f: Awaited<ReturnType<typeof fakes>>, version: number, git: { branch?: string; dirty?: string; pull?: Error } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'runner-checkout-'));
+  mkdirSync(join(root, 'packages', 'delegator'), { recursive: true });
+  writeFileSync(join(root, 'packages', 'delegator', 'contract.ts'), `export const CONTRACT_VERSION = ${version};\n`);
+  const calls: string[] = [];
+  const started: string[] = [];
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => {
+    if (file !== 'git') return exec(file, args, timeout);
+    assert.deepEqual(args.slice(0, 2), ['-C', root]);
+    calls.push(args.slice(2).join(' '));
+    if (args.includes('symbolic-ref')) return { stdout: `${git.branch ?? 'main'}\n` };
+    if (args.includes('status')) return { stdout: git.dirty ?? '' };
+    if (args.includes('pull') && git.pull) throw git.pull;
+    return { stdout: '' };
+  };
+  f.deps.update = { checkout: root, start: (script) => { started.push(script); } };
+  return { root, calls, started };
+}
+
+test('a Runner on the same contract version as Cloud Inbox shows no notice and updates nothing', async () => {
+  const f = await fakes(null);
+  const c = checkout(f, CONTRACT_VERSION);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.equal(notice(f), null);
+  assert.deepEqual([c.calls, c.started], [[], []]);
+});
+
+test('a Runner ahead of Cloud Inbox keeps claiming and says Cloud Inbox needs a deploy', async () => {
+  const f = await fakes();
+  const c = checkout(f, CONTRACT_VERSION);
+  inboxOn(f, CONTRACT_VERSION - 1);
+  assert.equal(await poll(config, f.deps), true);
+  assert.equal(notice(f), `Cloud Inbox needs a deploy: it's on contract v${CONTRACT_VERSION - 1}, this Runner is on v${CONTRACT_VERSION}.`);
+  assert.deepEqual([c.calls, c.started], [[], []]);
+});
+
+test('a Runner behind Cloud Inbox, idle on a clean main, pulls main and starts setup\'s Runner refresh once', async () => {
+  const f = await fakes(null);
+  f.deps.now = () => 1_800_000_000_000;
+  const c = checkout(f, CONTRACT_VERSION + 1);
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps); // Learns Cloud Inbox's version.
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.deepEqual(c.calls, ['symbolic-ref --short HEAD', '--no-optional-locks status --porcelain', 'pull --ff-only origin main']);
+  assert.deepEqual(c.started, [join(c.root, 'packages', 'setup', 'setup.ts')]);
+  assert.equal(notice(f), 'Updating this Runner to match Cloud Inbox.');
+});
+
+test('a behind Runner whose checkout is dirty or off main stays as it is and says why', async () => {
+  for (const [git, why] of [
+    [{ dirty: ' M README.md\n' }, 'Update waiting: the Factory checkout has uncommitted changes.'],
+    [{ branch: 'my-branch' }, 'Update waiting: the Factory checkout isn\'t on main.'],
+    [{ pull: new Error('diverged') }, 'Update waiting: couldn\'t pull main into the Factory checkout.'],
+  ] as const) {
+    const f = await fakes(null);
+    const c = checkout(f, CONTRACT_VERSION + 1, git);
+    inboxOn(f, CONTRACT_VERSION + 1);
+    await poll(config, f.deps);
+    await poll(config, f.deps);
+    assert.deepEqual(c.started, []);
+    assert.equal(c.calls.includes('pull --ff-only origin main'), 'pull' in git);
+    assert.equal(notice(f), why);
+  }
+});
+
+test('a behind Runner tries again only after ten minutes', async () => {
+  const f = await fakes(null);
+  let now = 1_800_000_000_000;
+  f.deps.now = () => now;
+  const c = checkout(f, CONTRACT_VERSION + 1, { dirty: '?? scratch\n' });
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.equal(c.calls.length, 2);
+  now += 10 * 60_000;
+  await poll(config, f.deps);
+  assert.equal(c.calls.length, 4);
+});
+
+test('a behind Runner with a claimed Job launches it first and says the update is waiting', async () => {
+  const f = await fakes();
+  const c = checkout(f, CONTRACT_VERSION + 1);
+  inboxOn(f, CONTRACT_VERSION + 1);
+  const exec = f.deps.exec;
+  let during: unknown;
+  f.deps.exec = async (...args) => {
+    if (args[0] === 'orca' && args[1][0] === 'worktree') during ??= [notice(f), [...c.started]];
+    return exec(...args);
+  };
+  assert.equal(await poll(config, f.deps), true);
+  assert.deepEqual(during, ['Update waiting: a Job is in progress.', []]);
+  assert.deepEqual(c.started, []);
+});
+
+test('a behind Runner whose main is no newer than itself waits instead of reinstalling the same version', async () => {
+  const f = await fakes(null);
+  const c = checkout(f, CONTRACT_VERSION);
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.deepEqual(c.started, []);
+  assert.equal(notice(f), `Update waiting: Cloud Inbox is on contract v${CONTRACT_VERSION + 1}, but main is still on v${CONTRACT_VERSION}.`);
+});
+
+test('a behind Runner that doesn\'t know its checkout asks for setup', async () => {
+  const f = await fakes(null);
+  inboxOn(f, CONTRACT_VERSION + 1);
+  await poll(config, f.deps);
+  await poll(config, f.deps);
+  assert.equal(notice(f), 'Update needed: run npm run setup from the Factory checkout.');
 });
 
 test('status shows the current launch, then its outcome and open watch without private task data', async () => {

@@ -267,6 +267,13 @@ function answer(world: World, query: string, variables: Record<string, any>) {
   return { issue: { delegate: issue.delegateId && { id: issue.delegateId } } };
 }
 
+test('every answer to a Runner carries Cloud Inbox\'s contract version, refusals included', async () => {
+  const { runner } = await setup();
+  for (const response of [await runner('POST', '/jobs/claim'), await runner('GET', '/pool', 'wrong-secret'), await runner('GET', '/nowhere')]) {
+    assert.equal(response.headers.get('Factory-Contract-Version'), '1');
+  }
+});
+
 test('a created webhook queues the job and posts the queued thought', async () => {
   const { created, posts, rows } = setup();
   assert.equal((await created('session-1')).status, 200);

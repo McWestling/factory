@@ -623,6 +623,26 @@ test('a viewer-only app updates on a later run without the Runner\'s Node 26', a
   assert.ok(!existsSync(join(mac.home, PLIST)), 'no Runner agent');
 });
 
+test('--runner-only, the Runner\'s own update, refreshes the app from a clean default branch and touches no agent or skill', async () => {
+  assert.deepEqual(cliArgs(['--runner-only']), { agents: [], verify: false, readRoots: false, runnerOnly: true });
+  const mac = machine({ installed: [] });
+  installApp(mac.home);
+  mac.m.gh = false; // The Runner's launchd PATH has neither gh nor the agent CLIs.
+  mac.m.deps.runnerOnly = true;
+  const exec = mac.m.deps.exec;
+  mac.m.deps.exec = async (file, args, timeout) => file === 'sh' && args[1] === '--build-app' ? stagedBuild(mac, file, args) : exec(file, args, timeout);
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Runner.app.staged'))), 'takes the update path');
+  assert.ok(mac.m.calls.includes(`open ${join(mac.home, 'Applications/Factory Runner.app')}`), 'relaunches the menu bar app');
+  assert.ok(!mac.m.calls.some((call) => /^(npx|gh|claude|codex|agy) /.test(call)), mac.m.calls.join('\n'));
+
+  mac.m.git.status = ' M README.md';
+  mac.m.calls.length = 0;
+  assert.equal(await mac.run(), 1);
+  assert.match(mac.m.output.at(-1)!, /^source: refused\. the checkout has uncommitted or untracked changes/);
+  assert.ok(!mac.m.calls.some((call) => call.includes('install.sh')));
+});
+
 test('a viewer-only app still needs swiftc to rebuild', async () => {
   const mac = machine();
   installApp(mac.home);
@@ -1162,10 +1182,10 @@ test('with --verify, setup runs the probe reads and each agent\'s check', async 
 });
 
 test('--verify is read from either position and never taken for an agent', () => {
-  assert.deepEqual(cliArgs(['--verify', 'claude']), { agents: ['claude'], verify: true, readRoots: false });
-  assert.deepEqual(cliArgs(['claude', '--verify']), { agents: ['claude'], verify: true, readRoots: false });
-  assert.deepEqual(cliArgs(['claude', 'codex']), { agents: ['claude', 'codex'], verify: false, readRoots: false });
-  assert.deepEqual(cliArgs([]), { agents: [], verify: false, readRoots: false });
+  assert.deepEqual(cliArgs(['--verify', 'claude']), { agents: ['claude'], verify: true, readRoots: false, runnerOnly: false });
+  assert.deepEqual(cliArgs(['claude', '--verify']), { agents: ['claude'], verify: true, readRoots: false, runnerOnly: false });
+  assert.deepEqual(cliArgs(['claude', 'codex']), { agents: ['claude', 'codex'], verify: false, readRoots: false, runnerOnly: false });
+  assert.deepEqual(cliArgs([]), { agents: [], verify: false, readRoots: false, runnerOnly: false });
 });
 
 test('existing read grants skip the chooser and still get verified', async () => {
@@ -1181,7 +1201,7 @@ test('existing read grants skip the chooser and still get verified', async () =>
 
 test('--read-roots parses in either position and reopens the chooser for existing grants', async () => {
   for (const args of [['--read-roots', 'claude'], ['claude', '--read-roots']]) {
-    assert.deepEqual(cliArgs(args), { agents: ['claude'], verify: false, readRoots: true });
+    assert.deepEqual(cliArgs(args), { agents: ['claude'], verify: false, readRoots: true, runnerOnly: false });
   }
   const mac = machine();
   Object.assign(mac.m.deps, cliArgs(['claude', '--read-roots']));

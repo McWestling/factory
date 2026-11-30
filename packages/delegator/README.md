@@ -55,6 +55,21 @@ the previous bundle if the new Runner fails to return. A stopped Runner stays
 stopped. Config, the Runner switch and **Start at login** are preserved.
 Setup relaunches the menu bar app after a successful install or update.
 
+### The Runner updates itself
+
+Cloud Inbox sends its contract version with every answer. A Runner on an older
+version pulls `main` in the checkout it was installed from and runs the same
+refresh, `npm run setup -- --runner-only`, which skips the agents and skills.
+It does so only with no claimed Job and a clean checkout on `main`, and tries
+again every ten minutes. Otherwise it keeps running and the menu says what it's
+waiting for. The refresh writes to `~/Library/Logs/factory-delegator/update.log`.
+
+A Runner on a newer version than Cloud Inbox keeps running, and the menu says
+Cloud Inbox needs a deploy. The Runner never deploys Cloud Inbox.
+
+A Runner installed before this check doesn't know its checkout: run
+`npm run setup` once more.
+
 ## Run the Runner
 
 For manual configuration, copy [config.example.json](config.example.json) to
