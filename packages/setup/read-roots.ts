@@ -1,6 +1,7 @@
 // Read roots: folders setup lets the chosen agents read, repos added beneath them later included. Claude gets scoped
-// `Read(//root/**)` allow rules in its user settings; Codex already reads anywhere. With --verify, each agent is then
-// proven with a fresh read of a new probe file. Nothing here grants edit, write or shell access.
+// `Read(//root/**)` allow rules in its user settings; Codex already reads anywhere; Antigravity's settings are never
+// edited, so a failed probe prints the rule to add. With --verify, each agent is then proven with a fresh read of a new
+// probe file. Nothing here grants edit, write or shell access.
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -97,6 +98,25 @@ export function codexReadVerdict(stdout: string, probes: Probe[]): string | null
   return unread.length ? `codex couldn't read ${unread.map((probe) => probe.path).join(', ')}. Check the sandbox and permissions settings in ~/.codex/config.toml.` : null;
 }
 
+/**
+ * Reads Antigravity's stream-json: read_file calls only, and each nonce in the final response. agy summarizes a read's output
+ * as a size, and exits 0 with a SUCCESS status even when it denied the read, so only the response shows what it read.
+ */
+export function agyReadVerdict(stdout: string, probes: (Probe & { root: string })[]): string | null {
+  let all: any[];
+  try { all = events(stdout); } catch { return 'malformed output from agy.'; }
+  const result = all.find((event) => event.event === 'result')?.result;
+  if (!result) return 'agy ended without a complete run.';
+  if (result.status !== 'SUCCESS') return `agy failed: ${String(result.error ?? result.status).slice(0, 200)}`;
+  const stray = all.find((event) => event.event === 'step_update' && event.step_update?.step_type === 'tool' && event.step_update.tool_name !== 'read_file');
+  if (stray) return `agy called a tool other than read_file (${stray.step_update.tool_name}).`;
+  const unread = probes.filter((probe) => !String(result.response ?? '').includes(probe.nonce));
+  if (!unread.length) return null;
+  const denied = result.denied_actions?.length ? ' It was denied permission.' : '';
+  return `agy couldn't read ${unread.map((probe) => probe.path).join(', ')}.${denied} Add ${unread.map((probe) => `read_file(${probe.root})`).join(', ')}`
+    + ' to permissions.allow in ~/.gemini/antigravity-cli/settings.json, or run agy in auto mode.';
+}
+
 /** The suggested root: the folder holding the main checkout, so a worktree's own parent is never assumed. */
 async function suggestion(deps: SetupDeps) {
   const common = await deps.exec('git', ['-C', deps.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], 30_000)
@@ -128,16 +148,13 @@ export const output = (deps: SetupDeps, file: string, args: string[]) => deps.ex
   (error) => { if ((error as { killed?: boolean }).killed) throw new Error(`${file} timed out`); return String((error as { stdout?: unknown }).stdout ?? ''); });
 
 const CODEX = ' Codex already reads anywhere, so nothing was added.';
+const AGY = ' Setup never edits agy\'s settings, so nothing was added.';
+// Everything but reading is denied for the probe run alone. It sets no mode or allow rule, so the user's should decide,
+// but agy's docs don't say whether --settings merges with settings.json or replaces it; only an auto-mode run was seen.
+const AGY_PROBE = { permissions: { deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] } };
 
 /** Grants read access to the chosen roots for each agent, and with --verify proves it; at a terminal only. */
-export async function readRoots(deps: SetupDeps, chosen: string[]): Promise<Result[]> {
-  // ponytail: Antigravity's reads are neither granted nor probed yet; give it its own branch when its probe lands.
-  const later = chosen.includes('antigravity') ? [{ ok: true, line: 'read roots (antigravity): not changed. Setup doesn\'t grant or check Antigravity\'s reads yet.' }] : [];
-  const agents = chosen.filter((name) => name !== 'antigravity');
-  return agents.length ? [...await grantAndProve(deps, agents), ...later] : later;
-}
-
-async function grantAndProve(deps: SetupDeps, agents: string[]): Promise<Result[]> {
+export async function readRoots(deps: SetupDeps, agents: string[]): Promise<Result[]> {
   if (!deps.ask) return [{ ok: true, line: 'read roots: not changed. Run npm run setup at a terminal to choose them.' }];
   const root = await suggestion(deps);
   const granted = !deps.readRoots && agents.includes('claude')
@@ -147,16 +164,17 @@ async function grantAndProve(deps: SetupDeps, agents: string[]): Promise<Result[
   if (!roots.length) return [{ ok: true, line: 'read roots: none chosen, nothing changed.' }];
   if (!deps.verify) {
     return agents.map((name) => name === 'claude' ? grantClaudeReads(join(deps.home, '.claude/settings.json'), roots, deps.home)
+      : name === 'antigravity' ? { ok: true, line: 'read roots (antigravity): nothing added. Setup never edits agy\'s settings; run npm run setup -- --verify to check its reads.' }
       : { ok: true, line: `read roots (${name}):${CODEX}` });
   }
-  const probes: (Probe & { dir: string })[] = [];
+  const probes: (Probe & { dir: string; root: string })[] = [];
   try {
     // A new folder under each root, made after any grant, shows future repos are covered too.
     for (const root of roots) {
       const dir = mkdtempSync(join(root, '.factory-read-probe-'));
       const nonce = `factory-read-${randomBytes(8).toString('hex')}`;
       writeFileSync(join(dir, 'probe.txt'), `${nonce}\n`);
-      probes.push({ dir, path: join(dir, 'probe.txt'), nonce });
+      probes.push({ dir, root, path: join(dir, 'probe.txt'), nonce });
     }
   } catch (error) {
     probes.forEach((probe) => rmSync(probe.dir, { recursive: true, force: true }));
@@ -175,6 +193,9 @@ async function grantAndProve(deps: SetupDeps, agents: string[]): Promise<Result[
           // Default mode and only the Read tool, so the settings alone decide, and nothing can be edited or run.
           results.push(line(claudeReadVerdict(await output(deps, 'claude', ['-p', `Use the Read tool to read each of these files, then reply with the word done. Do not call any other tool.\n${list}`,
             '--output-format', 'stream-json', '--verbose', '--tools', 'Read', '--permission-mode', 'default', '--no-session-persistence']), probes)));
+        } else if (name === 'antigravity') {
+          results.push(line(agyReadVerdict(await output(deps, 'agy', ['-p', `Use the read_file tool to read each of these files, then reply with exactly what each one contains. Do not call any other tool.\n${list}`,
+            '--output-format', 'stream-json', '--print-timeout', '3m', '--settings', JSON.stringify(AGY_PROBE)]), probes), AGY));
         } else {
           results.push(line(codexReadVerdict(await output(deps, 'codex', ['exec', '--sandbox', 'read-only', '--ephemeral', '--json', '--skip-git-repo-check',
             `Print each of these files with cat, then reply with the word done. Do not change any file.\n${list}`]), probes), CODEX));

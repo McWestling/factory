@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { claudeReadVerdict, codexReadVerdict, grantClaudeReads, readRule } from './read-roots.ts';
+import { agyReadVerdict, claudeReadVerdict, codexReadVerdict, grantClaudeReads, readRule } from './read-roots.ts';
 
 /** A temp home with Claude settings holding the given text, or none. */
 function home(text?: string) {
@@ -146,6 +146,38 @@ test('Codex read verification needs each nonce in a completed command, and no ed
     ['a file change', codex([cat('factory-read-1\nfactory-read-2\n'), { type: 'file_change', changes: [] }]), /other than read \(file_change\)/],
     ['a turn cut short', codex([]).split('\n').slice(0, -1).join('\n'), /without a complete turn/],
   ] as const) assert.match(String(codexReadVerdict(stdout, probes)), message, label);
+});
+
+/** `agy -p --output-format stream-json` for one read probe, in the shapes captured with agy 1.5.20 and personal values replaced. */
+const agy = (steps: object[], result: object = {}) => [
+  { event: 'init', init: { cwd: '/work', tools: ['read_file', 'call_mcp_tool'], permission_mode: 'request-review' } },
+  { event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } },
+  ...steps,
+  { event: 'result', result: { conversation_id: '<UUID>', status: 'SUCCESS', response: 'factory-read-1\nfactory-read-2\n', duration_seconds: 6, num_turns: 2, ...result } },
+].map((event) => JSON.stringify(event)).join('\n');
+/** One read_file step: ACTIVE, then DONE with agy's size summary or ERROR when denied. */
+const agyRead = (index: number, path: string, denied = false) => {
+  const step = (state: string, info: object) => ({ event: 'step_update', step_update: { step_index: index, state, step_type: 'tool', tool_name: 'read_file',
+    tool_info: { name: 'read_file', parameters: { Path: path, StartLine: 1, EndLine: 1 }, ...info } } });
+  return [step('ACTIVE', {}), denied ? step('ERROR', { error: { type: 'TOOL_ERROR', message: `user denied permission for read_file(${path})` } })
+    : step('DONE', { output: '1 lines, 31 bytes' })];
+};
+const agyProbes = probes.map((probe, index) => ({ ...probe, root: ['/a', '/b'][index]! }));
+const AGY_DENIED = { response: '', denied_actions: [{ action: 'read_file', display_name: 'ReadFile' }] };
+
+test('Antigravity read verification needs every nonce in the response, and reads only', () => {
+  assert.equal(agyReadVerdict(agy([...agyRead(1, probes[0]!.path), ...agyRead(2, probes[1]!.path)]), agyProbes), null);
+  for (const [label, stdout, message] of [
+    ['a denied read', agy([...agyRead(1, probes[0]!.path, true), ...agyRead(2, probes[1]!.path)], { ...AGY_DENIED, response: 'factory-read-2' }),
+      /^agy couldn't read \/a\/\.factory-read-probe-1\/probe\.txt\. It was denied permission\. Add read_file\(\/a\) to permissions\.allow in ~\/\.gemini\/antigravity-cli\/settings\.json, or run agy in auto mode\.$/],
+    ['both denied', agy([...agyRead(1, probes[0]!.path, true), ...agyRead(2, probes[1]!.path, true)], AGY_DENIED),
+      /couldn't read \/a\/.*, \/b\/.*Add read_file\(\/a\), read_file\(\/b\) to permissions\.allow/],
+    ['a stray tool call', agy([...agyRead(1, probes[0]!.path), { event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool',
+      tool_name: 'run_command', tool_info: { name: 'run_command' } } }]), /^agy called a tool other than read_file \(run_command\)\.$/],
+    ['an ERROR result', agy([], { status: 'ERROR', response: '', error: 'authentication failed or timed out' }), /^agy failed: authentication failed or timed out$/],
+    ['malformed output', '{"event":', /^malformed output from agy\.$/],
+    ['a run cut short', agy([]).split('\n').slice(0, -1).join('\n'), /^agy ended without a complete run\.$/],
+  ] as const) assert.match(String(agyReadVerdict(stdout, agyProbes)), message, label);
 });
 
 test('checking existing grants never writes missing grants or ignores invalid settings', () => {
