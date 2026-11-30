@@ -63,9 +63,11 @@ bundle validation are in [Test locally](../README.md#test-locally); they need no
 
 Past log lines are kept in Cloudflare Workers Logs (**Workers & Pages** → the Worker →
 **Observability** → **Logs** in the Cloudflare dashboard: 3 days on Workers Free, 7 days on
-Workers Paid). Stream live lines with `npx wrangler tail` from `packages/delegator` (pass
-`--config .cloud-inbox.local.json.toml` when using setup's generated config). Logs record ids,
-times and outcomes only, never secrets or payload bodies.
+Workers Paid); an Inbox deployed before this change starts keeping them after
+`npm run inbox -- update`. Stream live lines with `npx wrangler tail` from `packages/delegator`
+(pass `--config .cloud-inbox.local.json.toml` when using setup's generated config). Query strings
+are redacted from Workers Logs, and Cloud Inbox's own log lines record ids, times and outcomes
+only, never secrets or payload bodies.
 
 ## Secrets
 
