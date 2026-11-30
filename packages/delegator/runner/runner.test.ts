@@ -989,7 +989,7 @@ test('status shows the current launch, then its outcome and open watch without p
   }
 });
 
-test('failed jobs retain the last error and only the ten latest outcomes', async () => {
+test('a failed job keeps the last error until a later job succeeds, and status keeps only the ten latest outcomes', async () => {
   const f = await fakes(goodTask, [ok, orcaError('worktree_conflict')]);
   for (let n = 2; n <= 12; n++) await f.inbox.delegate(n);
   f.deps.now = () => 1_800_000_000_000;
@@ -1001,7 +1001,7 @@ test('failed jobs retain the last error and only the ten latest outcomes', async
   assert.equal(status.current, null);
   assert.equal(status.recent.length, 10);
   assert.ok(status.recent.every((entry: { outcome: string }) => entry.outcome === 'launched'));
-  assert.deepEqual(status.lastError, failure);
+  assert.equal(status.lastError, null);
 });
 
 test('pause prevents claims while recovery and PR watching continue, and removal resumes pickup', async () => {
