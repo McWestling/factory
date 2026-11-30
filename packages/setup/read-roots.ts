@@ -149,7 +149,8 @@ export const output = (deps: SetupDeps, file: string, args: string[]) => deps.ex
 
 const CODEX = ' Codex already reads anywhere, so nothing was added.';
 const AGY = ' Setup never edits agy\'s settings, so nothing was added.';
-// Everything but reading is denied for the probe run alone; the mode and allow rules stay the user's, so they decide.
+// Everything but reading is denied for the probe run alone. It sets no mode or allow rule, so the user's should decide,
+// but agy's docs don't say whether --settings merges with settings.json or replaces it; only an auto-mode run was seen.
 const AGY_PROBE = { permissions: { deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] } };
 
 /** Grants read access to the chosen roots for each agent, and with --verify proves it; at a terminal only. */
