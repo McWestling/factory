@@ -1045,6 +1045,7 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
     try {
       claim = await inbox(config, deps).claim();
       value.inbox = { status: 'ok', lastOkAt: time(deps) };
+      if (value.lastError?.identifier === null) value.lastError = null;
     } catch (error) {
       value.inbox.status = 'unreachable';
       const message = (error as Error).message;
