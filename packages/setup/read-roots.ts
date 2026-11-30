@@ -130,7 +130,14 @@ export const output = (deps: SetupDeps, file: string, args: string[]) => deps.ex
 const CODEX = ' Codex already reads anywhere, so nothing was added.';
 
 /** Grants read access to the chosen roots for each agent, and with --verify proves it; at a terminal only. */
-export async function readRoots(deps: SetupDeps, agents: string[]): Promise<Result[]> {
+export async function readRoots(deps: SetupDeps, chosen: string[]): Promise<Result[]> {
+  // ponytail: Antigravity's reads are neither granted nor probed yet; give it its own branch when its probe lands.
+  const later = chosen.includes('antigravity') ? [{ ok: true, line: 'read roots (antigravity): not changed. Setup doesn\'t grant or check Antigravity\'s reads yet.' }] : [];
+  const agents = chosen.filter((name) => name !== 'antigravity');
+  return agents.length ? [...await grantAndProve(deps, agents), ...later] : later;
+}
+
+async function grantAndProve(deps: SetupDeps, agents: string[]): Promise<Result[]> {
   if (!deps.ask) return [{ ok: true, line: 'read roots: not changed. Run npm run setup at a terminal to choose them.' }];
   const root = await suggestion(deps);
   const granted = !deps.readRoots && agents.includes('claude')

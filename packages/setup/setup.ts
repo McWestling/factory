@@ -34,6 +34,7 @@ type Agent = { bin: string; id: string; display: string };
 const AGENTS: Record<string, Agent> = {
   claude: { bin: 'claude', id: 'claude-code', display: 'Claude Code' },
   codex: { bin: 'codex', id: 'codex', display: 'Codex' },
+  antigravity: { bin: 'agy', id: 'antigravity-cli', display: 'Antigravity CLI' },
 };
 const SUPPORT = ['grilling', 'domain-modeling', 'research', 'prototype', 'tdd', 'codebase-design', 'code-review'];
 const PLUGIN = 'mattpocock-skills';
@@ -138,6 +139,16 @@ async function support(deps: SetupDeps, name: string, forms: Awaited<ReturnType<
   const hasCli = bare.some((skill) => SUPPORT.includes(skill.name));
   const done = (line: string) => ({ ok: true, line: `supporting skills (${name}): ${line}.` });
   const failed = (line: string) => ({ ok: false, line: `supporting skills (${name}): ${line}` });
+  if (name === 'antigravity') {
+    // ponytail: report only; installing them as an agy plugin waits until that route has been tried.
+    try {
+      const listed = await agySkills(deps);
+      const missing = SUPPORT.filter((skill) => !listed.includes(skill) && !listed.includes(`${PLUGIN}:${skill}`));
+      return done(missing.length ? `agy can't see ${missing.join(', ')}. Setup installs nothing for them yet` : `agy sees all ${SUPPORT.length}`);
+    } catch (error) {
+      return done(`couldn't list agy's skills (${lastLine(error)})`);
+    }
+  }
   // The skills CLI keeps bare copies in ~/.agents/skills, which Codex reads, so a CLI install beside Codex's plugin duplicates them there.
   const cliBlocked = name !== 'codex' && forms.plugins.codex
     ? failed(`not installed. The skills CLI would also expose bare copies to Codex, which uses the ${PLUGIN} plugin. Choose one form for both agents, then rerun.`) : null;
@@ -163,6 +174,10 @@ async function support(deps: SetupDeps, name: string, forms: Awaited<ReturnType<
     return failed(`failed (${lastLine(error)}).`);
   }
 }
+
+/** The skills `agy -p /skills` lists, one `name<TAB>description` line each; it makes no model call. */
+const agySkills = async (deps: SetupDeps) =>
+  (await deps.exec('agy', ['-p', '/skills'], 60_000)).stdout.split('\n').map((line) => line.split('\t')[0]!.trim()).filter(Boolean);
 
 /** True only for a real whoami answer: a Linear user with an id. Never returns or prints the payload. */
 const whoamiOk = (content: unknown): boolean => [content].flat().some((part) => {
@@ -212,6 +227,32 @@ export function codexVerdict(stdout: string, server: string): string | null {
   return answered ? null : `codex's Linear whoami call failed. Run: codex mcp login ${server}`;
 }
 
+/**
+ * Reads Antigravity's stream-json: whoami calls on its Linear server only, one DONE with a real answer, and nothing denied.
+ * agy exits 0 with a SUCCESS status even when it denied the call, so neither counts alone.
+ */
+export function agyVerdict(stdout: string, server: string): string | null {
+  let all: any[];
+  try { all = events(stdout); } catch { return 'malformed output from agy.'; }
+  const result = all.find((event) => event.event === 'result')?.result;
+  if (!result) return 'agy ended without a complete run.';
+  if (result.status !== 'SUCCESS') {
+    if (/auth/i.test(String(result.error))) return 'agy is signed out. Run agy and sign in to your Google account, then rerun.';
+    return `agy failed: ${String(result.error ?? result.status).slice(0, 200)}`;
+  }
+  const steps = all.filter((event) => event.event === 'step_update' && event.step_update?.step_type === 'tool').map((event) => event.step_update);
+  const call = (step: any) => step.tool_info?.parameters ?? {};
+  const stray = steps.find((step) => step.tool_name !== 'call_mcp_tool' || call(step).ServerName !== server || call(step).ToolName !== 'whoami');
+  if (stray) return `agy called a tool other than Linear whoami (${stray.tool_name === 'call_mcp_tool' ? `${call(stray).ServerName}/${call(stray).ToolName}` : stray.tool_name}).`;
+  if (result.denied_actions?.length) {
+    return `agy denied the Linear whoami call. Remove any rule blocking mcp(${server}/whoami) from permissions.deny in ~/.gemini/antigravity-cli/settings.json.`;
+  }
+  if (!steps.length) return 'agy reported done without calling Linear whoami.';
+  if (steps.some((step) => step.state === 'DONE' && !step.tool_info?.error && whoamiOk(step.tool_info?.output))) return null;
+  const error = steps.find((step) => step.tool_info?.error)?.tool_info.error.message;
+  return `agy's Linear whoami call failed${error ? ` (${String(error).slice(0, 200)})` : ''}. Check that ${server} in ~/.gemini/config/mcp_config.json is enabled and signed in to Linear.`;
+}
+
 /** Starts a fresh process of the agent with its own config and checks Linear and skill discovery; returns a failure or null. */
 async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null> {
   const factory = factorySkills(deps);
@@ -219,6 +260,18 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
     if (name === 'claude') {
       return claudeVerdict(await output(deps, 'claude', ['-p', PROMPT, '--output-format', 'stream-json', '--verbose', '--tools', '',
         '--allowedTools', 'mcp__*__whoami', '--no-session-persistence']), factory);
+    }
+    if (name === 'antigravity') {
+      const servers = Object.entries((readJson(join(deps.home, '.gemini/config/mcp_config.json'))?.mcpServers ?? {}) as Record<string, { disabled?: boolean }>);
+      const [server, config] = servers.find(([key, entry]) => JSON.stringify(entry).includes('mcp.linear.app') || /linear/i.test(key)) ?? [];
+      if (!server) return 'agy has no Linear MCP server. Add one for https://mcp.linear.app/mcp to ~/.gemini/config/mcp_config.json, then sign in to it from agy.';
+      if (config!.disabled) return `agy's Linear MCP server ${server} is disabled. Remove "disabled": true from it in ~/.gemini/config/mcp_config.json.`;
+      const listed = await agySkills(deps);
+      const missing = factory.filter((skill) => !listed.includes(skill));
+      if (missing.length) return `agy can't discover: ${missing.join(', ')}. Rerun setup to reinstall them.`;
+      // Default mode with one allow rule, so only whoami can run; --settings applies to this run alone.
+      const settings = { agentMode: '', toolPermission: 'request-review', permissions: { allow: [`mcp(${server}/whoami)`], deny: ['command(*)', 'write_file(*)'] } };
+      return agyVerdict(await output(deps, 'agy', ['-p', PROMPT, '--output-format', 'stream-json', '--print-timeout', '3m', '--settings', JSON.stringify(settings)]), server);
     }
     const servers = JSON.parse((await deps.exec('codex', ['mcp', 'list', '--json'], 60_000)).stdout) as { name: string; enabled: boolean; transport?: { url?: string } }[];
     const server = servers.find((entry) => String(entry.transport?.url).includes('mcp.linear.app') || /linear/i.test(entry.name));
@@ -243,7 +296,7 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
 async function verify(deps: SetupDeps, name: string): Promise<Result> {
   for (;;) {
     const failure = await verifyOnce(deps, name);
-    if (!failure) return { ok: true, line: `${name}: verified. Linear whoami answered and every Factory and supporting skill is discoverable.` };
+    if (!failure) return { ok: true, line: `${name}: verified. Linear whoami answered and every Factory ${name === 'antigravity' ? '' : 'and supporting '}skill is discoverable.` };
     if (!deps.ask) return { ok: false, line: `${name}: ${failure}` };
     deps.print(`${name}: ${failure}`);
     if ((await deps.ask('Fix that, then press Enter to check again, or type skip: ')).trim() === 'skip') return { ok: false, line: `${name}: skipped verification.` };
@@ -441,7 +494,7 @@ export async function setup(deps: SetupDeps): Promise<number> {
     const runner = !existsSync(join(deps.stateDir, PENDING))
       && ['Factory Runner.app', 'Factory Runner.app.previous'].some((app) => existsSync(join(deps.home, 'Applications', app)));
     const problems = found.length ? await prerequisites(deps, found, runner)
-      : ['No agent CLI found. Install Claude Code (claude) or Codex (codex), then rerun.'];
+      : ['No agent CLI found. Install Claude Code (claude), Codex (codex) or Antigravity (agy), then rerun.'];
     if (problems.length) {
       for (const problem of problems) deps.print(`prerequisites: ${problem}`);
       deps.print('Nothing was changed.');
@@ -457,6 +510,9 @@ export async function setup(deps: SetupDeps): Promise<number> {
     deps.print(results[0]!.line);
     const forms = await supportForms(deps);
     for (const name of found) { results.push(await support(deps, name, forms)); deps.print(results.at(-1)!.line); }
+    if (found.includes('antigravity')) {
+      deps.print('orca (antigravity): for unattended runs, set Antigravity\'s permission choice in Orca\'s Settings to Auto or Full access. Setup can\'t read that setting, so check it yourself.');
+    }
     results.push(runner ? await updateRunner(deps) : await offerRunner(deps).catch((error: Error) => ({ ok: false, line: `runner: not installed (${error.message}).` })));
     deps.print(results.at(-1)!.line);
     if (results.at(-1)!.ok && existsSync(join(deps.home, 'Applications/Factory Runner.app'))) {

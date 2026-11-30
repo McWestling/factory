@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../delegator/runner/runner.ts';
 import { BUNDLED } from '../delegator/upkeep.ts';
-import { claudeVerdict, cliArgs, codexVerdict, setup, viewerUrl, type SetupDeps } from './setup.ts';
+import { agyVerdict, claudeVerdict, cliArgs, codexVerdict, setup, viewerUrl, type SetupDeps } from './setup.ts';
 import { readRule } from './read-roots.ts';
 
 const HEAD = 'b'.repeat(40);
@@ -29,6 +29,26 @@ function codexRun({ items = [{ type: 'mcp_tool_call', server: 'linear', tool: 'w
   return [{ type: 'thread.started' }, { type: 'turn.started' }, ...items.map((item) => ({ type: 'item.completed', item })),
     { type: 'item.completed', item: { type: 'agent_message', text: 'done' } }, { type: 'turn.completed' }].map((event) => JSON.stringify(event)).join('\n');
 }
+
+/** One `agy` MCP tool step as stream-json reports it: an ACTIVE update, then DONE with its output or ERROR with its error. */
+const agyStep = (index: number, { server = 'linear', tool = 'whoami', output = WHOAMI as string | undefined, error = undefined as object | undefined } = {}) => {
+  const parameters = { Arguments: {}, ServerName: server, ToolName: tool };
+  const step = (state: string, info: object) => ({ event: 'step_update', step_update: { step_index: index, state, step_type: 'tool', tool_name: 'call_mcp_tool',
+    tool_info: { name: 'call_mcp_tool', parameters, ...info } } });
+  return [step('ACTIVE', {}), error ? step('ERROR', { error }) : step('DONE', { output })];
+};
+/** `agy -p --output-format stream-json` for one run, in the shapes captured with agy 1.5.20 and personal values replaced. */
+function agyRun({ steps = agyStep(2) as object[], result = {} as object } = {}) {
+  return [
+    { event: 'init', init: { cwd: '/work', tools: ['call_mcp_tool'], permission_mode: 'request-review' } },
+    { event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } },
+    ...steps,
+    { event: 'step_update', step_update: { step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: 'done' } },
+    { event: 'result', result: { conversation_id: '<UUID>', status: 'SUCCESS', response: 'done\n', duration_seconds: 6, num_turns: 2, ...result } },
+  ].map((event) => JSON.stringify(event)).join('\n');
+}
+const AGY_DENIED = { type: 'TOOL_ERROR', message: 'permission check failed for mcp "linear/whoami": user denied permission for mcp(linear/whoami)' };
+const AGY_SIGNED_OUT = JSON.stringify({ event: 'result', result: { conversation_id: '', status: 'ERROR', response: '', error: 'authentication failed or timed out', finished_reason: 'error' } });
 
 /** The probe files a read prompt lists, one per line after the instruction. */
 const probesIn = (prompt: string) => prompt.split('\n').slice(1);
@@ -68,6 +88,8 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
   writeFileSync(lock, JSON.stringify({ skills: { 'someone-elses': { source: 'other/repo', skillFolderHash: 'keep' } } }));
   mkdirSync(join(root, 'packages/delegator/node_modules/wrangler'), { recursive: true });
   writeFileSync(join(root, 'packages/delegator/config.example.json'), readFileSync(join(import.meta.dirname, '../delegator/config.example.json')));
+  mkdirSync(join(home, '.gemini/config'), { recursive: true });
+  writeFileSync(join(home, '.gemini/config/mcp_config.json'), JSON.stringify({ mcpServers: { linear: { serverUrl: 'https://mcp.linear.app/mcp' } } }));
   const m = {
     home, root, lock, installed,
     /** The Runner side of the Mac: Orca, the launchd agent, and what the started Runner writes to status.json. */
@@ -90,6 +112,9 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
     claude: claudeRun(),
     codex: codexRun(),
     codexSkills: ['do-a', 'do-b', ...SUPPORT.map((name) => `mattpocock-skills:${name}`)],
+    agy: agyRun(),
+    /** What `agy -p /skills` lists: today every Factory skill and none of the supporting set. */
+    agySkills: ['do-a', 'do-b', 'find-skills'],
     calls: [] as string[],
     /** What setup stored in the Keychain for the menu bar app. */
     keychain: null as null | { url: string; secret: string },
@@ -100,7 +125,7 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
   };
   const fail = (stderr: string, stdout = '') => Object.assign(new Error('exit 1'), { stderr, stdout });
   const display: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
-  const bins: Record<string, string> = { claude: 'claude', codex: 'codex', agent: 'agent' };
+  const bins: Record<string, string> = { claude: 'claude', codex: 'codex', agy: 'agy', agent: 'agent' };
   m.deps = {
     home, root, stateDir: join(home, '.local/state/factory'), node: '/usr/bin/node', uid: 501,
     platform: 'darwin', nodeVersion: '26.7.0', agents, verify, readRoots: false,
@@ -202,6 +227,8 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
       if (file === 'codex' && args[0] === 'exec' && args.at(-1)!.startsWith('Print each')) return { stdout: codexReads(probesIn(args.at(-1)!)) };
       if (file === 'claude' && args[0] === '-p') return { stdout: m.claude };
       if (file === 'codex' && args[0] === 'exec') return { stdout: m.codex };
+      if (call === 'agy -p /skills') return { stdout: m.agySkills.map((name) => `${name}\tWhat ${name} does.\n`).join('') };
+      if (file === 'agy' && args[0] === '-p') return { stdout: m.agy };
       if (file === 'claude' || file === 'codex') return { stdout: '' };
       throw fail(`unexpected call: ${call}`);
     },
@@ -297,7 +324,7 @@ test('no agent named and none found is a prerequisite failure', async () => {
 test('an unsupported agent CLI alone counts as none found', async () => {
   const mac = machine({ agents: [], installed: ['agent'] });
   assert.equal(await mac.run(), 1);
-  assert.equal(mac.m.output[0], 'prerequisites: No agent CLI found. Install Claude Code (claude) or Codex (codex), then rerun.');
+  assert.equal(mac.m.output[0], 'prerequisites: No agent CLI found. Install Claude Code (claude), Codex (codex) or Antigravity (agy), then rerun.');
   assert.ok(!mac.m.calls.some((call) => call.startsWith('agent ')), 'never probes agent');
 });
 
@@ -420,6 +447,93 @@ test('Codex verification accepts only one completed whoami on its Linear server'
   ] as const) {
     assert.match(String(codexVerdict(stdout, 'linear')), message, label);
   }
+});
+
+test('Antigravity verification accepts only a whoami on its Linear server that answered, in a run with nothing denied', () => {
+  assert.equal(agyVerdict(agyRun(), 'linear'), null);
+  assert.equal(agyVerdict(agyRun({ steps: [...agyStep(2, { error: { type: 'TOOL_ERROR', message: 'timeout' } }), ...agyStep(3)] }), 'linear'), null,
+    'a repeated whoami is fine once one answers');
+  for (const [label, stdout, message] of [
+    ['a denied call, though agy reports success', agyRun({ steps: agyStep(2, { error: AGY_DENIED }), result: { response: '', denied_actions: [{ action: 'mcp', display_name: 'McpTool' }] } }),
+      /^agy denied the Linear whoami call\. .*permissions\.deny/],
+    ['a failed call', agyRun({ steps: agyStep(2, { error: { type: 'TOOL_ERROR', message: 'unauthorized' } }) }), /^agy's Linear whoami call failed \(unauthorized\)\. .*mcp_config\.json/],
+    ['a result with no Linear user', agyRun({ steps: agyStep(2, { output: '{"ok":true}' }) }), /^agy's Linear whoami call failed/],
+    ['a stray tool', agyRun({ steps: agyStep(2, { tool: 'save_issue' }) }), /^agy called a tool other than Linear whoami \(linear\/save_issue\)\.$/],
+    ['another server', agyRun({ steps: agyStep(2, { server: 'other' }) }), /^agy called a tool other than Linear whoami \(other\/whoami\)\.$/],
+    ['a built-in tool', agyRun({ steps: [{ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command' } } }] }),
+      /other than Linear whoami \(run_command\)/],
+    ['fabricated success', agyRun({ steps: [] }), /^agy reported done without calling Linear whoami\.$/],
+    ['a signed-out agy', AGY_SIGNED_OUT, /^agy is signed out\. Run agy and sign in/],
+    ['another ERROR result', agyRun({ result: { status: 'ERROR', error: 'model not found' } }), /^agy failed: model not found$/],
+    ['malformed output', '{"event":', /^malformed output from agy\.$/],
+    ['a run cut short', agyRun().split('\n').slice(0, -1).join('\n'), /^agy ended without a complete run\.$/],
+  ] as const) {
+    assert.match(String(agyVerdict(stdout, 'linear')), message, label);
+  }
+});
+
+const AGY_ORCA = 'orca (antigravity): for unattended runs, set Antigravity\'s permission choice in Orca\'s Settings to Auto or Full access. Setup can\'t read that setting, so check it yourself.';
+
+test('Antigravity gets the Factory skills, a report of the supporting skills it can\'t see, the Orca line, and a restricted whoami run', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.deepEqual(changes(mac.m.calls), ['npx --yes skills add Someone/factory -g -y --skill * -a antigravity-cli']);
+  assert.ok(mac.m.output.includes(`supporting skills (antigravity): agy can't see ${SUPPORT.join(', ')}. Setup installs nothing for them yet.`));
+  assert.ok(mac.m.output.includes(AGY_ORCA));
+  const run = mac.m.calls.find((call) => call.startsWith('agy -p Call'))!;
+  assert.match(run, /--output-format stream-json --print-timeout 3m --settings /);
+  assert.deepEqual(JSON.parse(run.slice(run.indexOf('--settings ') + 11)),
+    { agentMode: '', toolPermission: 'request-review', permissions: { allow: ['mcp(linear/whoami)'], deny: ['command(*)', 'write_file(*)'] } });
+  assert.ok(!mac.m.calls.some((call) => /^codex (exec|mcp|app-server)/.test(call)), 'never treats Antigravity as Codex');
+  assert.equal(mac.m.output.at(-1), 'antigravity: verified. Linear whoami answered and every Factory skill is discoverable.');
+});
+
+test('Antigravity\'s supporting skills are reported missing only when agy can\'t see them, and the Orca line is for Antigravity only', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+  mac.m.agySkills = ['do-a', 'do-b', ...SUPPORT.map((name) => `mattpocock-skills:${name}`)];
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.ok(mac.m.output.includes('supporting skills (antigravity): agy sees all 7.'));
+  const claude = machine();
+  assert.equal(await claude.run(), 0);
+  assert.ok(!claude.m.output.includes(AGY_ORCA));
+});
+
+test('a missing agy command is reported like any other agent', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['claude'] });
+  assert.equal(await mac.run(), 1);
+  assert.ok(mac.m.output.includes('prerequisites: antigravity: the agy command is missing. Install it, sign in, then rerun.'));
+  assert.deepEqual(changes(mac.m.calls), []);
+});
+
+test('with no agents named, setup finds agy too', async () => {
+  const mac = machine({ agents: [], installed: ['agy'] });
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.equal(changes(mac.m.calls)[0], 'npx --yes skills add Someone/factory -g -y --skill * -a antigravity-cli');
+});
+
+for (const [label, change, message] of [
+  ['a Factory skill agy can\'t see', (mac: ReturnType<typeof machine>) => { mac.m.agySkills = ['do-a']; }, 'antigravity: agy can\'t discover: do-b. Rerun setup to reinstall them.'],
+  ['no Linear MCP server', (mac: ReturnType<typeof machine>) => { writeFileSync(join(mac.home, '.gemini/config/mcp_config.json'), JSON.stringify({ mcpServers: { github: { serverUrl: 'https://example.com/mcp' } } })); },
+    'antigravity: agy has no Linear MCP server. Add one for https://mcp.linear.app/mcp to ~/.gemini/config/mcp_config.json, then sign in to it from agy.'],
+  ['no MCP config', (mac: ReturnType<typeof machine>) => { rmSync(join(mac.home, '.gemini'), { recursive: true }); },
+    'antigravity: agy has no Linear MCP server. Add one for https://mcp.linear.app/mcp to ~/.gemini/config/mcp_config.json, then sign in to it from agy.'],
+  ['a disabled Linear MCP server', (mac: ReturnType<typeof machine>) => { writeFileSync(join(mac.home, '.gemini/config/mcp_config.json'), JSON.stringify({ mcpServers: { 'Linear MCP': { serverUrl: 'https://mcp.linear.app/mcp', disabled: true } } })); },
+    'antigravity: agy\'s Linear MCP server Linear MCP is disabled. Remove "disabled": true from it in ~/.gemini/config/mcp_config.json.'],
+] as const) {
+  test(`${label} fails Antigravity verification before any model call`, async () => {
+    const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+    change(mac);
+    assert.equal(await mac.run(), 1);
+    assert.equal(mac.m.output.at(-1), message);
+    assert.ok(!mac.m.calls.some((call) => call.startsWith('agy -p Call')), 'starts no model run');
+  });
+}
+
+test('a signed-out agy fails verification with its own line', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+  mac.m.agy = AGY_SIGNED_OUT;
+  assert.equal(await mac.run(), 1);
+  assert.match(mac.m.output.at(-1)!, /^antigravity: agy is signed out\./);
 });
 
 test('a failed verification fails setup, and a missing Codex skill is named', async () => {
@@ -877,6 +991,25 @@ test('Codex is only checked and gets no settings', async () => {
   assert.ok(!existsSync(join(mac.home, '.claude')));
   const read = mac.m.calls.find((call) => call.startsWith('codex exec') && call.includes('Print each'))!;
   assert.match(read, /--sandbox read-only/);
+});
+
+const AGY_READS = 'read roots (antigravity): not changed. Setup doesn\'t grant or check Antigravity\'s reads yet.';
+
+test('Antigravity\'s reads are left alone, without asking for roots when it is the only agent', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+  answer(mac, ['n', 'n']);
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.deepEqual(readLines(mac.m.output), [AGY_READS]);
+  assert.ok(!mac.m.questions.some(({ question }) => /to grant these/.test(question)), 'asks for no roots');
+  assert.ok(!mac.m.calls.some((call) => call.startsWith('codex exec')), 'runs no Codex probe');
+});
+
+test('beside Claude, Antigravity\'s reads are still left alone while Claude\'s are granted and proven', async () => {
+  const mac = machine({ agents: ['claude', 'antigravity'], installed: ['claude', 'agy'] });
+  answer(mac, ['n', 'n', '']);
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.deepEqual(readLines(mac.m.output).slice(-2), ['read roots (claude): verified. A fresh claude read a new file under each root.', AGY_READS]);
+  assert.ok(!mac.m.calls.some((call) => call.startsWith('agy -p Use') || call.startsWith('codex exec')), 'probes only Claude');
 });
 
 test('the suggestion can be replaced, missing folders and files are refused, and none grants nothing', async () => {
