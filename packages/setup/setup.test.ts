@@ -63,6 +63,13 @@ const claudeReads = (paths: string[], denied = false) => [
     permission_denials: denied ? paths.map((path, index) => ({ tool_name: 'Read', tool_use_id: `r${index}`, tool_input: { file_path: path } })) : [] },
 ].map((event) => JSON.stringify(event)).join('\n');
 /** A fresh Codex printing each probe with cat. */
+/** A fresh agy reading each probe with read_file and repeating what it read, or denied every read. */
+const agyReads = (paths: string[], denied = false) => agyRun({
+  steps: paths.flatMap((path, index) => ['ACTIVE', denied ? 'ERROR' : 'DONE'].map((state) => ({ event: 'step_update', step_update: { step_index: index + 1, state,
+    step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: path, StartLine: 1, EndLine: 1 } } } }))),
+  result: denied ? { response: '', denied_actions: [{ action: 'read_file', display_name: 'ReadFile' }] }
+    : { response: paths.map((path) => readFileSync(path, 'utf8')).join('') },
+});
 const codexReads = (paths: string[]) => codexRun({ items: [{ type: 'command_execution', command: `cat ${paths.join(' ')}`,
   aggregated_output: paths.map((path) => readFileSync(path, 'utf8')).join(''), exit_code: 0, status: 'completed' }] });
 
@@ -225,6 +232,7 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
       if (call === 'codex mcp list --json') return { stdout: JSON.stringify([{ name: 'linear', enabled: true, transport: { url: 'https://mcp.linear.app/mcp' } }]) };
       if (file === 'claude' && args[0] === '-p' && args[1]!.startsWith('Use the Read tool')) return { stdout: claudeReads(probesIn(args[1]!), m.readDenied) };
       if (file === 'codex' && args[0] === 'exec' && args.at(-1)!.startsWith('Print each')) return { stdout: codexReads(probesIn(args.at(-1)!)) };
+      if (file === 'agy' && args[0] === '-p' && args[1]!.startsWith('Use the read_file tool')) return { stdout: agyReads(probesIn(args[1]!), m.readDenied) };
       if (file === 'claude' && args[0] === '-p') return { stdout: m.claude };
       if (file === 'codex' && args[0] === 'exec') return { stdout: m.codex };
       if (call === 'agy -p /skills') return { stdout: m.agySkills.map((name) => `${name}\tWhat ${name} does.\n`).join('') };
@@ -993,23 +1001,54 @@ test('Codex is only checked and gets no settings', async () => {
   assert.match(read, /--sandbox read-only/);
 });
 
-const AGY_READS = 'read roots (antigravity): not changed. Setup doesn\'t grant or check Antigravity\'s reads yet.';
+const AGY_READS = 'read roots (antigravity): verified. A fresh antigravity read a new file under each root. Setup never edits agy\'s settings, so nothing was added.';
+/** Every file under ~/.gemini with its text, to show setup changed nothing there. */
+const gemini = (home: string) => readdirSync(join(home, '.gemini'), { recursive: true }).map(String).sort()
+  .map((path) => [path, statSync(join(home, '.gemini', path)).isFile() ? readFileSync(join(home, '.gemini', path), 'utf8') : '']);
 
-test('Antigravity\'s reads are left alone, without asking for roots when it is the only agent', async () => {
+test('Antigravity\'s reads are proven with a restricted agy run, and agy\'s settings are never touched', async () => {
   const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
-  answer(mac, ['n', 'n']);
+  const before = gemini(mac.home);
+  answer(mac, ['n', 'n', '']);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.deepEqual(readLines(mac.m.output), [AGY_READS]);
-  assert.ok(!mac.m.questions.some(({ question }) => /to grant these/.test(question)), 'asks for no roots');
+  const run = mac.m.calls.find((call) => call.startsWith('agy -p Use the read_file tool'))!;
+  assert.match(run, /--output-format stream-json --print-timeout 3m --settings /);
+  assert.deepEqual(JSON.parse(run.slice(run.indexOf('--settings ') + 11)),
+    { permissions: { deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] } }, 'denies everything but reading, and leaves the mode alone');
   assert.ok(!mac.m.calls.some((call) => call.startsWith('codex exec')), 'runs no Codex probe');
+  assert.deepEqual(gemini(mac.home), before);
+  assert.ok(!existsSync(join(mac.home, '.claude')));
+  noProbes(mac.home);
 });
 
-test('beside Claude, Antigravity\'s reads are still left alone while Claude\'s are granted and proven', async () => {
+test('a denied agy read leaves setup incomplete with the rule to add, and writes nothing to agy\'s settings', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
+  mac.m.readDenied = true;
+  const before = gemini(mac.home);
+  answer(mac, ['n', 'n', '']);
+  assert.equal(await mac.run(), 1);
+  const line = readLines(mac.m.output).at(-1)!;
+  assert.ok(line.startsWith(`read roots (antigravity): agy couldn't read ${mac.home}/.factory-read-probe-`), line);
+  assert.ok(line.endsWith(`/probe.txt. It was denied permission. Add read_file(${mac.home}) to permissions.allow in ~/.gemini/antigravity-cli/settings.json, or run agy in auto mode.`), line);
+  assert.deepEqual(gemini(mac.home), before);
+  noProbes(mac.home);
+});
+
+test('beside Claude, Antigravity is probed while only Claude gets read rules', async () => {
   const mac = machine({ agents: ['claude', 'antigravity'], installed: ['claude', 'agy'] });
   answer(mac, ['n', 'n', '']);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.deepEqual(readLines(mac.m.output).slice(-2), ['read roots (claude): verified. A fresh claude read a new file under each root.', AGY_READS]);
-  assert.ok(!mac.m.calls.some((call) => call.startsWith('agy -p Use') || call.startsWith('codex exec')), 'probes only Claude');
+  assert.deepEqual(JSON.parse(readFileSync(settings(mac.home), 'utf8')), { permissions: { allow: [readRule(mac.home)] } });
+});
+
+test('without --verify, Antigravity gets nothing and no probe', async () => {
+  const mac = machine({ agents: ['antigravity'], installed: ['agy'], verify: false });
+  answer(mac, ['n', 'n', '']);
+  assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
+  assert.deepEqual(readLines(mac.m.output), ['read roots (antigravity): nothing added. Setup never edits agy\'s settings; run npm run setup -- --verify to check its reads.']);
+  assert.ok(!mac.m.calls.some((call) => call.startsWith('agy -p Use')));
 });
 
 test('the suggestion can be replaced, missing folders and files are refused, and none grants nothing', async () => {
