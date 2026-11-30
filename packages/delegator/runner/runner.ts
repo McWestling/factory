@@ -723,7 +723,7 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claim):
   finally {
     const entry = { identifier: value.current.identifier, outcome, ...job, time: time(deps) };
     value.recent = [...value.recent, entry].slice(-10);
-    if (!['launched', 'undelegated', 'closeout-launched', 'closeout-canceled'].includes(outcome)) value.lastError = entry;
+    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled'].includes(outcome) ? null : entry;
     value.current = null;
     writeStatus(deps);
   }
