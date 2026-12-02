@@ -31,8 +31,9 @@ npm run setup
 
 At a terminal, setup offers to install the Runner. It can connect to an existing
 Inbox using its URL and this machine's bearer secret, or guide you through a new
-Inbox's deployment and browser approvals. It asks for your Linear user id and
-model ids. An existing valid Runner config is reused; an invalid one is refused.
+Inbox's deployment and browser approvals. It writes only the Inbox URL, the
+bearer secret and the machine name; [pool settings](#pool-settings) live in Cloud
+Inbox. An existing valid Runner config is reused; an invalid one is refused.
 Setup prints no secrets. Installation succeeds only after the Runner reaches
 Cloud Inbox and the menu bar app is registered to open at login. Rerun setup to
 finish an interrupted installation.
@@ -55,6 +56,19 @@ the previous bundle if the new Runner fails to return. A stopped Runner stays
 stopped. Config, the Runner switch and **Start at login** are preserved.
 Setup relaunches the menu bar app after a successful install or update.
 
+### Move pool settings into Cloud Inbox
+
+A Runner that predates pool settings keeps them in its `config.json`. Move them
+in this order, from `packages/delegator`, so no Runner claims before the Inbox
+holds them:
+
+1. `npm run inbox -- update` deploys the Inbox that stores them.
+2. `npm run inbox -- settings import` uploads them from this Mac's `config.json`.
+3. `npm run setup` updates the Runner, which then reads them from each claim.
+
+The old keys can stay in `config.json`; the Runner ignores them and logs
+`config` / `moved-keys` at start.
+
 ## Run the Runner
 
 For manual configuration, copy [config.example.json](config.example.json) to
@@ -66,24 +80,6 @@ For manual configuration, copy [config.example.json](config.example.json) to
 | `inboxUrl` | Deployed Cloud Inbox URL, including `/delegator`. |
 | `bearerSecret` | This machine's secret from Cloud Inbox's `MACHINES`. |
 | `machine` | Machine name used in Runner error messages. |
-| `allowedCreatorIds` | Linear user ids allowed to delegate to this Runner. |
-| `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
-| `levels` | A configured model name for each of `light`, `standard` and `deep`. |
-| `skill` | Skill to launch; defaults to `do-implement`. |
-| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
-
-Model names are local config keys, selected by a level or an issue's `[model=]`
-pin. Pins match without case or punctuation: exact match first, then a unique
-substring. Unknown or ambiguous pins fall back to the level's model with a thought
-in Linear. See the [issue format](../../docs/issue-format.md).
-
-Model routing can be changed from the menu bar: its **Models** section has a
-submenu for each level listing the configured models. Picking one changes only
-that level's value in `config.json`, though the file is rewritten with sorted keys.
-Closeouts use the standard level and Refinement the deep one. The Runner rereads
-the config before each claim, so any config edit applies to the next launch without
-a restart. If a reread finds the config invalid, it keeps the last good one and
-logs `config` / `invalid`.
 
 From `packages/delegator`, run the configured Runner in the foreground:
 
@@ -107,6 +103,40 @@ The Runner marks each workspace with its [stage](../../GLOSSARY.md): after a
 launch it renames the Orca workspace to the stage emoji and the branch's last
 segment, and its thought and response lead with the same emoji. A closeout
 swaps the workspace's 🛠️ for 🧹. A failed rename is only logged.
+
+### Pool settings
+
+Cloud Inbox keeps one settings document for the whole pool and sends it with
+every claim. [settings.example.json](settings.example.json) shows its keys:
+
+| Key | Meaning |
+| --- | --- |
+| `allowedCreatorIds` | Linear user ids allowed to delegate. |
+| `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
+| `levels` | A configured model name for each of `light`, `standard` and `deep`. |
+| `skill` | Skill to launch; defaults to `do-implement`. |
+| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
+
+From `packages/delegator`, with the Inbox checkpoint on this Mac:
+
+```sh
+npm run inbox -- settings import [file]
+npm run inbox -- settings show
+```
+
+`settings import` reads those keys from a JSON file, by default
+`~/.config/factory-delegator/config.json`, and uploads them with the owner password.
+Every Runner uses them from its next claim, without a restart. Until settings are
+saved, claims answer `no-settings`, jobs keep waiting and the menu bar shows the
+Runner as failed.
+
+Model names are settings keys, selected by a level or an issue's `[model=]`
+pin. Pins match without case or punctuation: exact match first, then a unique
+substring. Unknown or ambiguous pins fall back to the level's model with a thought
+in Linear. See the [issue format](../../docs/issue-format.md).
+
+Closeouts use the standard level and Refinement the deep one. To change models,
+edit the file and run `settings import` again.
 
 ### Automated closeout
 

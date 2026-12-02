@@ -44,6 +44,10 @@ _Avoid_: lock, timeout
 The computer that runs jobs, named by its key in Cloud Inbox's `MACHINES` secret, which maps it to its own bearer secret. Every machine shares the one `Delegator` app and queue. Its Runner is the process on it.
 _Avoid_: host
 
+**Pool settings**:
+The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill` and `refineRepo`. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
+_Avoid_: Runner config, model routing
+
 **Refine launch**:
 The Runner's launch for a delegated issue with a `wayfinder:` label: `do-refine` in the `refineRepo` checkout, prompted as an attended run that a person joins in Orca. It replies at launch and isn't watched for a PR.
 _Avoid_: decision launch
@@ -99,7 +103,7 @@ The repo that holds your tracker doc and where planning sessions run; every othe
 _Avoid_: hub repo, main repo
 
 **Level**:
-One of `light`, `standard` or `deep` that tells the Runner which configured model to use for an implementation issue. The issue may also have an optional `[model=]` pin; see [`docs/issue-format.md`](docs/issue-format.md).
+One of `light`, `standard` or `deep` that tells the Runner which model in the pool settings to use for an implementation issue. The issue may also have an optional `[model=]` pin; see [`docs/issue-format.md`](docs/issue-format.md).
 
 **Machine setup**:
 `npm run setup` from a checkout of the home repo. It installs or refreshes the Factory and supporting skills for the chosen agents, grants them read access to the chosen read roots, updates an existing Runner, and verifies each agent can reach Linear and discover the skills. `do-repo-setup` sets up a repo; machine setup sets up a computer.

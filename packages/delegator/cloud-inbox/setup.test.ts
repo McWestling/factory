@@ -4,7 +4,9 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { setup, credentials, githubToken, viewer, type SetupIO } from './setup.ts';
+import { writeFile } from 'node:fs/promises';
+import { handleSettings } from './routes.ts';
+import { setup, credentials, githubToken, poolSettings, viewer, type SetupIO } from './setup.ts';
 
 test('setup resumes an interrupted registration and reruns without changing credentials or redeploying', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
@@ -221,5 +223,50 @@ test('a viewer secret is printed once, uploaded only as its hash, and leaves oth
     await viewer(file, 'other-viewer', io);
     assert.deepEqual(Object.keys(JSON.parse(JSON.parse(upload).VIEWERS)), ['example-viewer', 'other-viewer']);
     await assert.rejects(viewer(file, 'Bad/Name', io), /lowercase/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('settings import uploads only the five pool settings from a Runner config, and show prints them back', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
+  const file = join(dir, 'setup.local.json');
+  const answers: Record<string, string> = { accountId: 'account-example', name: 'factory-cloud-inbox',
+    machine: 'example-machine', orgId: 'org-example', clientId: 'client-example', clientSecret: 'secret', webhookSecret: 'webhook', githubOwner: '' };
+  const io: SetupIO = {
+    async ask(key) { return answers[key]!; }, say() {}, async open() {},
+    async command(args) { return args.includes('deploy') ? 'https://factory-cloud-inbox.example.workers.dev' : args.includes('list') ? '[]' : ''; },
+  };
+  const pool = { allowedCreatorIds: ['user-example'], models: { One: { agent: 'claude', model: 'one' } },
+    levels: { light: 'One', standard: 'One', deep: 'One' }, skill: 'do-implement', refineRepo: 'owner/repo' };
+  try {
+    await setup(file, io);
+    const { config } = JSON.parse(await readFile(file, 'utf8'));
+    let saved: unknown = null;
+    const sent: string[] = [];
+    const request = (async (url: string, init: RequestInit) => {
+      sent.push(`${init.method} ${url} ${init.body ?? ''}`);
+      return handleSettings(new Request(url, init), config, { async settings() { return saved as never; }, async saveSettings(value) { saved = value; } });
+    }) as typeof fetch;
+    const said: string[] = [];
+    const say = (message: string) => { said.push(message); };
+
+    await assert.rejects(poolSettings(file, ['show'], say, request), /No pool settings saved yet\. Run settings import/);
+    const runner = join(dir, 'config.json');
+    await writeFile(runner, JSON.stringify({ inboxUrl: 'https://inbox.example/delegator', bearerSecret: 'bearer-private', machine: 'Factory mac', ...pool }));
+    await poolSettings(file, ['import', runner], say, request);
+    assert.deepEqual(saved, pool);
+    assert.ok(sent.every((line) => line.includes('https://factory-cloud-inbox.example.workers.dev/delegator/settings') && !line.includes('bearer-private')));
+    said.length = 0;
+    await poolSettings(file, ['show'], say, request);
+    assert.deepEqual(JSON.parse(said.join('\n')), pool);
+
+    await writeFile(runner, JSON.stringify({ ...pool, levels: { ...pool.levels, deep: 'unknown-model' } }));
+    await assert.rejects(poolSettings(file, ['import', runner], say, request), /setting `levels\.deep` must be/);
+    assert.deepEqual(saved, pool, 'a bad file uploads nothing');
+    for (const text of ['null', '[]']) {
+      await writeFile(runner, text);
+      await assert.rejects(poolSettings(file, ['import', runner], say, request), /settings must be a JSON object/);
+    }
+    await assert.rejects(poolSettings(file, ['import', join(dir, 'missing.json')], say, request), /Cannot read .*missing\.json/);
+    await assert.rejects(poolSettings(file, ['forget'], say, request), /settings import \[file\] or settings show/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

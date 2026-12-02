@@ -1,0 +1,59 @@
+// Pool settings: what every Runner in the pool needs to take a job, kept by Cloud Inbox and sent with each claim.
+// Pure, so both Cloud Inbox and the Runner can import it.
+
+import { LEVELS, type Level } from './parse-issue.ts';
+
+export type ModelSettings = { agent: string; model: string; effort?: string };
+export type PoolSettings = {
+  allowedCreatorIds: readonly string[];
+  /** Model name selected by a level or [model=] pin → how Orca starts it. */
+  models: Readonly<Record<string, ModelSettings>>;
+  levels: Readonly<Record<Level, string>>;
+  skill: string;
+  /** The planning repo (`owner/name`) every refine launch runs in. */
+  refineRepo?: string;
+};
+export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo'] as const;
+
+// Flag-like or shell-like values never reach argv, even though there's no shell.
+const ARG = /^[\w.:]+[\w.:-]*$/;
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Checks pool settings, throwing with the bad key (never a value), and returns only the five keys. */
+export function parseSettings(raw: unknown): PoolSettings {
+  if (!isObject(raw)) throw new Error('settings must be a JSON object');
+  const fail = (key: string, expected: string): never => {
+    throw new Error(`setting \`${key}\` must be ${expected}`);
+  };
+  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo } = raw;
+  if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
+    fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
+  }
+  if (!isObject(models) || !Object.keys(models).length) fail('models', 'a nonempty map of model name to settings');
+  for (const settings of Object.values(models as object)) {
+    const { agent, model, effort } = isObject(settings) ? settings : ({} as Record<string, unknown>);
+    if (typeof agent !== 'string' || !ARG.test(agent) || typeof model !== 'string' || !ARG.test(model)
+      || (effort !== undefined && (typeof effort !== 'string' || !ARG.test(effort)))) {
+      fail('models', 'a map of model name to {agent, model, effort?} with plain identifiers');
+    }
+  }
+  if (!isObject(levels)) fail('levels', 'a map of light, standard and deep to configured model names');
+  for (const level of LEVELS) {
+    const name = (levels as Record<string, unknown>)[level];
+    if (!Object.hasOwn(levels as object, level) || typeof name !== 'string' || !Object.hasOwn(models as object, name)) {
+      fail(`levels.${level}`, 'a configured model name');
+    }
+  }
+  if (typeof skill !== 'string' || !/^[a-z0-9-]+$/.test(skill)) fail('skill', 'a name matching ^[a-z0-9-]+$');
+  if (refineRepo !== undefined && (typeof refineRepo !== 'string' || !REPO.test(refineRepo))) fail('refineRepo', 'an owner/name repo');
+  return {
+    allowedCreatorIds: allowedCreatorIds as string[],
+    models: models as Record<string, ModelSettings>,
+    levels: Object.fromEntries(LEVELS.map((level) => [level, (levels as Record<string, string>)[level]])) as Record<Level, string>,
+    skill: skill as string,
+    ...(refineRepo === undefined ? {} : { refineRepo: refineRepo as string }),
+  };
+}

@@ -1,13 +1,14 @@
 // The Cloud Inbox Worker: routes /install, /callback, /status and /disconnect to the one
 // Durable Object, which holds the Delegator app's Linear install, token, shared job
-// queue and pool status. /webhook, the Runner API, /issues/states and /pool are handled in routes.ts.
+// queue, pool status and pool settings. /webhook, the Runner API, /issues/states, /pool and /settings are handled in routes.ts.
 
 import { DurableObject } from 'cloudflare:workers';
 import type { JobKind, Outcome, UpdateType } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
+import type { PoolSettings } from '../settings.ts';
 import { AppAuth, isAdmin, readConfig, type InstallResult } from './auth.ts';
 import { JobQueue, type AgentEvent, type DelegatedEvent, type MergeEvent, type Snapshot } from './queue.ts';
-import { BASE_PATH, handleRunner, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
+import { BASE_PATH, handleRunner, handleSettings, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
 
 interface Env {
   MACHINE: DurableObjectNamespace<Machine>;
@@ -61,9 +62,12 @@ export default {
       report: (machine, snapshot) => stub.report(machine, snapshot),
       pool: (names) => stub.pool(names),
       states: (identifiers) => stub.states(identifiers),
+      settings: () => stub.settings(),
+      saveSettings: (settings) => stub.saveSettings(settings),
     };
     if (url.pathname === '/webhook' && request.method === 'POST') return handleWebhook(request, config, inbox);
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
+    if (route === 'settings' && !rest.length) return handleSettings(request, config, inbox);
 
     if (!rest.length && ((route === 'status' && request.method === 'GET') || (route === 'disconnect' && request.method === 'POST'))) {
       if (!isAdmin(request, config.adminSecret)) return text(401, 'Owner authentication required.');
@@ -159,4 +163,8 @@ export class Machine extends DurableObject<Env> {
   pool(names: string[]) { return this.#jobs.pool(names); }
 
   states(identifiers: string[]) { return this.#jobs.states(identifiers); }
+
+  settings() { return this.#jobs.settings(); }
+
+  saveSettings(settings: PoolSettings) { return this.#jobs.saveSettings(settings); }
 }

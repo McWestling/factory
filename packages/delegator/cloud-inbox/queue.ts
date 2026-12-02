@@ -4,6 +4,7 @@
 
 import { ENDED_STATUSES, LIVE_STATUSES, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { Claim, LaunchEvidence } from '../job.ts';
+import type { PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
 import { log } from './routes.ts';
 
@@ -225,6 +226,20 @@ export class JobQueue {
       next_at INTEGER NOT NULL, queued INTEGER NOT NULL DEFAULT 0)`);
     // Each machine's latest snapshot only; no history.
     sql.exec('CREATE TABLE IF NOT EXISTS machines (name TEXT PRIMARY KEY, snapshot TEXT NOT NULL, seen_at INTEGER NOT NULL)');
+    // The pool settings: one document, replaced whole, with no history.
+    sql.exec('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)');
+  }
+
+  /** The saved pool settings, or null before the owner saves any. */
+  async settings(): Promise<PoolSettings | null> {
+    const [row] = this.#sql.exec('SELECT body FROM settings WHERE id = 1').toArray();
+    return row ? JSON.parse(String(row.body)) : null;
+  }
+
+  /** Replaces the pool settings, which the caller has already checked. */
+  async saveSettings(settings: PoolSettings): Promise<void> {
+    this.#sql.exec('INSERT INTO settings (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body',
+      JSON.stringify(settings));
   }
 
   /** Keeps `machine`'s latest snapshot and when it arrived. */
