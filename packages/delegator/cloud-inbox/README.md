@@ -50,9 +50,13 @@ Also requiring the deployed Inbox and checkpoint: `npm run inbox -- update`
 deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- credentials` corrects the original app's credentials;
 `npm run inbox -- github-token` sets or replaces the [GitHub token](#secrets);
+`npm run inbox -- workos` turns on [WorkOS sign-in](#sign-in-with-workos) for the owner page;
 `npm run inbox -- disconnect` blocks token use and verifies revocation at Linear;
 `npm run inbox -- reconnect` starts browser approval again;
-`npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status).
+`npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
+`npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
+from a JSON file, by default `~/.config/factory-delegator/config.json`, reading only
+their five keys; `npm run inbox -- settings show` prints the saved ones.
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
 do not remove Cloudflare resources or Linear app registrations.
 
@@ -78,6 +82,8 @@ only, never secrets or payload bodies.
 - `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET`: one app.
 - `MACHINES`: JSON map of machine key to unique bearer secret, at least 32 characters.
 - `VIEWERS` (optional): JSON map of viewer name to the SHA-256 hex of its secret.
+- `WORKOS_API_KEY`, `WORKOS_CLIENT_ID` (optional, together): [WorkOS sign-in](#sign-in-with-workos).
+  One without the other is a configuration error naming the missing one.
 
 Invalid configuration returns 503 without deleting jobs or installation state.
 Only Cloud Inbox stores and refreshes Linear access and refresh tokens.
@@ -100,20 +106,51 @@ it only as a Worker secret. An empty owner or token skips it. Replace it, for
 example when it expires, with `npm run inbox -- github-token`, which reuses the saved
 owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns it.
 
+## Sign in with WorkOS
+
+The owner page at `/delegator/` shows the saved pool settings, read-only. Without
+WorkOS it asks for the owner password. With WorkOS, it offers a sign-in through
+WorkOS AuthKit, and anyone who finishes that sign-in is an owner: WorkOS decides who,
+so keep self sign-up off and invite each person. Cloud Inbox keeps no list of people.
+
+1. In the WorkOS dashboard, create an environment for Cloud Inbox, separate from any
+   product's, and turn on **AuthKit**.
+2. Turn **self sign-up off**, then invite each owner under **Users**.
+3. In the application's **Redirects**, add `https://<your-host>/delegator/auth/callback`
+   as a redirect URI and `https://<your-host>/delegator/` as the sign-out URI, for each
+   host that routes to the Worker (the `workers.dev` address and any custom domain). If
+   WorkOS asks for a sign-in endpoint, use `https://<your-host>/delegator/auth/signin`.
+4. Copy the API key (`sk_…`) and Client ID (`client_…`), then run
+   `npm run inbox -- workos` and paste them; it reads both with hidden input and stores
+   them as Worker secrets, never in the checkpoint.
+5. Open `https://<your-host>/delegator/` and sign in.
+
+A sign-in sets an owner session: a cookie signed with a key derived from
+`ADMIN_SECRET`, holding only the WorkOS user id and an expiry 7 days out. It works on
+every owner route, but only while WorkOS is on. Signing out clears it on that browser;
+there is no way to end one person's session elsewhere, so rotate `ADMIN_SECRET` to sign
+everyone out. The `settings` commands keep using the owner password either way.
+
 ## Routes
 
-All routes are under `/delegator`. Owner routes require the Basic password;
-Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
+All routes are under `/delegator`. Owner routes require the Basic password or, with
+[WorkOS](#sign-in-with-workos) on, an owner session; Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
 accepts a viewer secret.
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /` | The owner page: the pool settings, read-only. Otherwise a sign-in link with WorkOS on, or a password prompt. |
+| `GET /auth/signin` | With WorkOS on, starts AuthKit sign-in with a signed state that lasts 10 minutes. |
+| `GET /auth/callback` | Checks the state, exchanges the code with WorkOS and sets the owner session. |
+| `POST /auth/signout` | Clears the owner session and returns to the page. |
 | `GET /install` | Owner starts Linear OAuth with PKCE and single-use state. |
 | `GET /callback` | Validates state, workspace and exact scopes; stores tokens. |
 | `GET /status` | Owner verifies connection; returns `{connected: boolean}`. |
 | `POST /disconnect` | Owner blocks and revokes tokens; preserves jobs. |
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
-| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes; `?kinds=closeout` claims a [closeout job](#closeout-jobs) instead, `?kinds=delegation,closeout` either; 204 when empty. |
+| `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
+| `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
+| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes, with the pool settings as `settings`; `?kinds=closeout` claims a [closeout job](#closeout-jobs) instead, `?kinds=delegation,closeout` either; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs. |
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters). |

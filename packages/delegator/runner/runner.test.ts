@@ -13,14 +13,18 @@ import { test } from 'node:test';
 import type { AppAuth } from '../cloud-inbox/auth.ts';
 import { JobQueue } from '../cloud-inbox/queue.ts';
 import { handleRunner } from '../cloud-inbox/routes.ts';
-import { acknowledgeDrain, checkWatches, finishedWorktrees, removeFinishedWorktrees, readWatches, startStatusHeartbeat, handleJob, launchArgs, loadConfig, NOT_ALLOWED, poll, rereadConfig, resumeWatches, serveReports, watchJobs, type Deps, type RunnerConfig } from './runner.ts';
+import { acknowledgeDrain, checkWatches, finishedWorktrees, removeFinishedWorktrees, readWatches, startStatusHeartbeat, handleJob, launchArgs, loadConfig, logStart, NOT_ALLOWED, poll, resumeWatches, serveReports, watchJobs, type Deps, type RunnerConfig } from './runner.ts';
 import { CONTRACT_VERSION, JOB_KINDS, type Task } from '../contract.ts';
+import type { PoolSettings } from '../settings.ts';
 
 const example = new URL('../config.example.json', import.meta.url);
 const config: RunnerConfig = {
   inboxUrl: 'https://inbox.example/delegator',
   bearerSecret: 'bearer-example',
   machine: 'Example Mac',
+};
+/** The pool settings Cloud Inbox hands out with each claim. */
+const pool: PoolSettings = {
   allowedCreatorIds: ['user-allowed'],
   models: {
     'Claude Opus 5.5': { agent: 'claude', model: 'claude-opus-5-5', effort: 'high' },
@@ -51,9 +55,9 @@ const PR7 = 'https://github.com/owner/repo/pull/7';
 /**
  * The real queue and Runner API, with Linear and GitHub faked from `task`, holding session-1 on
  * issue-1: a delegation, or a closeout of a merged launch when `task.kind` says so. Linear answers
- * every read with one issue and session; `status` is what a watch reads.
+ * every read with one issue and session; `status` is what a watch reads. `settings` are the saved pool settings.
  */
-async function realInbox(task: Partial<Task> | null) {
+async function realInbox(task: Partial<Task> | null, settings: PoolSettings | null = pool) {
   const db = new DatabaseSync(':memory:');
   const clock = { now: 1_800_000_000_000 };
   const issueEdits: Record<string, unknown>[] = [];
@@ -108,6 +112,7 @@ async function realInbox(task: Partial<Task> | null) {
     const rows = db.prepare(query).all(...bindings);
     return { toArray: () => rows };
   } }, auth as unknown as AppAuth, () => {}, linear, () => clock.now);
+  if (settings) await queue.saveSettings(settings);
   const inboxConfig = { orgId: 'org', adminSecret: 'admin',
     app: { clientId: 'client', clientSecret: 'secret', webhookSecret: 'webhook' },
     machines: { 'example-machine': config.bearerSecret, 'other-machine': 'bearer-other' } };
@@ -183,11 +188,11 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
     status: join(stateDir, 'status.json'),
     paused: join(stateDir, 'paused'),
   };
-  /** Claims the next job as this Runner, for a test that hands it to handleJob. */
+  /** Claims the next job as this Runner, with the saved pool settings, for a test that hands it to handleJob. */
   const claim = async () => {
     const claimed = await inbox.queue.claim('example-machine', JOB_KINDS);
     assert.ok(claimed);
-    return claimed;
+    return { ...claimed, settings: (await inbox.queue.settings())! };
   };
   return { deps, requests, updates, snapshots, argv, inbox, claim };
 }
@@ -328,20 +333,20 @@ test('a launch runs orca open, then the exact worktree create argv', async () =>
 });
 
 test('Codex uses a dollar prefix for do-implement', () => {
-  const args = launchArgs(config, '/repos/repo', 'GPT-6 Luna', goodTask);
+  const args = launchArgs(pool, '/repos/repo', 'GPT-6 Luna', goodTask);
   assert.ok(args.includes('--prompt=$do-implement ABC-123\nDelegated run: nobody is watching this session.'));
 });
 
 test('Luna launches at high effort minimum and preserves higher effort', () => {
   for (const effort of [undefined, 'low', 'medium', 'high', 'xhigh', 'max']) {
-    const settings = { ...config.models['GPT-6 Luna']!, effort };
-    const args = launchArgs({ ...config, models: { ...config.models, 'GPT-6 Luna': settings } }, '/repos/repo', 'GPT-6 Luna', goodTask);
+    const settings = { ...pool.models['GPT-6 Luna']!, effort };
+    const args = launchArgs({ ...pool, models: { ...pool.models, 'GPT-6 Luna': settings } }, '/repos/repo', 'GPT-6 Luna', goodTask);
     assert.equal(args[args.indexOf('--effort') + 1], effort === 'xhigh' || effort === 'max' ? effort : 'high');
   }
 });
 
 test('a skill other than do-implement skips setup and Luna still gets high effort', () => {
-  const args = launchArgs({ ...config, skill: 'do-refine' }, '/repos/repo', 'GPT-6 Luna', goodTask);
+  const args = launchArgs({ ...pool, skill: 'do-refine' }, '/repos/repo', 'GPT-6 Luna', goodTask);
   assert.deepEqual(args, ['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
     '--branch', 'someone/abc-123-do-the-thing', '--agent', 'codex', '--model', 'gpt-6-luna', '--effort', 'high', '--prompt=$do-refine ABC-123\nDelegated run: nobody is watching this session.',
     '--setup', 'skip', '--linear-issue', 'ABC-123', '--json']);
@@ -443,20 +448,26 @@ test('a null task is refused as unreadable and never launches', async () => {
 });
 
 const refineTask: Partial<Task> = { ...goodTask, description: 'Decide which way to go.', labels: ['Factory', 'wayfinder:grilling'] };
-const refineConfig: RunnerConfig = { ...config, levels: { ...config.levels, deep: 'GPT-6 Luna' } };
+const refinePool: PoolSettings = { ...pool, levels: { ...pool.levels, deep: 'GPT-6 Luna' } };
+/** A refine job's fakes, with the deep level on Luna in the saved pool settings. */
+async function refineFakes(task = refineTask) {
+  const f = await fakes(task);
+  await f.inbox.queue.saveSettings(refinePool);
+  return f;
+}
 const attended = 'Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.';
 const refining = '🗺️ Refining in Orca on Example Mac; continue there.';
 
 const created = (path: string) => JSON.stringify({ ok: true, result: { worktree: { path } } });
 const renamed = (path: string, name: string) => ['worktree', 'set', '--worktree', `path:${path}`, '--display-name', name, '--json'];
 
-for (const [stage, task, cfg, name] of [
-  ['an implement', goodTask, config, '🛠️ abc-123-do-the-thing'],
-  ['a refine', refineTask, refineConfig, '🗺️ abc-123-do-the-thing'],
+for (const [stage, task, settings, name] of [
+  ['an implement', goodTask, pool, '🛠️ abc-123-do-the-thing'],
+  ['a refine', refineTask, refinePool, '🗺️ abc-123-do-the-thing'],
 ] as const) {
   test(`${stage} launch names its new workspace with the stage emoji, keeping --name plain`, async () => {
     const f = await fakes(task, [ok, created('/worktrees/abc-123')]);
-    assert.equal(await handleJob(cfg, f.deps, await f.claim()), 'launched');
+    assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings }), 'launched');
     const create = f.argv.find((args) => args[1] === 'create')!;
     assert.equal(create[create.indexOf('--name') + 1], 'abc-123-do-the-thing');
     assert.deepEqual(f.argv.at(-1), renamed('/worktrees/abc-123', name));
@@ -502,8 +513,8 @@ test('a create reply naming no worktree runs no rename and logs it as failed', a
 });
 
 test('a wayfinder issue without tags launches do-refine in refineRepo with the deep model, attended, without setup', async () => {
-  const f = await fakes(refineTask);
-  assert.equal(await handleJob(refineConfig, f.deps, await f.claim()), 'launched');
+  const f = await refineFakes();
+  assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: refinePool }), 'launched');
   assert.deepEqual(f.argv.at(-1), ['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
     '--branch', 'someone/abc-123-do-the-thing', '--agent', 'codex', '--model', 'gpt-6-luna', '--effort', 'high',
     `--prompt=$do-refine ABC-123\n${attended}`, '--setup', 'skip', '--linear-issue', 'ABC-123', '--json']);
@@ -511,8 +522,8 @@ test('a wayfinder issue without tags launches do-refine in refineRepo with the d
 
 test('each recent outcome records its stage, so the menu bar can mark refine, implement and closeout rows', async () => {
   const stageOf = (f: { deps: { status: string } }) => JSON.parse(readFileSync(f.deps.status, 'utf8')).recent.map((entry: { stage?: string }) => entry.stage);
-  const refine = await fakes(refineTask);
-  await handleJob(refineConfig, refine.deps, await refine.claim());
+  const refine = await refineFakes();
+  await handleJob(config, refine.deps, { ...await refine.claim(), settings: refinePool });
   assert.deepEqual(stageOf(refine), ['refine']);
   const implement = await fakes();
   await handleJob(config, implement.deps, await implement.claim());
@@ -524,15 +535,15 @@ test('each recent outcome records its stage, so the menu bar can mark refine, im
 
 test('a refine launch still honours a model pin', async () => {
   const f = await fakes({ ...refineTask, description: '[model=Claude Opus 5.5]' });
-  await handleJob(refineConfig, f.deps, await f.claim());
+  await handleJob(config, f.deps, { ...await f.claim(), settings: refinePool });
   const args = f.argv.at(-1)!;
   assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
   assert.ok(args.includes(`--prompt=/do-refine ABC-123\n${attended}`));
 });
 
 test('a refine launch without refineRepo set is refused, naming the key', async () => {
-  const f = await fakes(refineTask);
-  assert.equal(await handleJob({ ...refineConfig, refineRepo: undefined }, f.deps, await f.claim()), 'refused-refineRepo');
+  const f = await refineFakes();
+  assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...refinePool, refineRepo: undefined } }), 'refused-refineRepo');
   assert.equal(f.updates.length, 1);
   assert.equal(f.updates[0]![0], 'error');
   assert.match(f.updates[0]![1], /`refineRepo`/);
@@ -541,8 +552,8 @@ test('a refine launch without refineRepo set is refused, naming the key', async 
 });
 
 test('a refine launch posts its response after reporting launched, and is never watched', async () => {
-  const f = await fakes(refineTask);
-  await poll(refineConfig, f.deps);
+  const f = await refineFakes();
+  await poll(config, f.deps);
   assert.deepEqual(f.requests, ['POST /jobs/claim', 'GET /jobs/session-1/task', 'POST /jobs/session-1/updates',
     'POST /jobs/session-1/launched', 'POST /jobs/session-1/updates']);
   assert.deepEqual(f.updates, [['thought', '🗺️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`.'], ['response', refining]]);
@@ -551,9 +562,9 @@ test('a refine launch posts its response after reporting launched, and is never 
 });
 
 test('a refine launch reports launched to the real queue without evidence, so no merge closes it out', async () => {
-  const f = await fakes(refineTask);
+  const f = await refineFakes();
   const { inbox } = f;
-  await poll(refineConfig, f.deps);
+  await poll(config, f.deps);
   assert.deepEqual(inbox.state(), ['launched']);
   assert.equal(await inbox.queue.webhook({ action: 'merged', issueId: 'issue-1', url: 'https://github.com/owner/repo/pull/7',
     repo: 'owner/repo', branch: goodTask.branchName! }), 'no-match');
@@ -561,7 +572,7 @@ test('a refine launch reports launched to the real queue without evidence, so no
 
 for (const afterDelivery of [false, true]) {
   test(`a refine launch whose report was lost ${afterDelivery ? 'after' : 'before'} delivery responds once and is never watched`, async () => {
-    const f = await fakes(refineTask);
+    const f = await refineFakes();
     const { inbox } = f;
     let lost = false;
     f.deps.fetch = async (input, init) => {
@@ -572,12 +583,12 @@ for (const afterDelivery of [false, true]) {
       }
       return inbox.fetch(input, init);
     };
-    await poll(refineConfig, f.deps);
+    await poll(config, f.deps);
     inbox.clock.now += 10 * 60_000;
-    await poll(refineConfig, f.deps);
-    await checkWatches(refineConfig, f.deps);
+    await poll(config, f.deps);
+    await checkWatches(config, f.deps);
     await inbox.queue.deliver();
-    await checkWatches(refineConfig, f.deps);
+    await checkWatches(config, f.deps);
     assert.deepEqual(inbox.responses, [refining]);
     assert.deepEqual(inbox.state(), ['launched']);
     assert.equal(f.argv.filter((args) => args[0] === 'worktree').length, 1);
@@ -588,7 +599,7 @@ for (const afterDelivery of [false, true]) {
 
 for (const accepted of [false, true]) {
   test(`a refine response lost ${accepted ? 'after Cloud Inbox accepts it' : 'before Cloud Inbox accepts it'} is posted once after a restart`, async () => {
-    const first = await fakes(refineTask);
+    const first = await refineFakes();
     const { inbox } = first;
     let lost = false;
     first.deps.fetch = async (input, init) => {
@@ -599,7 +610,7 @@ for (const accepted of [false, true]) {
       }
       return inbox.fetch(input, init);
     };
-    await poll(refineConfig, first.deps);
+    await poll(config, first.deps);
     assert.ok(lost);
     assert.deepEqual(inbox.state(), ['launched']);
     await inbox.queue.deliver();
@@ -607,11 +618,11 @@ for (const accepted of [false, true]) {
     // A new process with the same launches, watches and status files.
     const second = await fakes();
     const restarted: Deps = { ...first.deps, exec: second.deps.exec, fetch: inbox.fetch };
-    await checkWatches(refineConfig, restarted);
+    await checkWatches(config, restarted);
     await inbox.queue.deliver();
     inbox.clock.now += 10 * 60_000;
-    assert.equal(await poll(refineConfig, restarted), false);
-    await checkWatches(refineConfig, restarted);
+    assert.equal(await poll(config, restarted), false);
+    await checkWatches(config, restarted);
     await inbox.queue.deliver();
 
     assert.deepEqual(inbox.responses, [refining]);
@@ -866,7 +877,66 @@ test('an empty queue claims nothing more', async () => {
   assert.deepEqual(f.argv, []);
 });
 
-const valid = JSON.parse(JSON.stringify({ ...config, skill: undefined }));
+test("each poll runs its job with the claim's pool settings, so a change reaches the next launch without a restart", async () => {
+  const f = await fakes({ ...goodTask, description: '[repo=owner/repo] [level=standard]' });
+  await f.inbox.queue.saveSettings({ ...pool, levels: { ...pool.levels, standard: 'GPT-6 Luna' }, skill: 'do-other' });
+  assert.equal(await poll(config, f.deps), true);
+  const create = f.argv.find((args) => args[1] === 'create')!;
+  assert.equal(create[create.indexOf('--model') + 1], 'gpt-6-luna');
+  assert.ok(create.includes(`--prompt=$do-other ABC-123\nDelegated run: nobody is watching this session.`));
+});
+
+test("a creator missing from the claim's allowlist is refused", async () => {
+  const f = await fakes();
+  await f.inbox.queue.saveSettings({ ...pool, allowedCreatorIds: ['someone-else'] });
+  assert.equal(await poll(config, f.deps), true);
+  assert.deepEqual(f.updates, [['error', NOT_ALLOWED]]);
+  assert.ok(!f.argv.some((args) => args[1] === 'create'));
+});
+
+test('with no pool settings saved, a poll takes nothing and logs it once per change, and the job keeps waiting', async () => {
+  const inbox = await realInbox(goodTask, null);
+  const f = await fakes(goodTask, [ok, ok], inbox);
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { if (fields.event === 'claim') logs.push(fields); };
+  f.deps.now = () => 1_800_000_000_000;
+  assert.equal(await poll(config, f.deps), false);
+  assert.equal(await poll(config, f.deps), false);
+  assert.deepEqual(logs, [{ event: 'claim', outcome: 'no-settings' }]);
+  assert.deepEqual(inbox.state(), ['queued']);
+  const status = JSON.parse(readFileSync(f.deps.status, 'utf8'));
+  assert.equal(status.inbox.status, 'ok');
+  assert.deepEqual(status.lastError, { identifier: null, outcome: 'no-settings', time: '2027-01-15T08:00:00.000Z' });
+  const fetch = f.deps.fetch;
+  f.deps.fetch = async (input, init) => {
+    if (!String(input).includes('/jobs/claim')) return fetch(input, init);
+    f.deps.fetch = fetch;
+    throw new Error('offline');
+  };
+  await assert.rejects(() => poll(config, f.deps));
+  assert.equal(await poll(config, f.deps), false);
+  assert.deepEqual(logs, [{ event: 'claim', outcome: 'no-settings' }, { event: 'claim', outcome: 'no-settings' }], 'back from unreachable, no-settings shows again');
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError.outcome, 'no-settings');
+  await inbox.queue.saveSettings(pool);
+  assert.equal(await poll(config, f.deps), true);
+  assert.deepEqual(inbox.state(), ['launched']);
+});
+
+test('a claim whose pool settings would be unsafe in argv is refused before anything launches', async () => {
+  const f = await fakes();
+  const fetch = f.deps.fetch;
+  f.deps.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (!String(input).includes('/jobs/claim')) return response;
+    const claim = await response.json();
+    return Response.json({ ...claim, settings: { ...claim.settings, models: { ...claim.settings.models, 'GPT-6 Luna': { agent: 'codex', model: '--danger' } } } });
+  };
+  await assert.rejects(() => poll(config, f.deps), /cloud-inbox-settings/);
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError.outcome, 'cloud-inbox-settings');
+  assert.deepEqual(f.argv, []);
+});
+
+const valid = { ...config };
 function writeConfig(dir: string, value: unknown, mode = 0o600) {
   const path = join(dir, '.config', 'factory-delegator', 'config.json');
   mkdirSync(join(dir, '.config', 'factory-delegator'), { recursive: true });
@@ -875,33 +945,32 @@ function writeConfig(dir: string, value: unknown, mode = 0o600) {
   return path;
 }
 
-test('the config loads, defaults the skill, and the example has every key', () => {
+test('a config of inboxUrl, bearerSecret and machine loads, and the example has just those keys', () => {
   const dir = mkdtempSync(join(tmpdir(), 'runner-'));
-  assert.equal(loadConfig(writeConfig(dir, valid)).skill, 'do-implement');
-  const exampleKeys = Object.keys(JSON.parse(readFileSync(example, 'utf8'))).sort();
-  assert.deepEqual(exampleKeys, [...Object.keys(config)].sort());
+  assert.deepEqual(loadConfig(writeConfig(dir, valid)), config);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(example, 'utf8'))).sort(), ['bearerSecret', 'inboxUrl', 'machine']);
 });
 
-test('the example loads once its placeholders are filled, with one model at two efforts', () => {
+test('pool settings left in config.json are ignored, and the start log names them without their values', () => {
   const dir = mkdtempSync(join(tmpdir(), 'runner-'));
-  const filled = JSON.parse(readFileSync(example, 'utf8').replace(/<[^>]*>/g, 'x'));
-  const { models, levels } = loadConfig(writeConfig(dir, filled));
-  const [deep, standard] = [models[levels.deep]!, models[levels.standard]!];
-  assert.notEqual(levels.deep, levels.standard);
-  assert.deepEqual([deep.agent, deep.model], [standard.agent, standard.model]);
-  assert.notEqual(deep.effort, standard.effort);
+  const loaded = loadConfig(writeConfig(dir, { ...valid, ...pool, levels: 'not even a map' }));
+  assert.deepEqual({ inboxUrl: loaded.inboxUrl, bearerSecret: loaded.bearerSecret, machine: loaded.machine }, config);
+  const logs: Record<string, string | number>[] = [];
+  logStart(loaded, (fields) => logs.push(fields));
+  assert.deepEqual(logs, [
+    { event: 'config', outcome: 'moved-keys', keys: 'allowedCreatorIds,models,levels,skill,refineRepo' },
+    { event: 'start', outcome: 'ok' },
+  ]);
+  logs.length = 0;
+  logStart(loadConfig(writeConfig(dir, valid)), (fields) => logs.push(fields));
+  assert.deepEqual(logs, [{ event: 'start', outcome: 'ok' }]);
 });
 
 const badConfigs: [string, unknown][] = [
-  ['no allowlist', { ...valid, allowedCreatorIds: undefined }],
-  ['an empty allowlist', { ...valid, allowedCreatorIds: [] }],
-  ['no models', { ...valid, models: undefined }],
-  ['a flag-like model', { ...valid, models: { X: { agent: 'claude', model: '--danger' } } }],
-  ['a bad skill', { ...valid, skill: 'Do Implement' }],
-  ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }],
   ['an http inbox', { ...valid, inboxUrl: 'http://inbox.example' }],
   ['an inbox URL with a query', { ...valid, inboxUrl: 'https://inbox.example/delegator?x=1' }],
   ['no secret', { ...valid, bearerSecret: '' }],
+  ['no machine', { ...valid, machine: undefined }],
 ];
 for (const [label, value] of badConfigs) {
   test(`config with ${label} is refused`, () => {
@@ -910,39 +979,11 @@ for (const [label, value] of badConfigs) {
   });
 }
 
-test("a config edit changes the next launch's level model without a restart", async () => {
-  const path = writeConfig(mkdtempSync(join(tmpdir(), 'runner-')), config);
-  const f = await fakes({ ...goodTask, description: '[repo=owner/repo] [level=standard]' });
-  writeConfig(dirname(dirname(dirname(path))), { ...config, levels: { ...config.levels, standard: 'GPT-6 Luna' } });
-  assert.equal(await handleJob(rereadConfig(config, f.deps, path), f.deps, await f.claim()), 'launched');
-  assert.ok(f.argv[2]!.includes('gpt-6-luna'));
-});
-
-test('an invalid config on reread keeps the last good one and logs once per change, without its value', async () => {
-  const path = writeConfig(mkdtempSync(join(tmpdir(), 'runner-')), config);
-  const logs: Record<string, string | number>[] = [];
-  const f = await fakes();
-  f.deps.log = (fields) => logs.push(fields);
-  const home = dirname(dirname(dirname(path)));
-  writeConfig(home, { ...config, bearerSecret: '' });
-  assert.equal(rereadConfig(config, f.deps, path), config);
-  assert.equal(rereadConfig(config, f.deps, path), config);
-  assert.deepEqual(logs, [{ event: 'config', outcome: 'invalid' }]);
-  writeConfig(home, { ...config, levels: { ...config.levels, light: 'nope' } });
-  rereadConfig(config, f.deps, path);
-  assert.equal(logs.length, 2);
-  writeConfig(home, config);
-  assert.deepEqual(rereadConfig(config, f.deps, path), config);
-  writeConfig(home, { ...config, bearerSecret: '' });
-  rereadConfig(config, f.deps, path);
-  assert.equal(logs.length, 3);
-});
-
 const runner = new URL('./runner.ts', import.meta.url).pathname;
 const exits: [string, (home: string) => void][] = [
   ['missing', () => {}],
   ['too permissive', (home) => writeConfig(home, valid, 0o644)],
-  ['without an allowlist', (home) => writeConfig(home, { ...valid, allowedCreatorIds: undefined })],
+  ['without a machine', (home) => writeConfig(home, { ...valid, machine: '' })],
 ];
 for (const [label, prepare] of exits) {
   test(`the Runner exits non-zero when the config is ${label}`, () => {
@@ -1363,8 +1404,8 @@ for (const [pin, model, id] of [
         return exec(...args);
       };
     }
-    const models = { ...config.models, 'GPT-6 Astra': { agent: 'codex', model: 'gpt-6-astra' } };
-    assert.equal(await handleJob({ ...config, models }, f.deps, await f.claim()), 'launched');
+    const models = { ...pool.models, 'GPT-6 Astra': { agent: 'codex', model: 'gpt-6-astra' } };
+    assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, models } }), 'launched');
     assert.equal(f.argv[2]![f.argv[2]!.indexOf('--model') + 1], id);
     assert.equal(f.updates.at(-1)?.[1], `🛠️ Started ${model} in Orca on \`someone/abc-123-do-the-thing\`.`);
     assert.equal(f.updates.length, pin === 'luna' ? 1 : 2);
@@ -1377,14 +1418,6 @@ for (const pin of ['', ' [model=]']) {
     assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
     assert.ok(f.argv[2]!.includes('gpt-6-luna'));
     assert.equal(f.updates.length, 1);
-  });
-}
-
-for (const levels of [undefined, {}, { ...config.levels, standard: 'unknown' },
-  { ...config.levels, light: 'toString' }]) {
-  test(`config refuses invalid levels: ${JSON.stringify(levels)}`, () => {
-    const dir = mkdtempSync(join(tmpdir(), 'runner-'));
-    assert.throws(() => loadConfig(writeConfig(dir, { ...valid, levels })), /config \`levels/);
   });
 }
 
@@ -1828,7 +1861,7 @@ test('a closeout with its worktree launches do-closeout there with the standard 
 
 test('a Codex closeout gets a dollar prefix and the standard model settings', async () => {
   const f = await closeoutFakes();
-  await handleJob({ ...config, levels: { ...config.levels, standard: 'GPT-6 Luna' } }, f.deps, await f.claim());
+  await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, levels: { ...pool.levels, standard: 'GPT-6 Luna' } } });
   assert.deepEqual(agentLaunches(f.argv), [closeoutArgv('codex', 'gpt-6-luna', 'high', '$')]);
 });
 

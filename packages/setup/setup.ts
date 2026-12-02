@@ -392,15 +392,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
       } else return stop(true, 'No Cloud Inbox chosen.');
     }
     if ('ok' in inbox) return inbox;
-    const example = readJson(join(deps.root, DELEGATOR, 'config.example.json'));
-    // Optional and only a placeholder here: a machine takes decision tickets once it's set by hand.
-    delete example.refineRepo;
-    const user = (await ask('Your Linear user id, so the Runner takes your delegations (ask your agent to call Linear whoami): ')).trim();
-    const models: Record<string, { model: string }> = example.models;
-    for (const [name, settings] of Object.entries(models)) {
-      if (/^<.*>$/.test(settings.model)) settings.model = (await ask(`Model id Orca starts for ${name}: `)).trim();
-    }
-    const config = { ...example, inboxUrl: inbox.url, bearerSecret: inbox.secret, machine: inbox.machine, allowedCreatorIds: [user], models };
+    const config = { inboxUrl: inbox.url, bearerSecret: inbox.secret, machine: inbox.machine };
     mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
     rmSync(`${path}.tmp`, { force: true });
     writeFileSync(`${path}.tmp`, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
@@ -409,7 +401,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
       return stop(false, `The answers don't make a valid config (${(error as Error).message.replace(`${path}.tmp`, 'it')}). Nothing was saved; rerun to try again.`);
     }
     renameSync(`${path}.tmp`, path);
-    deps.print(`runner: saved its config to ${path}.`);
+    deps.print(`runner: saved its config to ${path}. Pool settings (who may delegate, models, levels) live in Cloud Inbox: from packages/delegator, upload them with npm run inbox -- settings import, and check them with npm run inbox -- settings show.`);
   }
   try { loadConfig(path); } catch (error) {
     return stop(false, `The existing config isn't valid (${(error as Error).message}). Fix it to match config.example.json, or move it aside, then rerun. Setup never overwrites it.`);

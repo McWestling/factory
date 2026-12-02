@@ -1,13 +1,16 @@
 // The Cloud Inbox Worker: routes /install, /callback, /status and /disconnect to the one
 // Durable Object, which holds the Delegator app's Linear install, token, shared job
-// queue and pool status. /webhook, the Runner API, /issues/states and /pool are handled in routes.ts.
+// queue, pool status and pool settings. /webhook, the Runner API, /issues/states, /pool and /settings are handled in routes.ts;
+// the owner page at / and its WorkOS sign-in under /auth/ in page.ts.
 
 import { DurableObject } from 'cloudflare:workers';
 import type { JobKind, Outcome, UpdateType } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
-import { AppAuth, isAdmin, readConfig, type InstallResult } from './auth.ts';
+import type { PoolSettings } from '../settings.ts';
+import { AppAuth, isOwner, readConfig, type InstallResult } from './auth.ts';
+import { handlePage } from './page.ts';
 import { JobQueue, type AgentEvent, type DelegatedEvent, type MergeEvent, type Snapshot } from './queue.ts';
-import { BASE_PATH, handleRunner, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
+import { BASE_PATH, handleRunner, handleSettings, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
 
 interface Env {
   MACHINE: DurableObjectNamespace<Machine>;
@@ -20,6 +23,9 @@ interface Env {
   VIEWERS?: string;
   /** Optional: lets the PR check read private repos. */
   GITHUB_TOKEN?: string;
+  /** Optional, together: WorkOS AuthKit sign-in for the owner page. */
+  WORKOS_API_KEY?: string;
+  WORKOS_CLIENT_ID?: string;
 }
 
 /**
@@ -61,12 +67,16 @@ export default {
       report: (machine, snapshot) => stub.report(machine, snapshot),
       pool: (names) => stub.pool(names),
       states: (identifiers) => stub.states(identifiers),
+      settings: () => stub.settings(),
+      saveSettings: (settings) => stub.saveSettings(settings),
     };
     if (url.pathname === '/webhook' && request.method === 'POST') return handleWebhook(request, config, inbox);
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
+    if (route === 'settings' && !rest.length) return handleSettings(request, config, inbox);
+    if (url.pathname === '/' || route === 'auth') return handlePage(request, config, inbox);
 
     if (!rest.length && ((route === 'status' && request.method === 'GET') || (route === 'disconnect' && request.method === 'POST'))) {
-      if (!isAdmin(request, config.adminSecret)) return text(401, 'Owner authentication required.');
+      if (!await isOwner(request, config)) return text(401, 'Owner authentication required.');
       try {
         if (route === 'status') return Response.json(await stub.status(), { headers: { 'Cache-Control': 'no-store' } });
         await stub.disconnect();
@@ -83,7 +93,7 @@ export default {
     const redirectUri = `${url.origin}${BASE_PATH}/callback`;
 
     if (route === 'install') {
-      const location = await stub.startInstall(redirectUri, isAdmin(request, config.adminSecret));
+      const location = await stub.startInstall(redirectUri, await isOwner(request, config));
       if (!location) {
         log({ event: 'install', outcome: 'unauthorized' });
         return text(401, 'Installation requires the admin secret.', { 'WWW-Authenticate': 'Basic realm="cloud-inbox"' });
@@ -159,4 +169,8 @@ export class Machine extends DurableObject<Env> {
   pool(names: string[]) { return this.#jobs.pool(names); }
 
   states(identifiers: string[]) { return this.#jobs.states(identifiers); }
+
+  settings() { return this.#jobs.settings(); }
+
+  saveSettings(settings: PoolSettings) { return this.#jobs.saveSettings(settings); }
 }

@@ -28,9 +28,9 @@ Level words are case-insensitive. A missing or unknown level is refused even whe
 - Pins are never refused. If a pin is unknown or ambiguous, the Runner first posts a thought naming the attempted pin, fallback level and model, then launches the level's model. The started thought names the model actually launched.
 - The parser does not read the retired fenced metadata format or fall back to it.
 
-## Runner config
+## Pool settings
 
-Each machine keeps a `models` map from model names to agent, model identifier and optional effort settings. A required `levels` map selects a configured model for each level:
+The pool's settings, which Cloud Inbox keeps and sends with every claim, hold a `models` map from model names to agent, model identifier and optional effort settings. A required `levels` map selects a configured model for each level:
 
 ```json
 {
@@ -46,11 +46,11 @@ To run one model at more than one effort, give it one `models` entry per effort 
 
 Luna always launches with at least `high` effort, including when pinned: missing or lower effort is raised to `high`; `xhigh` and `max` are preserved. This minimum applies regardless of level.
 
-All three keys are required, and every value must name a key in `models`. Invalid mappings stop the Runner at config load. See `packages/delegator/config.example.json` for a complete example.
+All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/delegator/settings.example.json` for a complete example.
 
-The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that Runner config's optional `skill` key selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Delegator prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
+The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Delegator prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
 
-The optional `refineRepo` key names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that refine launches run in. Setup leaves it out; set it by hand on a machine that should take decision tickets.
+The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that refine launches run in. Leave it out to refuse decision tickets.
 
 ## Refine launches
 
@@ -70,7 +70,7 @@ Each refusal names the field and what was expected:
 
 - `level`: expected a `[level=…]` tag with light, standard or deep.
 - `repo`: expected a `[repo=owner/name]` tag matching `^[\w.-]+/[\w.-]+$`.
-- `refineRepo`: a refine launch on a machine without the `refineRepo` config key.
+- `refineRepo`: a refine launch while the pool settings have no `refineRepo`.
 - At pickup, the Runner requires exactly one matching GitHub checkout from `orca repo list --json`; missing or ambiguous registrations refuse dispatch.
 
 Runtime and launch failures are handled separately by the Runner.

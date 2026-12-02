@@ -1,12 +1,16 @@
 // What the Runner and Cloud Inbox agree on. Both import it, so a change here reaches both sides.
 
 import type { Claim, LaunchEvidence } from './job.ts';
+import type { PoolSettings } from './settings.ts';
 
 /**
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
+
+/** `POST /jobs/claim`'s job: the claim and the pool settings to run it with. With no settings saved, it answers 409 `{error: 'no-settings'}`. */
+export type ClaimedJob = Claim & { settings: PoolSettings };
 
 /** Linear agent session statuses: an ended session gets no more activities. */
 export const ENDED_STATUSES: readonly string[] = ['complete', 'error', 'stopped'];

@@ -3,7 +3,8 @@
 
 import { CONTRACT_VERSION, JOB_KINDS, type JobKind, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
-import { hex, sha256, timingSafeEqual, type Config } from './auth.ts';
+import { parseSettings } from '../settings.ts';
+import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
 import { MAX_UPDATE_CHARS, type AgentEvent, type DelegatedEvent, type JobQueue, type MergeEvent, type Refusal, type Snapshot } from './queue.ts';
 
 const TIMESTAMP_WINDOW_MS = 60_000;
@@ -13,6 +14,8 @@ export const MAX_WEBHOOK_BYTES = 1024 * 1024;
 const MAX_UPDATE_BYTES = 16 * 1024;
 /** Far above a Runner's `status.json`, which keeps ten recent jobs. */
 const MAX_SNAPSHOT_BYTES = 64 * 1024;
+/** Far above any pool's settings. */
+const MAX_SETTINGS_BYTES = 64 * 1024;
 /** Room for a Mac's few hundred worktrees. */
 const MAX_IDENTIFIERS = 1000;
 /** Room for `MAX_IDENTIFIERS` identifiers in JSON. */
@@ -32,7 +35,7 @@ export function underBasePath(request: Request): Request | null {
 }
 
 /** The shared queue, as the Durable Object exposes it. */
-export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states'>;
+export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'saveSettings'>;
 
 // Logs ids and outcomes only: never bodies, headers, tokens or state.
 export const log = (fields: Record<string, string>) => console.log(JSON.stringify(fields));
@@ -297,9 +300,15 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
   if (method === 'POST' && route === 'jobs' && id === 'claim' && op === undefined) {
     // Absent or unknown kinds claim delegations, as Runners did before closeout jobs.
     const asked = (url.searchParams.get('kinds') ?? '').split(',').filter((kind): kind is JobKind => JOB_KINDS.includes(kind as JobKind));
+    // Without settings a Runner can't take a job, so the job keeps waiting. Settings are never removed, only replaced.
+    const settings = await inbox.settings();
+    if (!settings) {
+      log({ event: 'claim', machine, outcome: 'no-settings' });
+      return Response.json({ error: 'no-settings' }, { status: 409 });
+    }
     const job = await inbox.claim(machine, asked.length ? [...new Set(asked)] : undefined);
     log({ event: 'claim', machine, outcome: job ? 'claimed' : 'empty', ...(job && { session: job.sessionId }) });
-    return job ? Response.json(job) : new Response(null, { status: 204 });
+    return job ? Response.json({ ...job, settings }) : new Response(null, { status: 204 });
   }
   const operation = `${method} ${op}`;
   const known = ['GET task', 'GET watch', 'POST updates', 'POST pull-request', 'POST launched', 'POST failed'];
@@ -342,4 +351,29 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
   if (typeof result === 'string') return refused(result);
   done('ok');
   return Response.json(result);
+}
+
+/** The owner's `GET /settings` and `PUT /settings`: the pool settings every claim carries. */
+export async function handleSettings(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'saveSettings'>, now = Date.now()) {
+  if (!await isOwner(request, config, now)) {
+    log({ event: 'settings', outcome: 'unauthorized' });
+    return text(401, 'Owner authentication required.', { 'WWW-Authenticate': 'Basic' });
+  }
+  if (request.method === 'GET') {
+    const settings = await inbox.settings();
+    return settings ? Response.json(settings, { headers: { 'Cache-Control': 'no-store' } }) : text(404, 'No settings saved yet');
+  }
+  if (request.method !== 'PUT') return text(405, 'Method not allowed', { Allow: 'GET, PUT' });
+  const raw = await readBounded(request, MAX_SETTINGS_BYTES);
+  if (!raw) return text(413, 'Payload too large');
+  let settings;
+  try {
+    settings = parseSettings(JSON.parse(new TextDecoder().decode(raw)));
+  } catch (error) {
+    log({ event: 'settings', outcome: 'invalid' });
+    return text(400, error instanceof SyntaxError ? 'settings must be valid JSON' : (error as Error).message);
+  }
+  await inbox.saveSettings(settings);
+  log({ event: 'settings', outcome: 'saved' });
+  return new Response(null, { status: 204 });
 }

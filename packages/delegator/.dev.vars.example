@@ -9,3 +9,6 @@ MACHINES='{"example-machine":"replace-with-at-least-32-random-characters"}'
 VIEWERS='{}'
 # Optional: a fine-grained token with read-only Pull requests access, for private repos.
 # GITHUB_TOKEN="replace-me"
+# Optional, together: WorkOS AuthKit sign-in for the owner page. `npm run inbox -- workos` sets both.
+# WORKOS_API_KEY="sk_replace-me"
+# WORKOS_CLIENT_ID="client_replace-me"

@@ -129,25 +129,101 @@ func poolLines(json: Data) -> [String]? {
     return machines + [waiting]
 }
 
-/// The Models section's choices: `config.json`'s model names and the one each level uses. Nil when the config has neither.
-struct ModelRouting: Equatable {
-    let models: [String]
-    let levels: [String: String]
+/// One row of the Runner's `--list-finished-worktrees` or `--remove-finished-worktrees` output.
+struct FinishedWorktree: Decodable {
+    let name: String
+    let repo: String
+    let outcome: String?
+    let reason: String?
+
+    var line: String { repo.isEmpty ? name : "\(repo) · \(name)" }
 }
 
-func modelRouting(json: Data) -> ModelRouting? {
-    guard let config = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-          let models = config["models"] as? [String: Any], !models.isEmpty,
-          let levels = config["levels"] as? [String: String] else { return nil }
-    return ModelRouting(models: models.keys.sorted(), levels: levels)
+/// What a click on Clear finished worktrees shows once the list mode ends.
+enum ClearList: Equatable {
+    case confirm(title: String, lines: [String])
+    case nothing
+    case failed(String)
+
+    var title: String {
+        switch self {
+        case .confirm(let title, _): title
+        case .nothing: "Nothing to clear"
+        case .failed: "Couldn't clear finished worktrees"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .confirm: "Each one's archive script runs first, and its local branch is deleted only if it merged."
+        case .nothing: "No worktree on this Mac belongs to a finished issue."
+        case .failed(let reason): reason
+        }
+    }
 }
 
-/// `config.json` with only `levels.<level>` set to a configured model; every other key is kept. Nil when that can't be done.
-func settingLevel(_ level: String, to model: String, in json: Data) -> Data? {
-    guard var config = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-          let models = config["models"] as? [String: Any], models[model] != nil,
-          var levels = config["levels"] as? [String: Any] else { return nil }
-    levels[level] = model
-    config["levels"] = levels
-    return try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+/// The list mode's stdout, or its error when it exited non-zero, as the dialog to show.
+func clearList(output: String, error: String) -> ClearList {
+    guard error.isEmpty else { return .failed(clearProblem(error)) }
+    guard let list = try? JSONDecoder().decode([FinishedWorktree].self, from: Data(output.utf8)) else {
+        return .failed("The Runner sent no worktree list.")
+    }
+    if list.isEmpty { return .nothing }
+    return .confirm(title: "Clear \(list.count) finished worktree\(list.count == 1 ? "" : "s")?", lines: list.map(\.line))
+}
+
+/// The Runner says `factory-runner: <reason>; nothing removed` when Orca or Cloud Inbox can't answer.
+private func clearProblem(_ error: String) -> String {
+    let reasons = ["cloud-inbox-unreachable": "Can't reach Cloud Inbox.", "orca-unreachable": "Can't reach Orca."]
+    guard let match = error.firstMatch(of: #/^factory-runner: (.+); nothing removed$/#) else { return error }
+    return "\(reasons[String(match.1)] ?? "\(match.1).") Nothing was removed."
+}
+
+/// What the app shows when the remove mode ends.
+struct ClearOutcome: Equatable {
+    let title: String
+    let detail: String
+}
+
+/// The remove mode's stdout, or its error when it exited non-zero: the removed and failed counts, then why each failure failed.
+func clearOutcome(output: String, error: String) -> ClearOutcome {
+    guard error.isEmpty, let results = try? JSONDecoder().decode([FinishedWorktree].self, from: Data(output.utf8)) else {
+        let list = clearList(output: output, error: error)
+        return ClearOutcome(title: list.title, detail: list.detail)
+    }
+    let count = { (outcome: String) in results.filter { $0.outcome == outcome }.count }
+    let removed = count("removed"), kept = count("kept")
+    let failures = results.filter { $0.outcome == "failed" }.map { "\($0.line): \($0.reason ?? "unknown")" }
+    return ClearOutcome(
+        title: "Removed \(removed) worktree\(removed == 1 ? "" : "s"), \(failures.count) failed",
+        detail: ((kept == 0 ? [] : ["Kept \(kept) that \(kept == 1 ? "is" : "are") no longer finished."]) + failures).joined(separator: "\n"))
+}
+
+/// runner.log's `worktrees-cleared` entry: one run of the remove mode.
+struct ClearedRun: Decodable, Equatable {
+    let removed: Int
+    let kept: Int
+    let failed: Int
+    let time: String
+}
+
+/// The latest `worktrees-cleared` entry in runner.log's text; entries from before the counts were numbers are skipped.
+func lastClearedRun(log: Data) -> ClearedRun? {
+    struct Entry: Decodable { let outcome: String? }
+    for line in log.split(separator: UInt8(ascii: "\n")).reversed() {
+        guard (try? JSONDecoder().decode(Entry.self, from: line))?.outcome == "worktrees-cleared",
+              let run = try? JSONDecoder().decode(ClearedRun.self, from: line) else { continue }
+        return run
+    }
+    return nil
+}
+
+/// The Recent menu: the Runner's recent jobs and the last clearing run, oldest first.
+func recentLines(_ recent: [RunnerSnapshot.Outcome], cleared: ClearedRun?, now: Date) -> [String] {
+    var rows = recent.map { (time: isoDate($0.time) ?? .distantPast, line: recentLine($0, now: now)) }
+    if let cleared {
+        rows.append((isoDate(cleared.time) ?? .distantPast,
+                     "Cleared worktrees · \(cleared.removed) removed, \(cleared.kept) kept, \(cleared.failed) failed · \(relativeTime(cleared.time, now: now))"))
+    }
+    return rows.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element.line)
 }

@@ -1,8 +1,11 @@
 // Operator tooling only: Linear access/refresh tokens never leave the Worker.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { parseSettings } from '../settings.ts';
 import { readConfig, sha256, type Config } from './auth.ts';
 
 type State = Partial<Record<'accountId' | 'name' | 'machine' | 'orgId' | 'adminSecret' | 'bearerSecret' |
@@ -180,6 +183,23 @@ export async function githubToken(file: string, io: SetupIO): Promise<void> {
 }
 
 /**
+ * Stores the WorkOS API key and Client ID as Worker secrets in one upload, so Cloud Inbox
+ * never sees one without the other. Neither goes in the checkpoint.
+ */
+export async function workos(file: string, io: SetupIO): Promise<void> {
+  const state = await load(file);
+  validate(state);
+  if (!state.uploaded) throw new Error('Run setup first.');
+  const apiKey = (await io.ask('workosApiKey', 'WorkOS API key (sk_…)', true)).trim();
+  const clientId = (await io.ask('workosClientId', 'WorkOS Client ID (client_…)', true)).trim();
+  if (!apiKey.startsWith('sk_')) throw new Error('That is not a WorkOS API key; it starts with sk_. Rerun workos.');
+  if (!clientId.startsWith('client_')) throw new Error('That is not a WorkOS Client ID; it starts with client_. Rerun workos.');
+  const flags = await wranglerConfig(file, state);
+  await io.command(['secret', 'bulk', ...flags], JSON.stringify({ WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: clientId }));
+  io.say(`Stored. Sign in at ${state.origin}/delegator/ once WorkOS lists ${state.origin}/delegator/auth/callback as a redirect URI.`);
+}
+
+/**
  * Issues a viewer secret, which reads the pool and nothing else, and prints it once.
  * Cloud Inbox and the checkpoint keep only its hash. Reusing a name replaces that viewer.
  */
@@ -198,6 +218,33 @@ export async function viewer(file: string, name: string, io: SetupIO): Promise<v
   await setup(file, io);
   io.say(`Viewer ${name}: ${secret}`);
   io.say('This is the only time it is shown. It reads GET /delegator/pool and nothing else.');
+}
+
+/**
+ * `settings import [file]` uploads the pool settings from a Runner config (only its five pool keys)
+ * with the owner password; `settings show` prints what Cloud Inbox holds.
+ */
+export async function poolSettings(file: string, args: string[], say: (message: string) => void, request: typeof fetch = fetch): Promise<void> {
+  const [action, source = join(homedir(), '.config/factory-delegator/config.json')] = args;
+  if (action !== 'import' && action !== 'show') throw new Error('Use settings import [file] or settings show.');
+  let body: string | undefined;
+  if (action === 'import') {
+    let raw: unknown;
+    try { raw = JSON.parse(await readFile(source, 'utf8')); } catch { throw new Error(`Cannot read ${source} as JSON.`); }
+    // Checked here too, so a bad file names its key before anything is sent; it keeps only the five keys.
+    body = JSON.stringify(parseSettings(raw));
+  }
+  const state = await load(file);
+  const config = validate(state);
+  if (!state.uploaded || !state.origin) throw new Error('Run setup first.');
+  const response = await request(`${state.origin}/delegator/settings`, {
+    method: body ? 'PUT' : 'GET', body, signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: `Basic ${Buffer.from(`owner:${config.adminSecret}`).toString('base64')}`, 'Content-Type': 'application/json' },
+  });
+  if (action === 'show' && response.status === 404) throw new Error('No pool settings saved yet. Run settings import.');
+  // Cloud Inbox's own refusals name a key, never a value.
+  if (!response.ok) throw new Error(`Cloud Inbox refused the settings (${response.status}): ${(await response.text()).slice(0, 200)}`);
+  say(body ? 'Uploaded pool settings. Every Runner uses them from its next claim.' : JSON.stringify(await response.json(), null, 2));
 }
 
 async function main() {
@@ -231,11 +278,11 @@ async function main() {
     });
     return;
   }
-  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'viewer') {
+  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'workos' || action === 'viewer') {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
     try {
       const run = action === 'viewer' ? (f: string, io: SetupIO) => viewer(f, process.argv[3] ?? '', io)
-        : { setup, credentials, 'github-token': githubToken }[action];
+        : { setup, credentials, 'github-token': githubToken, workos }[action];
       await run(file, { command, open, say: console.log, async ask(_key, label, secret) {
         if (!secret) return rl.question(`${label}: `);
         // Disable terminal echo while reading credentials; never put them in argv or logs.
@@ -252,7 +299,8 @@ async function main() {
     } finally { rl.close(); }
     return;
   }
-  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, viewer <name>, update, connect, reconnect, status or disconnect.');
+  if (action === 'settings') return poolSettings(file, process.argv.slice(3), console.log);
+  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, workos, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');
