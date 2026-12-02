@@ -225,8 +225,8 @@ func recentLines(_ recent: [RunnerSnapshot.Outcome], cleared: ClearedRun?, now: 
     return rows.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element.line)
 }
 
-/// The Cloud Inbox settings page URL (`inboxUrl` with a single trailing slash), or nil when missing or not an https URL.
-func settingsURL(inbox: String?) -> URL? {
+/// The Cloud Inbox base URL with a single trailing slash, or nil unless https with a host and no credentials, query or fragment.
+func inboxURL(_ inbox: String?) -> URL? {
     guard let raw = inbox?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
           var components = URLComponents(string: raw),
           components.scheme?.lowercased() == "https",
@@ -236,11 +236,4 @@ func settingsURL(inbox: String?) -> URL? {
     while components.path.hasSuffix("/") { components.path.removeLast() }
     components.path.append("/")
     return components.url
-}
-
-/// The Cloud Inbox settings page URL from a Runner `config.json` file, or nil when absent or invalid.
-func settingsURL(configJSON: Data?) -> URL? {
-    guard let configJSON,
-          let config = try? JSONSerialization.jsonObject(with: configJSON) as? [String: Any] else { return nil }
-    return settingsURL(inbox: config["inboxUrl"] as? String)
 }

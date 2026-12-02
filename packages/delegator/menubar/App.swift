@@ -162,8 +162,8 @@ private final class PoolModel: ObservableObject {
     @Published var fetchedAt: Date?
     /// Why the last fetch failed; nil after a success.
     @Published var problem: String?
-    /// Cloud Inbox settings page URL (`inboxUrl` with a trailing slash), or nil when no inbox is configured.
-    @Published var settingsPage: URL? = settingsURL(configJSON: try? Data(contentsOf: configFile))
+    /// Cloud Inbox settings page URL (from the Keychain viewer item or Runner config), or nil when no inbox is configured.
+    @Published var settingsPage: URL?
     private var fetching = false
 
     /// The last result, with its time once a later fetch has failed; otherwise why there's none.
@@ -242,7 +242,7 @@ private enum AppCommands {
         var keychainInbox: URL?
         if let (item, error) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService]), error.isEmpty,
            let comment = item.firstMatch(of: #/"icmt"<blob>="([^"]+)"/#)?.1,
-           let url = settingsURL(inbox: String(comment)) {
+           let url = inboxURL(String(comment)) {
             keychainInbox = url
             if let (secret, secretError) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService, "-w"]),
                secretError.isEmpty {
@@ -251,7 +251,7 @@ private enum AppCommands {
         }
         if let data = try? Data(contentsOf: configFile),
            let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let url = settingsURL(inbox: config["inboxUrl"] as? String) {
+           let url = inboxURL(config["inboxUrl"] as? String) {
             return (url, config["bearerSecret"] as? String)
         }
         return (keychainInbox, nil)
