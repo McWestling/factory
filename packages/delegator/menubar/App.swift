@@ -358,6 +358,7 @@ private struct RunnerMenu: View {
     /// This Mac's Runner: its state, current job, PR watches, last error and recent jobs.
     @ViewBuilder private var local: some View {
         Text(runner.state.line)
+        if let notice = runner.status.snapshot?.notice { Text(notice) }
         if let current = runner.status.snapshot?.current {
             Section("Current job") {
                 Text(current.identifier)

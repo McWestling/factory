@@ -1,7 +1,7 @@
 // Cloud Inbox's webhook route and Runner API. The Worker hands each request here with
 // a way to reach the shared queue, so `node:test` can drive the whole route.
 
-import { JOB_KINDS, type JobKind, type UpdateType } from '../contract.ts';
+import { CONTRACT_VERSION, JOB_KINDS, type JobKind, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
 import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
@@ -230,6 +230,13 @@ async function readIdentifiers(request: Request): Promise<string[] | 'too-large'
  * only from the job, never from the request.
  */
 export async function handleRunner(request: Request, config: Config, inbox: Inbox) {
+  const response = await answerRunner(request, config, inbox);
+  // Every answer carries the contract version, so a Runner can tell when it's behind or ahead.
+  response.headers.set('Factory-Contract-Version', String(CONTRACT_VERSION));
+  return response;
+}
+
+async function answerRunner(request: Request, config: Config, inbox: Inbox): Promise<Response> {
   const header = request.headers.get('Authorization') ?? '';
   const secret = header.startsWith('Bearer ') ? header.slice(7) : '';
   let machine: string | undefined;
