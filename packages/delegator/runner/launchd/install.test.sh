@@ -54,6 +54,7 @@ case "$cli_runner" in "$root"/*) exit 1 ;; esac
 for file in runner/runner.ts runner/launchd/install.sh runner/launchd/runner.plist job.ts parse-issue.ts settings.ts contract.ts; do
   [ -f "$app/Contents/Resources/$file" ]
 done
+[ "$(cat "$app/Contents/Resources/checkout")" = "$root" ]
 HOME="$tmp/home" PATH="$tmp/bin:$PATH" FACTORY_LAUNCHD_RENDER_ONLY=1   sh "$app/Contents/Resources/runner/launchd/install.sh" --install-runner
 bundled_runner=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' "$plist")
 [ "$bundled_runner" = "$cli_runner" ]

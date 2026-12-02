@@ -20,6 +20,8 @@ export type SetupDeps = UpkeepDeps & {
   verify: boolean;
   /** Shows the read-root chooser even when the suggestion is already granted. */
   readRoots: boolean;
+  /** Only refreshes an installed Runner. The Runner runs setup this way to update itself, where no agent CLI or `gh` is on PATH. */
+  runnerOnly?: boolean;
   /** Asks the person at the terminal, hiding the answer when it's secret; null when nobody is there. */
   ask: ((question: string, secret?: boolean) => Promise<string>) | null;
   /** Stores the menu bar app's Cloud Inbox URL and viewer secret in the login Keychain, replacing any earlier pair. */
@@ -476,10 +478,29 @@ export const keychain: SetupDeps['keychain'] = (url, secret) => new Promise((don
   child.stdin.end(`add-generic-password -U -s ${POOL_SERVICE} -a viewer -j "${url}" -w "${secret}"\n`);
 });
 
+async function relaunchMenu(deps: SetupDeps) {
+  if (!existsSync(join(deps.home, 'Applications/Factory Runner.app'))) return;
+  try {
+    await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
+  } catch {
+    deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
+  }
+}
+
 /** Runs setup and returns the exit code: 0 only when every step passed, and with --verify every live check too. */
 export async function setup(deps: SetupDeps): Promise<number> {
   if (deps.platform !== 'darwin') { deps.print('setup: refused. Factory setup supports macOS only. Nothing was changed.'); return 1; }
   return withLock(deps, async () => {
+    if (deps.runnerOnly) {
+      try { await source(deps); } catch (error) {
+        deps.print(`source: refused. ${(error as Error).message} Nothing was changed.`);
+        return 1;
+      }
+      const result = await updateRunner(deps);
+      deps.print(result.line);
+      if (result.ok) await relaunchMenu(deps);
+      return result.ok ? 0 : 1;
+    }
     const found = deps.agents.length ? deps.agents
       : (await Promise.all(Object.entries(AGENTS).map(([name, agent]) => deps.exec(agent.bin, ['--version'], 30_000).then(() => name, () => null)))).filter((name) => name !== null);
     // A `.previous` bundle alone is an update interrupted mid-swap, which the updater restores.
@@ -508,13 +529,7 @@ export async function setup(deps: SetupDeps): Promise<number> {
     }
     results.push(runner ? await updateRunner(deps) : await offerRunner(deps).catch((error: Error) => ({ ok: false, line: `runner: not installed (${error.message}).` })));
     deps.print(results.at(-1)!.line);
-    if (runner && results.at(-1)!.ok && existsSync(join(deps.home, 'Applications/Factory Runner.app'))) {
-      try {
-        await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
-      } catch {
-        deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
-      }
-    }
+    if (runner && results.at(-1)!.ok) await relaunchMenu(deps);
     for (const result of await readRoots(deps, found)) { results.push(result); deps.print(result.line); }
     if (deps.verify) for (const name of found) { results.push(await verify(deps, name)); deps.print(results.at(-1)!.line); }
     else deps.print('live checks: skipped. Run npm run setup -- --verify to run them.');
@@ -522,10 +537,11 @@ export async function setup(deps: SetupDeps): Promise<number> {
   });
 }
 
-/** Splits the command line into agent names and the --verify / --read-roots flags, in any order. */
+/** Splits the command line into agent names and the --verify / --read-roots / --runner-only flags, in any order. */
 export function cliArgs(args: string[]) {
-  const { values, positionals } = parseArgs({ args, options: { verify: { type: 'boolean', default: false }, 'read-roots': { type: 'boolean', default: false } }, allowPositionals: true });
-  return { agents: positionals, verify: values.verify, readRoots: values['read-roots'] };
+  const { values, positionals } = parseArgs({ args, options: { verify: { type: 'boolean', default: false }, 'read-roots': { type: 'boolean', default: false },
+    'runner-only': { type: 'boolean', default: false } }, allowPositionals: true });
+  return { agents: positionals, verify: values.verify, readRoots: values['read-roots'], runnerOnly: values['runner-only'] };
 }
 
 /** Runs a command with stdin closed, so agent CLIs never wait for input. */

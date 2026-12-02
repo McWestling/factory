@@ -92,7 +92,7 @@ One command sets up or refreshes Factory on a Mac: `npm run setup`, from a clean
 - With `--verify`, it starts each agent fresh to confirm Linear’s MCP `whoami` answers and every skill is discoverable. These live checks cost model usage, so setup skips them without the flag and says so; it then passes once the configuration is written. Antigravity’s check runs `agy` allowed only that one call, and skips the supporting skills.
 - With Antigravity chosen, it reminds you to set Antigravity’s permission choice in Orca to Auto or Full access, so delegated runs don’t stop to ask. Setup can’t read that setting.
 
-It exits non-zero until every step passes; at a terminal, it waits for each fix to a live check and checks again. Declining the Runner leaves it and Cloud Inbox untouched, and setup still passes. Setup relaunches the menu bar app after a successful Runner install or update.
+It exits non-zero until every step passes; at a terminal, it waits for each fix to a live check and checks again. Declining the Runner leaves it and Cloud Inbox untouched, and setup still passes. Setup relaunches the menu bar app after a successful Runner install or update. Once installed, the Runner also [updates itself](packages/delegator/README.md#the-runner-updates-itself) when Cloud Inbox moves to a newer contract version.
 
 
 ## Contributing
