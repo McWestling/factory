@@ -162,6 +162,8 @@ private final class PoolModel: ObservableObject {
     @Published var fetchedAt: Date?
     /// Why the last fetch failed; nil after a success.
     @Published var problem: String?
+    /// Cloud Inbox settings page URL (`inboxUrl` with a trailing slash), or nil when no inbox is configured.
+    @Published var settingsPage: URL? = settingsURL(configJSON: try? Data(contentsOf: configFile))
     private var fetching = false
 
     /// The last result, with its time once a later fetch has failed; otherwise why there's none.
@@ -188,9 +190,15 @@ private final class PoolModel: ObservableObject {
         guard !fetching else { return }
         fetching = true
         Task.detached(priority: .utility) { [weak self] in
-            let result = await AppCommands.fetchPool()
+            let access = AppCommands.poolAccess()
+            await self?.updateSettingsPage(access.inbox)
+            let result = await AppCommands.fetchPool(access: access)
             await self?.finish(result)
         }
+    }
+
+    private func updateSettingsPage(_ url: URL?) {
+        if settingsPage != url { settingsPage = url }
     }
 
     private func finish(_ result: Result<[String], PoolProblem>) {
@@ -210,8 +218,10 @@ private struct PoolProblem: Error { let message: String }
 
 private enum AppCommands {
     /// Reads `GET /pool` with the viewer secret setup stored in the Keychain, or on a Runner Mac the Runner's own secret.
-    static func fetchPool() async -> Result<[String], PoolProblem> {
-        guard let (inbox, secret) = poolAccess() else { return .failure(PoolProblem(message: "Not set up. Run npm run setup.")) }
+    static func fetchPool(access: (inbox: URL?, secret: String?)) async -> Result<[String], PoolProblem> {
+        guard let inbox = access.inbox, let secret = access.secret else {
+            return .failure(PoolProblem(message: "Not set up. Run npm run setup."))
+        }
         var request = URLRequest(url: inbox.appending(path: "pool"), timeoutInterval: 15)
         request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         let session = URLSession(configuration: .ephemeral)
@@ -226,18 +236,25 @@ private enum AppCommands {
         }
     }
 
+    /// Reads the Cloud Inbox URL and secret from the Keychain viewer item, or else the Runner's config.
     /// `security` created the Keychain item, so it reads it without a prompt; the secret stays in memory.
-    private static func poolAccess() -> (URL, String)? {
-        if let (secret, error) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService, "-w"]), error.isEmpty,
-           let (item, _) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService]),
-           let comment = item.firstMatch(of: #/"icmt"<blob>="([^"]+)"/#)?.1, let url = URL(string: String(comment)) {
-            return (url, secret.trimmingCharacters(in: .newlines))
+    static func poolAccess() -> (inbox: URL?, secret: String?) {
+        var keychainInbox: URL?
+        if let (item, error) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService]), error.isEmpty,
+           let comment = item.firstMatch(of: #/"icmt"<blob>="([^"]+)"/#)?.1,
+           let url = settingsURL(inbox: String(comment)) {
+            keychainInbox = url
+            if let (secret, secretError) = runWithOutput("/usr/bin/security", ["find-generic-password", "-s", poolService, "-w"]),
+               secretError.isEmpty {
+                return (url, secret.trimmingCharacters(in: .newlines))
+            }
         }
-        guard let data = try? Data(contentsOf: configFile),
-              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let inbox = (config["inboxUrl"] as? String).flatMap(URL.init(string:)),
-              let secret = config["bearerSecret"] as? String else { return nil }
-        return (inbox, secret)
+        if let data = try? Data(contentsOf: configFile),
+           let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let url = settingsURL(inbox: config["inboxUrl"] as? String) {
+            return (url, config["bearerSecret"] as? String)
+        }
+        return (keychainInbox, nil)
     }
 
     /// Runs the bundled `runner.ts` in a login shell, as the installer does, so `node` and `orca` are on PATH: its stdout,
@@ -341,11 +358,17 @@ private struct RunnerMenu: View {
             Button("Open config") { runner.open(configFile) }
             if runner.runnerInstalled {
                 Button("Open reports") { runner.open(URL(string: "http://127.0.0.1:8765/")!) }
-                Button(runner.clearing ? "Clearing finished worktrees…" : "Clear finished worktrees") { runner.clearFinishedWorktrees() }
-                    .disabled(runner.clearing)
             }
-            Divider()
         }
+        Button("Open Settings…") {
+            if let url = pool.settingsPage { runner.open(url) }
+        }
+        .disabled(pool.settingsPage == nil)
+        if runner.runnerInstalled {
+            Button(runner.clearing ? "Clearing finished worktrees…" : "Clear finished worktrees") { runner.clearFinishedWorktrees() }
+                .disabled(runner.clearing)
+        }
+        Divider()
         Toggle("Start at login", isOn: Binding(
             get: { runner.loginEnabled },
             set: { runner.run($0 ? "--enable-app-login" : "--disable-app-login") }
