@@ -183,6 +183,23 @@ export async function githubToken(file: string, io: SetupIO): Promise<void> {
 }
 
 /**
+ * Stores the WorkOS API key and Client ID as Worker secrets in one upload, so Cloud Inbox
+ * never sees one without the other. Neither goes in the checkpoint.
+ */
+export async function workos(file: string, io: SetupIO): Promise<void> {
+  const state = await load(file);
+  validate(state);
+  if (!state.uploaded) throw new Error('Run setup first.');
+  const apiKey = (await io.ask('workosApiKey', 'WorkOS API key (sk_…)', true)).trim();
+  const clientId = (await io.ask('workosClientId', 'WorkOS Client ID (client_…)', true)).trim();
+  if (!apiKey.startsWith('sk_')) throw new Error('That is not a WorkOS API key; it starts with sk_. Rerun workos.');
+  if (!clientId.startsWith('client_')) throw new Error('That is not a WorkOS Client ID; it starts with client_. Rerun workos.');
+  const flags = await wranglerConfig(file, state);
+  await io.command(['secret', 'bulk', ...flags], JSON.stringify({ WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: clientId }));
+  io.say(`Stored. Sign in at ${state.origin}/delegator/ once WorkOS lists ${state.origin}/delegator/auth/callback as a redirect URI.`);
+}
+
+/**
  * Issues a viewer secret, which reads the pool and nothing else, and prints it once.
  * Cloud Inbox and the checkpoint keep only its hash. Reusing a name replaces that viewer.
  */
@@ -261,11 +278,11 @@ async function main() {
     });
     return;
   }
-  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'viewer') {
+  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'workos' || action === 'viewer') {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
     try {
       const run = action === 'viewer' ? (f: string, io: SetupIO) => viewer(f, process.argv[3] ?? '', io)
-        : { setup, credentials, 'github-token': githubToken }[action];
+        : { setup, credentials, 'github-token': githubToken, workos }[action];
       await run(file, { command, open, say: console.log, async ask(_key, label, secret) {
         if (!secret) return rl.question(`${label}: `);
         // Disable terminal echo while reading credentials; never put them in argv or logs.
@@ -283,7 +300,7 @@ async function main() {
     return;
   }
   if (action === 'settings') return poolSettings(file, process.argv.slice(3), console.log);
-  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
+  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, workos, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');

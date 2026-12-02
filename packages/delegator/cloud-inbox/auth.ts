@@ -25,6 +25,8 @@ export type Config = {
   machines: Record<string, string>;
   /** Viewer name to the SHA-256 hex of its secret. A viewer can read the pool and nothing else. */
   viewers?: Record<string, string>;
+  /** WorkOS AuthKit sign-in, on when both its secrets are set. Anyone who finishes it is an owner. */
+  workos?: { apiKey: string; clientId: string };
 };
 
 const APP_KEYS = { clientId: 'LINEAR_CLIENT_ID', clientSecret: 'LINEAR_CLIENT_SECRET', webhookSecret: 'LINEAR_WEBHOOK_SECRET' } as const;
@@ -71,8 +73,13 @@ export function readConfig(env: Record<string, unknown>): Config | string {
     if (!MACHINE_NAME.test(name)) return 'VIEWERS has an invalid viewer name';
     if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) return `VIEWERS.${name} must be a SHA-256 hex digest`;
   }
+  const { WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: workosClientId } = env;
+  const hasKey = typeof apiKey === 'string' && apiKey !== '';
+  const hasClient = typeof workosClientId === 'string' && workosClientId !== '';
+  if (hasKey !== hasClient) return `${hasKey ? 'WORKOS_CLIENT_ID' : 'WORKOS_API_KEY'} is missing`;
   return { orgId, adminSecret, app: app as AppConfig, machines: machines as Record<string, string>,
-    viewers: viewers as Record<string, string> };
+    viewers: viewers as Record<string, string>,
+    ...(hasKey ? { workos: { apiKey: apiKey as string, clientId: workosClientId as string } } : {}) };
 }
 
 /** The SHA-256 hex digest under which a viewer secret is stored. */
@@ -102,6 +109,68 @@ export function isAdmin(request: Request, adminSecret: string): boolean {
   }
   const colon = decoded.indexOf(':');
   return colon >= 0 && timingSafeEqual(decoded.slice(colon + 1), adminSecret);
+}
+
+/** The owner session cookie the WorkOS sign-in sets; see `page.ts`. */
+export const SESSION_COOKIE = '__Secure-owner_session';
+
+const encoder = new TextEncoder();
+const fromBase64url = (value: string) =>
+  Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+
+// A key of its own, derived from the owner password, so a signed token is never a MAC of anything else.
+async function signingKey(adminSecret: string): Promise<CryptoKey> {
+  const hmac = { name: 'HMAC', hash: 'SHA-256' };
+  const base = await crypto.subtle.importKey('raw', encoder.encode(adminSecret), hmac, false, ['sign']);
+  const derived = await crypto.subtle.sign('HMAC', base, encoder.encode('cloud-inbox owner sign-in'));
+  return crypto.subtle.importKey('raw', derived, hmac, false, ['sign', 'verify']);
+}
+
+type Signed = { kind: 'session' | 'state'; sub: string; exp: number };
+
+/** A token holding `sub` until `exp`, HMAC-signed with a key derived from the owner password. */
+export async function signToken(adminSecret: string, fields: Signed): Promise<string> {
+  const payload = base64url(encoder.encode(JSON.stringify(fields)));
+  const mac = await crypto.subtle.sign('HMAC', await signingKey(adminSecret), encoder.encode(payload));
+  return `${payload}.${base64url(new Uint8Array(mac))}`;
+}
+
+/** The `sub` of a token of this kind with a good signature that hasn't expired, or undefined. */
+export async function readToken(adminSecret: string, token: string, kind: Signed['kind'], now: number): Promise<string | undefined> {
+  const [payload, mac, extra] = token.split('.');
+  if (!payload || !mac || extra !== undefined) return undefined;
+  try {
+    if (!await crypto.subtle.verify('HMAC', await signingKey(adminSecret), fromBase64url(mac), encoder.encode(payload))) return undefined;
+    const fields = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as Partial<Signed>;
+    return fields.kind === kind && typeof fields.sub === 'string' && typeof fields.exp === 'number' && fields.exp > now
+      ? fields.sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The named cookie's value, or undefined. */
+export function cookie(request: Request, name: string): string | undefined {
+  for (const part of (request.headers.get('Cookie') ?? '').split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return value.join('=');
+  }
+  return undefined;
+}
+
+/**
+ * The WorkOS user id of a valid owner session, while WorkOS is on.
+ * ponytail: stateless session, so there's no per-session revoke; rotating `ADMIN_SECRET`
+ * signs everyone out. Keep sessions in the Durable Object if one person must be cut off alone.
+ */
+export async function ownerSession(request: Request, config: Config, now = Date.now()): Promise<string | undefined> {
+  const token = config.workos && cookie(request, SESSION_COOKIE);
+  return token ? readToken(config.adminSecret, token, 'session', now) : undefined;
+}
+
+/** Owner routes accept the owner password or, while WorkOS is on, a valid owner session. */
+export async function isOwner(request: Request, config: Config, now = Date.now()): Promise<boolean> {
+  return isAdmin(request, config.adminSecret) || Boolean(await ownerSession(request, config, now));
 }
 
 // A parse error's message quotes the body, which could hold a token, so swallow it.
