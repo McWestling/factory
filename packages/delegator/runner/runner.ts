@@ -1022,6 +1022,7 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
       waitingForSettings.delete(deps);
       if (value.lastError?.identifier === null) value.lastError = null;
     } catch (error) {
+      waitingForSettings.delete(deps);
       value.inbox.status = 'unreachable';
       const message = (error as Error).message;
       value.lastError = { identifier: null, outcome: /^cloud-inbox-(\d{3}|claim|settings)$/.test(message) ? message : 'unreachable', time: time(deps) };

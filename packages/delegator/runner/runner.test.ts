@@ -907,6 +907,16 @@ test('with no pool settings saved, a poll takes nothing and logs it once per cha
   const status = JSON.parse(readFileSync(f.deps.status, 'utf8'));
   assert.equal(status.inbox.status, 'ok');
   assert.deepEqual(status.lastError, { identifier: null, outcome: 'no-settings', time: '2027-01-15T08:00:00.000Z' });
+  const fetch = f.deps.fetch;
+  f.deps.fetch = async (input, init) => {
+    if (!String(input).includes('/jobs/claim')) return fetch(input, init);
+    f.deps.fetch = fetch;
+    throw new Error('offline');
+  };
+  await assert.rejects(() => poll(config, f.deps));
+  assert.equal(await poll(config, f.deps), false);
+  assert.deepEqual(logs, [{ event: 'claim', outcome: 'no-settings' }, { event: 'claim', outcome: 'no-settings' }], 'back from unreachable, no-settings shows again');
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError.outcome, 'no-settings');
   await inbox.queue.saveSettings(pool);
   assert.equal(await poll(config, f.deps), true);
   assert.deepEqual(inbox.state(), ['launched']);

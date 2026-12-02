@@ -262,6 +262,10 @@ test('settings import uploads only the five pool settings from a Runner config, 
     await writeFile(runner, JSON.stringify({ ...pool, levels: { ...pool.levels, deep: 'unknown-model' } }));
     await assert.rejects(poolSettings(file, ['import', runner], say, request), /setting `levels\.deep` must be/);
     assert.deepEqual(saved, pool, 'a bad file uploads nothing');
+    for (const text of ['null', '[]']) {
+      await writeFile(runner, text);
+      await assert.rejects(poolSettings(file, ['import', runner], say, request), /settings must be a JSON object/);
+    }
     await assert.rejects(poolSettings(file, ['import', join(dir, 'missing.json')], say, request), /Cannot read .*missing\.json/);
     await assert.rejects(poolSettings(file, ['forget'], say, request), /settings import \[file\] or settings show/);
   } finally { await rm(dir, { recursive: true, force: true }); }

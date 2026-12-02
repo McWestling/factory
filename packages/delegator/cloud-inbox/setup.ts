@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { parseSettings, SETTING_KEYS } from '../settings.ts';
+import { parseSettings } from '../settings.ts';
 import { readConfig, sha256, type Config } from './auth.ts';
 
 type State = Partial<Record<'accountId' | 'name' | 'machine' | 'orgId' | 'adminSecret' | 'bearerSecret' |
@@ -212,10 +212,10 @@ export async function poolSettings(file: string, args: string[], say: (message: 
   if (action !== 'import' && action !== 'show') throw new Error('Use settings import [file] or settings show.');
   let body: string | undefined;
   if (action === 'import') {
-    let raw: Record<string, unknown>;
+    let raw: unknown;
     try { raw = JSON.parse(await readFile(source, 'utf8')); } catch { throw new Error(`Cannot read ${source} as JSON.`); }
-    // Checked here too, so a bad file names its key before anything is sent.
-    body = JSON.stringify(parseSettings(Object.fromEntries(SETTING_KEYS.filter((key) => Object.hasOwn(raw, key)).map((key) => [key, raw[key]]))));
+    // Checked here too, so a bad file names its key before anything is sent; it keeps only the five keys.
+    body = JSON.stringify(parseSettings(raw));
   }
   const state = await load(file);
   const config = validate(state);
