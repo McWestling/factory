@@ -12,6 +12,8 @@ struct RunnerSnapshot: Decodable {
     let paused: Bool
     let current: Current?
     let watching: [Watch]
+    /// Absent from a Runner older than the contract version check.
+    let notice: String?
     let lastError: Outcome?
     let recent: [Outcome]
 }
@@ -53,6 +55,7 @@ struct RunnerStatus: Equatable {
         lhs.state == rhs.state &&
             lhs.snapshot?.current?.identifier == rhs.snapshot?.current?.identifier &&
             lhs.snapshot?.watching == rhs.snapshot?.watching &&
+            lhs.snapshot?.notice == rhs.snapshot?.notice &&
             lhs.snapshot?.lastError == rhs.snapshot?.lastError &&
             lhs.snapshot?.recent == rhs.snapshot?.recent
     }

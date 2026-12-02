@@ -8,6 +8,7 @@ import { AppAuth, type Config, type Storage } from './auth.ts';
 import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
 import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
 import { handlePage } from './page.ts';
+import { CONTRACT_VERSION } from '../contract.ts';
 import type { PoolSettings } from '../settings.ts';
 
 const fixture = (name: string) =>
@@ -283,6 +284,13 @@ function answer(world: World, query: string, variables: Record<string, any>) {
   assert.match(query, /delegate/);
   return { issue: { delegate: issue.delegateId && { id: issue.delegateId } } };
 }
+
+test('every answer to a Runner carries Cloud Inbox\'s contract version, refusals included', async () => {
+  const { runner } = await setup();
+  for (const response of [await runner('POST', '/jobs/claim'), await runner('GET', '/pool', 'wrong-secret'), await runner('GET', '/nowhere')]) {
+    assert.equal(response.headers.get('Factory-Contract-Version'), String(CONTRACT_VERSION));
+  }
+});
 
 test('a created webhook queues the job and posts the queued thought', async () => {
   const { created, posts, rows } = setup();

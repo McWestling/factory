@@ -46,6 +46,8 @@ build_app() {
 	plutil -replace FactoryBuildTime -string "$(date -u '+%Y-%m-%d %H:%M UTC')" "$app/Contents/Info.plist"
 	cp "$package_dir/job.ts" "$package_dir/parse-issue.ts" "$package_dir/settings.ts" "$package_dir/contract.ts" "$resources/"
 	cp "$package_dir/runner/runner.ts" "$resources/runner/"
+	# Where the Runner pulls main and runs setup when Cloud Inbox moves to a newer contract version.
+	(CDPATH='' cd -- "$package_dir/../.." && pwd) > "$resources/checkout"
 	cp "$script_dir/install.sh" "$script_dir/runner.plist" "$resources/runner/launchd/"
 	cp "$menu_template" "$resources/menubar/menubar.plist"
 }

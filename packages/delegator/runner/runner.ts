@@ -3,14 +3,14 @@
 // and reports the outcome back through Cloud Inbox.
 // It holds no Linear credential. Everything Cloud Inbox sends is untrusted input.
 
-import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type DelegatorIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type PoolSettings } from '../settings.ts';
@@ -49,6 +49,8 @@ export type Deps = {
   paused: string;
   /** Setup's drain request; the acknowledgment is written beside it as `<drain>.ack`. */
   drain?: string;
+  /** The Factory checkout this Runner was installed from, and how to start its setup script apart from this process. */
+  update?: { checkout: string; start: (setupScript: string, failed: () => void) => void };
   now?: () => number;
 };
 
@@ -59,6 +61,8 @@ type Status = {
   paused: boolean;
   current: { identifier: string; sessionId: string } | null;
   watching: { identifier: string; since: string }[];
+  /** Why this Runner and Cloud Inbox are on different contract versions, and what happens next. */
+  notice: string | null;
   lastError: Outcome | null;
   recent: Outcome[];
 };
@@ -71,7 +75,7 @@ function status(deps: Deps): Status {
   if (!value) {
     value = { version: 1, updatedAt: time(deps), pid: process.pid,
       inbox: { status: 'unreachable', lastOkAt: null }, paused: false,
-      current: null, watching: [], lastError: null, recent: [] };
+      current: null, watching: [], notice: null, lastError: null, recent: [] };
     statuses.set(deps, value);
   }
   return value;
@@ -83,6 +87,7 @@ function writeStatus(deps: Deps) {
     const value = status(deps);
     value.updatedAt = time(deps);
     value.paused = existsSync(deps.paused);
+    value.notice = notice(deps);
     try {
       value.watching = Object.values(readWatches(deps)).map((job) => ({
         identifier: job.identifier ?? safeId(job.issueId) ?? 'unknown', since: new Date(job.at).toISOString(),
@@ -198,6 +203,8 @@ function inbox(config: RunnerConfig, deps: Deps) {
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(30_000),
       });
+      const version = response.headers.get('Factory-Contract-Version') ?? '';
+      versions(deps).inbox = /^\d+$/.test(version) ? Number(version) : null;
       if (!response.ok && !accept.includes(response.status)) throw new Error(`cloud-inbox-${response.status}`);
       status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
     } catch (error) {
@@ -999,10 +1006,89 @@ export function serveReports(root: string, port: number, log: Deps['log']): Serv
 /** Runners told no pool settings are saved, so that's logged once per change. */
 const waitingForSettings = new WeakSet<Deps>();
 
+type Versions = { inbox: number | null; reason: string | null; triedAt: number };
+const versionsByDeps = new WeakMap<Deps, Versions>();
+/** Cloud Inbox's contract version from its last answer, and how the last update attempt went. */
+function versions(deps: Deps): Versions {
+  let value = versionsByDeps.get(deps);
+  if (!value) versionsByDeps.set(deps, value = { inbox: null, reason: null, triedAt: -Infinity });
+  return value;
+}
+
+/** The menu bar's line for a contract version mismatch; no paths, since the pool sees it too. */
+function notice(deps: Deps): string | null {
+  const { inbox, reason } = versions(deps);
+  if (inbox === null || inbox === CONTRACT_VERSION) return null;
+  if (inbox < CONTRACT_VERSION) return `Cloud Inbox needs a deploy: it's on contract v${inbox}, this Runner is on v${CONTRACT_VERSION}.`;
+  return status(deps).current ? 'Update waiting: a Job is in progress.' : reason;
+}
+
+// ponytail: one fixed retry gap; a failed setup run is retried on the same clock. Back off if it ever loops noisily.
+const UPDATE_RETRY_MS = 10 * 60_000;
+
+/**
+ * A Runner behind Cloud Inbox, with no claimed Job and a clean checkout on `main`, pulls `main` and
+ * hands over to setup's Runner refresh, which drains, checks and rolls back. Returns whether it started.
+ */
+async function updateIfBehind(deps: Deps): Promise<boolean> {
+  const state = versions(deps);
+  state.triedAt = (deps.now ?? Date.now)();
+  const [outcome, reason] = await tryUpdate(deps, state.inbox!);
+  if (reason !== state.reason) deps.log({ event: 'update', outcome });
+  state.reason = reason;
+  writeStatus(deps);
+  return outcome === 'started';
+}
+
+/** Whether an update attempt is due: behind, no claimed Job, no drain under way, and the last attempt long enough ago. */
+function updateDue(deps: Deps): boolean {
+  const { inbox, triedAt } = versions(deps);
+  return inbox !== null && inbox > CONTRACT_VERSION && !status(deps).current && !drainRequest(deps)
+    && (deps.now ?? Date.now)() - triedAt >= UPDATE_RETRY_MS;
+}
+
+async function tryUpdate(deps: Deps, inboxVersion: number): Promise<[outcome: string, reason: string]> {
+  const update = deps.update;
+  if (!update) return ['no-checkout', 'Update needed: run npm run setup from the Factory checkout.'];
+  const git = async (timeout: number, ...args: string[]) => (await deps.exec('git', ['-C', update.checkout, ...args], timeout)).stdout.trim();
+  try {
+    if (await git(30_000, 'symbolic-ref', '--short', 'HEAD') !== 'main') return ['off-main', 'Update waiting: the Factory checkout isn\'t on main.'];
+    if (await git(30_000, '--no-optional-locks', 'status', '--porcelain')) return ['dirty', 'Update waiting: the Factory checkout has uncommitted changes.'];
+  } catch {
+    return ['unreadable', 'Update waiting: couldn\'t read the Factory checkout.'];
+  }
+  try { await git(120_000, 'pull', '--ff-only', 'origin', 'main'); } catch {
+    return ['pull-failed', 'Update waiting: couldn\'t pull main into the Factory checkout.'];
+  }
+  // Without this, a main that hasn't caught up would reinstall the same Runner every retry.
+  let pulled = 0;
+  try {
+    pulled = Number(/^export const CONTRACT_VERSION = (\d+);/m.exec(readFileSync(join(update.checkout, 'packages', 'delegator', 'contract.ts'), 'utf8'))?.[1]);
+  } catch { /* Reported below. */ }
+  if (!(pulled > CONTRACT_VERSION)) {
+    return ['main-behind', `Update waiting: Cloud Inbox is on contract v${inboxVersion}, but main is still on v${pulled || '?'}.`];
+  }
+  // A setup someone started by hand while the pull ran already holds the lock.
+  if (drainRequest(deps)) return ['draining', 'Update waiting: setup is already running.'];
+  const failed = () => {
+    versions(deps).reason = 'Update failed: see update.log in the Runner\'s logs folder.';
+    deps.log({ event: 'update', outcome: 'failed' });
+    writeStatus(deps);
+  };
+  try { update.start(join(update.checkout, 'packages', 'setup', 'setup.ts'), failed); } catch {
+    return ['start-failed', 'Update waiting: couldn\'t start setup.'];
+  }
+  return ['started', 'Updating this Runner to match Cloud Inbox.'];
+}
+
 /** One poll: claims a job and handles it. Returns whether there was one. */
 export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
   writeStatus(deps);
   report(config, deps);
+  // Setup's drain request follows within seconds, so this poll claims nothing.
+  // Awaited only when due: an idle poll must reach its drain check below in the same tick.
+  // Busy, so a drain isn't acknowledged in the middle of the pull.
+  if (updateDue(deps) && await busy(deps, () => updateIfBehind(deps))) return false;
   const value = status(deps);
   // Checked and counted with no await between, so a drain can't slip in before the claim.
   if (value.paused || drainRequest(deps)) return false;
@@ -1057,6 +1143,21 @@ if (import.meta.main) {
     paused: join(stateDir, 'paused'),
     drain: join(stateDir, 'drain.json'),
   };
+  // install.sh records the checkout in the bundle; a Runner run from the checkout itself has none.
+  const checkoutFile = join(import.meta.dirname, '..', 'checkout');
+  if (existsSync(checkoutFile)) {
+    deps.update = {
+      checkout: readFileSync(checkoutFile, 'utf8').trim(),
+      // Its own session, so it outlives this Runner when setup stops the LaunchAgent.
+      start(setupScript, failed) {
+        const log = openSync(join(homedir(), 'Library', 'Logs', 'factory-delegator', 'update.log'), 'a');
+        try {
+          spawn(process.execPath, [setupScript, '--runner-only'], { detached: true, stdio: ['ignore', log, log] })
+            .on('error', failed).on('exit', (code) => { if (code !== 0) failed(); }).unref();
+        } finally { closeSync(log); }
+      },
+    };
+  }
   // Clears finished worktrees without the LaunchAgent: it claims nothing and writes no Runner state.
   const mode = process.argv[2];
   if (mode === '--list-finished-worktrees' || mode === '--remove-finished-worktrees') {

@@ -24,6 +24,12 @@ enum StatusCheck {
         assert(line(off.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"DO-1535\",\"sessionId\":\"s1\"}")) == "Turning off after the current job")
         assert(line(idle.replacingOccurrences(of: "\"status\":\"ok\"", with: "\"status\":\"unreachable\"")) == "Can't reach Cloud Inbox")
         assert(line(idle.replacingOccurrences(of: "\"lastError\":null", with: "\"lastError\":{\"identifier\":\"DO-1535\",\"outcome\":\"failed\",\"time\":\"2026-01-15T08:00:00Z\"}")) == "Last job failed")
+        func notice(_ json: String) -> String? { runnerState(json: Data(json.utf8), launchAgentLoaded: true, now: now).snapshot?.notice }
+        assert(notice(idle) == nil)
+        let noticed = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"notice\":\"Cloud Inbox needs a deploy.\"")
+        assert(notice(noticed) == "Cloud Inbox needs a deploy.")
+        assert(line(noticed) == "Runner ready")
+        assert(runnerState(json: Data(noticed.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(idle.utf8), launchAgentLoaded: true, now: now))
         assert(line(nil, loaded: false) == "Off")
         assert(line(nil) == "Starting Runner…")
         assert(line(idle.replacingOccurrences(of: "2026-01-15T08:00:00Z", with: "2026-01-15T07:59:00Z")) == "Starting Runner…")
