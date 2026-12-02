@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { AppAuth, type Config, type Storage } from './auth.ts';
 import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
-import { handleRunner, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
+import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
+import type { PoolSettings } from '../settings.ts';
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8')) as Record<string, any>;
@@ -24,9 +25,16 @@ const config: Config = {
   viewers: { 'example-viewer': createHash('sha256').update(VIEWER).digest('hex') },
 };
 const LEASE_MS = 10 * 60_000;
+const SETTINGS: PoolSettings = {
+  allowedCreatorIds: ['user-example'],
+  models: { Opus: { agent: 'claude', model: 'claude-opus-5-5', effort: 'high' } },
+  levels: { light: 'Opus', standard: 'Opus', deep: 'Opus' },
+  skill: 'do-implement',
+};
+const OWNER = `Basic ${btoa(`owner:${config.adminSecret}`)}`;
 
 /** Delegator installed as `app-user-example`, with node:sqlite standing in for the Durable Object's SQL. */
-function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: string) {
+function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: string, settings: PoolSettings | null = SETTINGS) {
   const db = new DatabaseSync(':memory:');
   prepare?.(db, 1_800_000_000_000);
   // Runs eagerly, like Cloudflare's exec().
@@ -106,6 +114,8 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
   const alarms: number[] = [];
   const build = () => new JobQueue(sql, auth, (at) => alarms.push(at), fetchFn, () => clock.now, githubToken);
   let queue = build();
+  // Saved synchronously: the queue's SQL runs eagerly.
+  if (settings) void queue.saveSettings(settings);
   /** Replaces the queue with a new one over the same storage, as after a restart. */
   const rebuild = () => { queue = build(); };
   const flush = () => queue.deliver();
@@ -153,19 +163,25 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
   const claimed = async (bearer = BEARER) => {
     const res = await runner('POST', '/jobs/claim', bearer);
     await flush();
-    return res.status === 204 ? undefined : await res.json() as { issueId: string; sessionId: string; claimId: string };
+    return res.status === 204 ? undefined : await res.json() as { issueId: string; sessionId: string; claimId: string; settings: PoolSettings };
   };
   /** Claims a job, returning just its payload. */
   const claim = async () => {
-    const { claimId: _, ...job } = await claimed() ?? {};
+    const { claimId: _, settings: __, ...job } = await claimed() ?? {};
     return 'sessionId' in job ? job : undefined;
   };
   /** Reports the outcome of a claim. */
   const report = (sessionId: string, outcome: string, claimId: string | undefined) =>
     runner('POST', `/jobs/${sessionId}/${outcome}?claimId=${claimId}`);
+  /** Calls the owner's settings route. */
+  const settingsRoute = (method: string, body?: unknown, authorization = OWNER) =>
+    handleSettings(new Request('https://cloud-inbox.example/settings', {
+      method, headers: authorization ? { Authorization: authorization } : {},
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    }), config, queue);
   return {
     clock, posts, linear, alarms, rows, send, deliver, flush, rebuild, created, createdPayload, stoppedPayload,
-    runner, claim, claimed, report, data, sql, storage, inbox: () => queue,
+    runner, claim, claimed, report, settingsRoute, data, sql, storage, inbox: () => queue,
   };
 }
 
@@ -656,6 +672,62 @@ test('claim hands out the oldest job once, then nothing', async () => {
   assert.deepEqual(await claim(), { issueId: 'issue-1', sessionId: 'session-1' });
   assert.deepEqual(await claim(), { issueId: 'issue-2', sessionId: 'session-2' });
   assert.equal(await claim(), undefined);
+});
+
+test('the owner saves pool settings and reads them back', async () => {
+  const { settingsRoute } = setup(undefined, undefined, null);
+  assert.equal((await settingsRoute('GET')).status, 404);
+  const saved = { ...SETTINGS, models: { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } }, refineRepo: 'owner/planning' };
+  assert.equal((await settingsRoute('PUT', saved)).status, 204);
+  const res = await settingsRoute('GET');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), saved);
+});
+
+test('invalid pool settings get 400 naming the key, never its value, and keep the saved ones', async () => {
+  const { settingsRoute } = setup();
+  for (const [body, key] of [
+    [{ ...SETTINGS, levels: { ...SETTINGS.levels, deep: 'secret-model-name' } }, '`levels.deep`'],
+    [{ ...SETTINGS, allowedCreatorIds: [] }, '`allowedCreatorIds`'],
+    [{ ...SETTINGS, refineRepo: 'not a repo' }, '`refineRepo`'],
+  ] as const) {
+    const res = await settingsRoute('PUT', body);
+    assert.equal(res.status, 400);
+    const message = await res.text();
+    assert.ok(message.includes(key), message);
+    assert.ok(!message.includes('secret-model-name') && !message.includes('not a repo'), message);
+  }
+  assert.equal((await settingsRoute('PUT', '{not json')).status, 400);
+  assert.equal((await settingsRoute('PUT', 'x'.repeat(64 * 1024 + 1))).status, 413);
+  assert.deepEqual(await (await settingsRoute('GET')).json(), SETTINGS);
+});
+
+test('the settings routes refuse anyone without the owner password', async () => {
+  const { settingsRoute } = setup();
+  for (const authorization of ['', `Basic ${btoa('owner:wrong')}`, `Bearer ${BEARER}`]) {
+    for (const method of ['GET', 'PUT']) {
+      const res = await settingsRoute(method, method === 'PUT' ? { ...SETTINGS, skill: 'do-other' } : undefined, authorization);
+      assert.equal(res.status, 401);
+    }
+  }
+  assert.deepEqual(await (await settingsRoute('GET')).json(), SETTINGS);
+});
+
+test('a claim carries the pool settings', async () => {
+  const { created, claimed } = setup();
+  await created('session-1');
+  assert.deepEqual((await claimed())?.settings, SETTINGS);
+});
+
+test('with no pool settings saved, a claim hands out nothing and the job keeps waiting', async () => {
+  const { created, runner, rows, settingsRoute, claim } = setup(undefined, undefined, null);
+  await created('session-1');
+  const res = await runner('POST', '/jobs/claim');
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'no-settings' });
+  assert.equal(rows().jobs[0]!.state, 'queued');
+  await settingsRoute('PUT', SETTINGS);
+  assert.deepEqual(await claim(), { issueId: 'issue-1', sessionId: 'session-1' });
 });
 
 test('an expired lease goes back on the queue', async () => {
@@ -1972,6 +2044,15 @@ test('Worker launch acknowledgement forwards evidence through the Durable Object
   assert.equal((await request('POST', `/jobs/session-1/launched?claimId=${claim.claimId}`, { body: launch })).status, 204);
   const recovered = await (await request('GET', '/jobs/watching')).json();
   assert.deepEqual(recovered[0].launch, launch);
+});
+
+test('the Worker saves and serves pool settings through the Durable Object to the owner only', async () => {
+  const { request, owner } = await worker(setup(undefined, undefined, null));
+  assert.equal((await request('POST', '/jobs/claim')).status, 409);
+  assert.equal((await request('PUT', '/settings', { body: SETTINGS })).status, 401);
+  assert.equal((await request('PUT', '/settings', { body: SETTINGS, auth: owner })).status, 204);
+  assert.deepEqual(await (await request('GET', '/settings', { auth: owner })).json(), SETTINGS);
+  assert.equal((await request('POST', '/jobs/claim')).status, 204);
 });
 
 test('the Worker keeps snapshots in the Durable Object and serves the pool to a viewer', async () => {

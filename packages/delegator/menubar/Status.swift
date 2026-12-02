@@ -126,29 +126,6 @@ func poolLines(json: Data) -> [String]? {
     return machines + [waiting]
 }
 
-/// The Models section's choices: `config.json`'s model names and the one each level uses. Nil when the config has neither.
-struct ModelRouting: Equatable {
-    let models: [String]
-    let levels: [String: String]
-}
-
-func modelRouting(json: Data) -> ModelRouting? {
-    guard let config = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-          let models = config["models"] as? [String: Any], !models.isEmpty,
-          let levels = config["levels"] as? [String: String] else { return nil }
-    return ModelRouting(models: models.keys.sorted(), levels: levels)
-}
-
-/// `config.json` with only `levels.<level>` set to a configured model; every other key is kept. Nil when that can't be done.
-func settingLevel(_ level: String, to model: String, in json: Data) -> Data? {
-    guard var config = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-          let models = config["models"] as? [String: Any], models[model] != nil,
-          var levels = config["levels"] as? [String: Any] else { return nil }
-    levels[level] = model
-    config["levels"] = levels
-    return try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-}
-
 /// One row of the Runner's `--list-finished-worktrees` or `--remove-finished-worktrees` output.
 struct FinishedWorktree: Decodable {
     let name: String
