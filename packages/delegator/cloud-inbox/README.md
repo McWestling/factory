@@ -56,7 +56,8 @@ deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
 `npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
 from a JSON file, by default `~/.config/factory-delegator/config.json`, reading only
-their five keys; `npm run inbox -- settings show` prints the saved ones.
+their five keys; `npm run inbox -- settings show` prints the saved ones. The owner page
+edits them too; see [Edit settings on the page](#edit-settings-on-the-page).
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
 do not remove Cloudflare resources or Linear app registrations.
 
@@ -108,7 +109,8 @@ owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns i
 
 ## Sign in with WorkOS
 
-The owner page at `/delegator/` shows the saved pool settings, read-only. Without
+The owner page at `/delegator/` shows the saved pool settings, with an Edit link on each
+section that has a form (see [Edit settings on the page](#edit-settings-on-the-page)). Without
 WorkOS it asks for the owner password. With WorkOS, it offers a sign-in through
 WorkOS AuthKit, and anyone who finishes that sign-in is an owner: WorkOS decides who,
 so keep self sign-up off and invite each person. Cloud Inbox keeps no list of people.
@@ -131,6 +133,18 @@ every owner route, but only while WorkOS is on. Signing out clears it on that br
 there is no way to end one person's session elsewhere, so rotate `ADMIN_SECRET` to sign
 everyone out. The `settings` commands keep using the owner password either way.
 
+## Edit settings on the page
+
+The [owner page](#sign-in-with-workos) edits the pool settings too, one section at a time: each section with an
+**Edit** link opens a form at `/delegator/settings/<section>` (for now **Models** and
+**Skill and planning repo**) that saves only that section. The form checks the whole
+document as `settings import` does, and a refused save changes nothing and keeps your edits.
+Every save bumps a settings version, and each form carries the version it loaded: a save
+after anyone else's, `settings import` included, is refused as stale until you reload.
+`settings import` sends no version, so it always replaces. Form posts must come from Cloud
+Inbox's own origin (the `Origin` header), since a browser resends the owner password on a
+post from another site.
+
 ## Routes
 
 All routes are under `/delegator`. Owner routes require the Basic password or, with
@@ -139,7 +153,9 @@ accepts a viewer secret.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | The owner page: the pool settings, read-only. Otherwise a sign-in link with WorkOS on, or a password prompt. |
+| `GET /` | The owner page: the pool settings by section, with Edit links. Otherwise a sign-in link with WorkOS on, or a password prompt. |
+| `GET /settings/<section>` | Owner's form for one section (`models`, `repo`), carrying the settings version it loaded; 404 for any other. |
+| `POST /settings/<section>` | Owner saves that section's form into the current settings. 403 unless `Origin` is Cloud Inbox's own; 400 with the form and the validator's message; 409 when the settings changed since the form loaded; 303 to `/` when saved. |
 | `GET /auth/signin` | With WorkOS on, starts AuthKit sign-in with a signed state that lasts 10 minutes. |
 | `GET /auth/callback` | Checks the state, exchanges the code with WorkOS and sets the owner session. |
 | `POST /auth/signout` | Clears the owner session and returns to the page. |

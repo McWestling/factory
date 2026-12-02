@@ -277,7 +277,7 @@ test('settings import uploads only the five pool settings from a Runner config, 
     const sent: string[] = [];
     const request = (async (url: string, init: RequestInit) => {
       sent.push(`${init.method} ${url} ${init.body ?? ''}`);
-      return handleSettings(new Request(url, init), config, { async settings() { return saved as never; }, async saveSettings(value) { saved = value; } });
+      return handleSettings(new Request(url, init), config, { async settings() { return saved as never; }, async saveSettings(value) { saved = value; return true; } });
     }) as typeof fetch;
     const said: string[] = [];
     const say = (message: string) => { said.push(message); };

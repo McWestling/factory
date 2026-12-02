@@ -15,7 +15,7 @@ const MAX_UPDATE_BYTES = 16 * 1024;
 /** Far above a Runner's `status.json`, which keeps ten recent jobs. */
 const MAX_SNAPSHOT_BYTES = 64 * 1024;
 /** Far above any pool's settings. */
-const MAX_SETTINGS_BYTES = 64 * 1024;
+export const MAX_SETTINGS_BYTES = 64 * 1024;
 /** Room for a Mac's few hundred worktrees. */
 const MAX_IDENTIFIERS = 1000;
 /** Room for `MAX_IDENTIFIERS` identifiers in JSON. */
@@ -35,7 +35,7 @@ export function underBasePath(request: Request): Request | null {
 }
 
 /** The shared queue, as the Durable Object exposes it. */
-export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'saveSettings'>;
+export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'versionedSettings' | 'saveSettings'>;
 
 // Logs ids and outcomes only: never bodies, headers, tokens or state.
 export const log = (fields: Record<string, string>) => console.log(JSON.stringify(fields));
@@ -93,7 +93,7 @@ async function signatureMatches(secret: string, raw: ArrayBuffer, signature: str
 }
 
 /** The body, or null past `limit` bytes. Counts as it reads, since Content-Length may be absent or wrong. */
-async function readBounded(request: Request, limit: number): Promise<ArrayBuffer | null> {
+export async function readBounded(request: Request, limit: number): Promise<ArrayBuffer | null> {
   if (Number(request.headers.get('Content-Length')) > limit) return null;
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;

@@ -1,14 +1,14 @@
 // The Cloud Inbox Worker: routes /install, /callback, /status and /disconnect to the one
 // Durable Object, which holds the Delegator app's Linear install, token, shared job
 // queue, pool status and pool settings. /webhook, the Runner API, /issues/states, /pool and /settings are handled in routes.ts;
-// the owner page at / and its WorkOS sign-in under /auth/ in page.ts.
+// the owner page at /, its section forms under /settings/<section> and its WorkOS sign-in under /auth/ in page.ts.
 
 import { DurableObject } from 'cloudflare:workers';
 import type { JobKind, Outcome, UpdateType } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import type { PoolSettings } from '../settings.ts';
 import { AppAuth, isOwner, readConfig, type InstallResult } from './auth.ts';
-import { handlePage } from './page.ts';
+import { handlePage, handleSectionPage } from './page.ts';
 import { JobQueue, type AgentEvent, type DelegatedEvent, type MergeEvent, type Snapshot } from './queue.ts';
 import { BASE_PATH, handleRunner, handleSettings, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
 
@@ -68,11 +68,12 @@ export default {
       pool: (names) => stub.pool(names),
       states: (identifiers) => stub.states(identifiers),
       settings: () => stub.settings(),
-      saveSettings: (settings) => stub.saveSettings(settings),
+      versionedSettings: () => stub.versionedSettings(),
+      saveSettings: (settings, expected) => stub.saveSettings(settings, expected),
     };
     if (url.pathname === '/webhook' && request.method === 'POST') return handleWebhook(request, config, inbox);
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
-    if (route === 'settings' && !rest.length) return handleSettings(request, config, inbox);
+    if (route === 'settings') return rest.length ? handleSectionPage(request, config, inbox) : handleSettings(request, config, inbox);
     if (url.pathname === '/' || route === 'auth') return handlePage(request, config, inbox);
 
     if (!rest.length && ((route === 'status' && request.method === 'GET') || (route === 'disconnect' && request.method === 'POST'))) {
@@ -172,5 +173,7 @@ export class Machine extends DurableObject<Env> {
 
   settings() { return this.#jobs.settings(); }
 
-  saveSettings(settings: PoolSettings) { return this.#jobs.saveSettings(settings); }
+  versionedSettings() { return this.#jobs.versionedSettings(); }
+
+  saveSettings(settings: PoolSettings, expected?: number) { return this.#jobs.saveSettings(settings, expected); }
 }

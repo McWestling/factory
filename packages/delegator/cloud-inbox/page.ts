@@ -1,9 +1,10 @@
-// Cloud Inbox's owner page at /delegator/ and its optional WorkOS AuthKit sign-in. Anyone
+// Cloud Inbox's owner page at /delegator/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
 // who finishes an AuthKit sign-in is an owner: WorkOS decides who, with self sign-up off.
 // Without WorkOS the page asks for the owner password. Uses only fetch and WebCrypto.
 
+import { parseSettings, SettingsError, type PoolSettings } from '../settings.ts';
 import { cookie, hex, isAdmin, ownerSession, readToken, SESSION_COOKIE, signToken, timingSafeEqual, type Config } from './auth.ts';
-import { BASE_PATH, log, text, type Inbox } from './routes.ts';
+import { BASE_PATH, log, MAX_SETTINGS_BYTES, readBounded, text, type Inbox } from './routes.ts';
 
 const AUTHORIZE_URL = 'https://api.workos.com/user_management/authorize';
 const AUTHENTICATE_URL = 'https://api.workos.com/user_management/authenticate';
@@ -93,15 +94,160 @@ export async function handlePage(
     `<meta http-equiv="refresh" content="0;url=${BASE_PATH}/">`);
 }
 
+/** Lets the owner through, or answers with how to sign in. */
+async function gate(request: Request, config: Config, now: number): Promise<Response | { signedIn: boolean }> {
+  const signedIn = Boolean(await ownerSession(request, config, now));
+  if (signedIn || isAdmin(request, config.adminSecret)) return { signedIn };
+  if (config.workos) return html(200, `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the pool settings.</p>`);
+  return html(401, '<p>Enter the owner password to see the pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
+}
+
 async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings'>, now: number): Promise<Response> {
-  const signedIn = await ownerSession(request, config, now);
-  if (!signedIn && !isAdmin(request, config.adminSecret)) {
-    if (config.workos) return html(200, `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the pool settings.</p>`);
-    return html(401, '<p>Enter the owner password to see the pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
-  }
+  const allowed = await gate(request, config, now);
+  if (allowed instanceof Response) return allowed;
   const settings = await inbox.settings();
+  const saved = new URL(request.url).searchParams.has('saved');
   return html(200, `<h2>Pool settings</h2>
-${settings ? `<pre>${escape(JSON.stringify(settings, null, 2))}</pre>`
+${saved ? '<p role="status"><strong>Saved. Runners use these settings from their next claim.</strong></p>' : ''}
+${settings ? Object.entries(SECTIONS).map(([id, { title, keys, edit }]) => `<h3>${title}${edit
+    ? ` <a href="${BASE_PATH}/settings/${id}">Edit</a>` : ''}</h3>
+<pre>${escape(JSON.stringify(Object.fromEntries(keys.filter((key) => key in settings).map((key) => [key, settings[key]])), null, 2))}</pre>`).join('\n')
     : '<p>No pool settings saved yet. Run <code>npm run inbox -- settings import</code>.</p>'}
-${signedIn ? `<form method="post" action="${BASE_PATH}/auth/signout"><button>Sign out</button></form>` : ''}`);
+${allowed.signedIn ? `<form method="post" action="${BASE_PATH}/auth/signout"><button>Sign out</button></form>` : ''}`);
+}
+
+/**
+ * The page's sections, in order. Each owns some setting keys; an editable one also says
+ * how its form shows saved settings, draws its fields from a form (saved or posted), and
+ * reads a post back into settings. A later section form adds one entry here.
+ */
+type Section = {
+  title: string;
+  /** The setting keys it owns. A refusal naming one, or a key under one, belongs to this section. */
+  keys: readonly (keyof PoolSettings)[];
+  edit?: {
+    fields: (settings: Partial<PoolSettings>) => [string, string][];
+    /** `invalid` is the refused key, when it's this section's. */
+    render: (form: URLSearchParams, invalid?: string) => string;
+    read: (form: URLSearchParams) => Partial<PoolSettings>;
+  };
+};
+
+const marked = (label: string, invalid: boolean) => invalid ? `<mark>${label}</mark>` : label;
+const input = (name: string, value: string, invalid: boolean, extra = '') =>
+  `<input name="${name}" value="${escape(value)}"${invalid ? ' aria-invalid="true"' : ''}${extra}>`;
+
+const MODEL_FIELDS = ['name', 'agent', 'model', 'effort'] as const;
+/** The Models form's rows, trimmed, leaving out blank ones. */
+function modelRows(form: URLSearchParams) {
+  const rows = [];
+  for (let i = 0; form.has(`name${i}`); i++) {
+    const row = Object.fromEntries(MODEL_FIELDS.map((field) => [field, form.get(`${field}${i}`)?.trim() ?? '']));
+    if (Object.values(row).some(Boolean)) rows.push({ ...row as Record<typeof MODEL_FIELDS[number], string>, remove: form.has(`remove${i}`) });
+  }
+  return rows;
+}
+
+const SECTIONS: Record<string, Section> = {
+  levels: { title: 'Levels', keys: ['levels'] },
+  models: {
+    title: 'Models',
+    keys: ['models'],
+    edit: {
+      fields: ({ models = {} }) => Object.entries(models).flatMap(([name, { agent, model, effort = '' }], i) =>
+        [[`name${i}`, name], [`agent${i}`, agent], [`model${i}`, model], [`effort${i}`, effort]] as [string, string][]),
+      render: (form, invalid) => {
+        const bad = invalid !== undefined;
+        const rows = [...modelRows(form), { name: '', agent: '', model: '', effort: '', remove: false }];
+        return `<p>The names levels and <code>[model=]</code> pins refer to, and how Orca starts each. Fill the blank row to add one.</p>
+<table><caption>${marked('Models', bad)}</caption>
+<thead><tr><th>Name</th><th>Agent</th><th>Model id</th><th>Effort</th><th>Remove</th></tr></thead>
+<tbody>
+${rows.map((row, i) => `<tr>${MODEL_FIELDS.map((field) => `<td>${input(`${field}${i}`, row[field], bad,
+    ` aria-label="${field === 'model' ? 'Model id' : field[0]!.toUpperCase() + field.slice(1)}"`)}</td>`).join('')
+    }<td><input type="checkbox" name="remove${i}" aria-label="Remove"${row.remove ? ' checked' : ''}></td></tr>`).join('\n')}
+</tbody></table>`;
+      },
+      read: (form) => {
+        const rows = modelRows(form).filter((row) => !row.remove);
+        if (new Set(rows.map((row) => row.name)).size < rows.length) throw new SettingsError('setting `models` must name each model once', 'models');
+        return { models: Object.fromEntries(rows.map(({ name, agent, model, effort }) => [name, { agent, model, ...(effort && { effort }) }])) };
+      },
+    },
+  },
+  who: { title: 'Who can delegate', keys: ['allowedCreatorIds'] },
+  repo: {
+    title: 'Skill and planning repo',
+    keys: ['skill', 'refineRepo'],
+    edit: {
+      fields: ({ skill = '', refineRepo = '' }) => [['skill', skill], ['refineRepo', refineRepo]],
+      render: (form, invalid) => [['skill', 'Implementation skill'], ['refineRepo', 'Planning repo (owner/name; empty for none)']]
+        .map(([name, label]) => `<p><label>${marked(label!, invalid === name)}<br>${input(name!, form.get(name!) ?? '', invalid === name)}</label></p>`)
+        .join('\n'),
+      read: (form) => ({ skill: form.get('skill')?.trim() ?? '', refineRepo: form.get('refineRepo')?.trim() || undefined }),
+    },
+  },
+};
+
+/** The section that owns a refused key, if any. */
+const sectionOf = (key: string) =>
+  Object.keys(SECTIONS).find((id) => SECTIONS[id]!.keys.some((owned) => key === owned || key.startsWith(`${owned}.`)));
+
+/**
+ * `GET /settings/<section>`: the section's form for the saved settings. `POST`: saves it into
+ * the current settings, from Cloud Inbox's own origin only, and only over the version it loaded.
+ */
+export async function handleSectionPage(
+  request: Request, config: Config, inbox: Pick<Inbox, 'versionedSettings' | 'saveSettings'>, now = Date.now(),
+): Promise<Response> {
+  const url = new URL(request.url);
+  const [, , id = '', ...rest] = url.pathname.split('/');
+  const section = !rest.length && Object.hasOwn(SECTIONS, id) ? SECTIONS[id]! : undefined;
+  if (!section?.edit) return text(404, 'Not found');
+  const { title, edit } = section;
+  if (request.method !== 'GET' && request.method !== 'POST') return text(405, 'Method not allowed', { Allow: 'GET, POST' });
+  const allowed = await gate(request, config, now);
+  if (allowed instanceof Response) return allowed;
+  const current = await inbox.versionedSettings();
+
+  const form = (status: number, fields: URLSearchParams, banner = '', invalid?: string) => html(status, `<p><a href="${BASE_PATH}/">Pool settings</a></p>
+<h2>Edit ${title.toLowerCase()}</h2>
+${banner}
+<form method="post" action="${BASE_PATH}/settings/${id}">
+<input type="hidden" name="version" value="${escape(fields.get('version') ?? '')}">
+${edit.render(fields, invalid)}
+<p><button>Save ${title.toLowerCase()}</button> <a href="${BASE_PATH}/">Cancel</a></p>
+</form>`);
+  if (request.method === 'GET') {
+    return form(200, new URLSearchParams([['version', String(current.version)], ...edit.fields(current.settings ?? {})]));
+  }
+
+  // A browser resends the owner password on a cross-site post, so only this check stops another site saving.
+  if (request.headers.get('Origin') !== url.origin) {
+    log({ event: 'settings', section: id, outcome: 'foreign-origin' });
+    return text(403, 'Forbidden');
+  }
+  const raw = await readBounded(request, MAX_SETTINGS_BYTES);
+  if (!raw) return text(413, 'Payload too large');
+  const posted = new URLSearchParams(new TextDecoder().decode(raw));
+  const version = posted.get('version') ?? '';
+  if (!/^\d{1,15}$/.test(version)) return text(400, 'Bad request');
+  const stale = () => {
+    log({ event: 'settings', section: id, outcome: 'stale' });
+    return form(409, posted, `<p role="alert"><strong>Settings changed since you opened this form. <a href="${BASE_PATH}/settings/${id}">Reload</a> to see them.</strong></p>`);
+  };
+  let settings: PoolSettings;
+  try {
+    settings = parseSettings({ ...current.settings, ...edit.read(posted) });
+  } catch (error) {
+    if (!(error instanceof SettingsError)) throw error;
+    log({ event: 'settings', section: id, outcome: 'invalid' });
+    const owner = error.key === undefined ? undefined : sectionOf(error.key);
+    const elsewhere = owner && owner !== id ? ` Change ${SECTIONS[owner]!.title} first.` : '';
+    return form(400, posted, `<p role="alert"><strong>Not saved. ${escape(error.message)}.${elsewhere} Nothing changed; your edits are still below.</strong></p>`,
+      owner === id ? error.key : undefined);
+  }
+  if (!await inbox.saveSettings(settings, Number(version))) return stale();
+  log({ event: 'settings', section: id, outcome: 'saved' });
+  return new Response(null, { status: 303, headers: { Location: `${BASE_PATH}/?saved` } });
 }

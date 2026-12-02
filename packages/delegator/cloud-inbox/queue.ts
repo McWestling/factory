@@ -226,20 +226,36 @@ export class JobQueue {
       next_at INTEGER NOT NULL, queued INTEGER NOT NULL DEFAULT 0)`);
     // Each machine's latest snapshot only; no history.
     sql.exec('CREATE TABLE IF NOT EXISTS machines (name TEXT PRIMARY KEY, snapshot TEXT NOT NULL, seen_at INTEGER NOT NULL)');
-    // The pool settings: one document, replaced whole, with no history.
+    // The pool settings: one document, replaced whole, with no history. `version` counts saves.
     sql.exec('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)');
+    if (!sql.exec('PRAGMA table_info(settings)').toArray().some((column) => column.name === 'version')) {
+      sql.exec('ALTER TABLE settings ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+    }
   }
 
   /** The saved pool settings, or null before the owner saves any. */
   async settings(): Promise<PoolSettings | null> {
-    const [row] = this.#sql.exec('SELECT body FROM settings WHERE id = 1').toArray();
-    return row ? JSON.parse(String(row.body)) : null;
+    return (await this.versionedSettings()).settings;
   }
 
-  /** Replaces the pool settings, which the caller has already checked. */
-  async saveSettings(settings: PoolSettings): Promise<void> {
-    this.#sql.exec('INSERT INTO settings (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body',
-      JSON.stringify(settings));
+  /** The saved pool settings and their version, which is 0 before the owner saves any. */
+  async versionedSettings(): Promise<{ settings: PoolSettings | null; version: number }> {
+    const [row] = this.#sql.exec('SELECT body, version FROM settings WHERE id = 1').toArray();
+    return row ? { settings: JSON.parse(String(row.body)), version: Number(row.version) } : { settings: null, version: 0 };
+  }
+
+  /**
+   * Replaces the pool settings, which the caller has already checked, and bumps their version.
+   * With `expected`, saves only while the version is still that one, returning false otherwise.
+   */
+  async saveSettings(settings: PoolSettings, expected?: number): Promise<boolean> {
+    // No await between the read and the write, so no other save can land in between.
+    const [row] = this.#sql.exec('SELECT version FROM settings WHERE id = 1').toArray();
+    const version = row ? Number(row.version) : 0;
+    if (expected !== undefined && expected !== version) return false;
+    this.#sql.exec(`INSERT INTO settings (id, body, version) VALUES (1, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET body = excluded.body, version = excluded.version`, JSON.stringify(settings), version + 1);
+    return true;
   }
 
   /** Keeps `machine`'s latest snapshot and when it arrived. */

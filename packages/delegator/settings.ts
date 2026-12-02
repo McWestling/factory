@@ -22,20 +22,29 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Checks pool settings, throwing with the bad key (never a value), and returns only the five keys. */
+/** A refused setting. `key` is the setting it names, like `levels.deep`; absent when the whole document is wrong. */
+export class SettingsError extends Error {
+  readonly key?: string;
+  constructor(message: string, key?: string) {
+    super(message);
+    this.key = key;
+  }
+}
+
+/** Checks pool settings, throwing a `SettingsError` with the bad key (never a value), and returns only the five keys. */
 export function parseSettings(raw: unknown): PoolSettings {
-  if (!isObject(raw)) throw new Error('settings must be a JSON object');
+  if (!isObject(raw)) throw new SettingsError('settings must be a JSON object');
   const fail = (key: string, expected: string): never => {
-    throw new Error(`setting \`${key}\` must be ${expected}`);
+    throw new SettingsError(`setting \`${key}\` must be ${expected}`, key);
   };
   const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo } = raw;
   if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
     fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
   }
   if (!isObject(models) || !Object.keys(models).length) fail('models', 'a nonempty map of model name to settings');
-  for (const settings of Object.values(models as object)) {
+  for (const [name, settings] of Object.entries(models as object)) {
     const { agent, model, effort } = isObject(settings) ? settings : ({} as Record<string, unknown>);
-    if (typeof agent !== 'string' || !ARG.test(agent) || typeof model !== 'string' || !ARG.test(model)
+    if (!isText(name) || typeof agent !== 'string' || !ARG.test(agent) || typeof model !== 'string' || !ARG.test(model)
       || (effort !== undefined && (typeof effort !== 'string' || !ARG.test(effort)))) {
       fail('models', 'a map of model name to {agent, model, effort?} with plain identifiers');
     }
