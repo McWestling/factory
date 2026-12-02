@@ -161,6 +161,8 @@ private final class RunnerModel: ObservableObject {
             alert.addButton(withTitle: confirm)
             alert.addButton(withTitle: "Cancel")
         }
+        // An accessory app may not win activation from the front app; floating keeps the alert in view regardless.
+        alert.window.level = .floating
         NSApp.activate()
         return alert.runModal() == .alertFirstButtonReturn && confirm != nil
     }

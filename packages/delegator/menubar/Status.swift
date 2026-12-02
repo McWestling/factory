@@ -196,7 +196,7 @@ func clearList(output: String, error: String) -> ClearList {
 private func clearProblem(_ error: String) -> String {
     let reasons = ["cloud-inbox-unreachable": "Can't reach Cloud Inbox.", "orca-unreachable": "Can't reach Orca."]
     guard let match = error.firstMatch(of: #/^factory-runner: (.+); nothing removed$/#) else { return error }
-    return "\(reasons[String(match.1)] ?? String(match.1)) Nothing was removed."
+    return "\(reasons[String(match.1)] ?? "\(match.1).") Nothing was removed."
 }
 
 /// What the app shows when the remove mode ends.

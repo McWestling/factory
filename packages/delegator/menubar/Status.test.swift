@@ -100,6 +100,7 @@ enum StatusCheck {
         assert(clearList(output: "", error: "factory-runner: cloud-inbox-unreachable; nothing removed") == .failed("Can't reach Cloud Inbox. Nothing was removed."))
         assert(clearList(output: "", error: "factory-runner: orca-unreachable; nothing removed") == .failed("Can't reach Orca. Nothing was removed."))
         assert(clearList(output: "", error: "zsh: command not found: node") == .failed("zsh: command not found: node"))
+        assert(clearList(output: "", error: "factory-runner: cloud-inbox-500; nothing removed") == .failed("cloud-inbox-500. Nothing was removed."))
         assert(clearList(output: "oops", error: "") == .failed("The Runner sent no worktree list."))
 
         // The remove mode's outcomes become the counts shown when it ends, with each failure's reason.
