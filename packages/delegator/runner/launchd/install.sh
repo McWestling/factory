@@ -51,6 +51,10 @@ build_app() {
 }
 
 reload_menu() {
+	disabled=0
+	if launchctl print-disabled "$domain" 2>/dev/null | grep -Fq "\"$menu_label\" => disabled"; then
+		disabled=1
+	fi
 	launchctl enable "$domain/$menu_label"
 	launchctl bootout "$domain/$menu_label" 2>/dev/null || true
 	i=0
@@ -58,7 +62,10 @@ reload_menu() {
 		sleep 0.25
 		i=$((i + 1))
 	done
-	launchctl bootstrap "$domain" "$menu_plist"
+	rc=0
+	launchctl bootstrap "$domain" "$menu_plist" || rc=$?
+	[ "$disabled" = 1 ] && launchctl disable "$domain/$menu_label" 2>/dev/null || true
+	return "$rc"
 }
 
 start_runner() {
@@ -114,6 +121,12 @@ case "${1:-}" in
 		app=$2
 		build_app
 		exit 0 ;;
+	--reload-app)
+		[ "$#" -eq 1 ] || { echo "usage: install.sh --reload-app" >&2; exit 2; }
+		render_menu
+		[ "${FACTORY_LAUNCHD_RENDER_ONLY:-}" = 1 ] && exit 0
+		reload_menu
+		exit 0 ;;
 	--app-only)
 		[ "$#" -eq 1 ] || { echo "usage: install.sh --app-only" >&2; exit 2; }
 		build_app
@@ -122,7 +135,7 @@ case "${1:-}" in
 		reload_menu
 		exit 0 ;;
 	"") ;;
-	*) echo "usage: install.sh [--app-only|--install-runner|--uninstall-runner|--start-runner|--stop-runner|--uninstall]" >&2; exit 2 ;;
+	*) echo "usage: install.sh [--app-only|--reload-app|--install-runner|--uninstall-runner|--start-runner|--stop-runner|--uninstall]" >&2; exit 2 ;;
 esac
 
 build_app

@@ -85,24 +85,34 @@ after=$(date -u '+%Y-%m-%d %H:%M UTC')
 built=$(/usr/libexec/PlistBuddy -c 'Print :FactoryBuildTime' "$staged/Contents/Info.plist")
 [ "$built" = "$before" ] || [ "$built" = "$after" ] || { echo "build time $built isn't $before" >&2; exit 1; }
 
-# Install and --app-only restart the menu bar app only through launchctl, never pkill or open.
+# Install, --app-only and --reload-app restart the menu bar app only through launchctl, never pkill or open.
 log="$tmp/calls"
 loaded_flag="$tmp/menu-loaded"
+disabled_flag="$tmp/menu-disabled"
+fail_bootstrap="$tmp/fail-bootstrap"
 cat > "$tmp/bin/launchctl" <<EOF
 #!/bin/sh
 echo "launchctl \$*" >> "$log"
 case "\$1 \$2" in
+  "print-disabled "*) [ -f "$disabled_flag" ] && echo '	"com.mcwestling.factory-delegator.menubar" => disabled' || true ;;
   "print "*".menubar") [ -f "$loaded_flag" ] ;;
   "bootout "*".menubar") rm -f "$loaded_flag" ;;
-  "bootstrap "*) case "\$3" in *.menubar.plist) : > "$loaded_flag" ;; esac ;;
+  "bootstrap "*)
+    case "\$3" in
+      *.menubar.plist)
+        [ -f "$fail_bootstrap" ] && exit 5
+        : > "$loaded_flag" ;;
+    esac ;;
 esac
 EOF
 printf '#!/bin/sh\necho "pkill $*" >> "%s"\nexit 99\n' "$log" > "$tmp/bin/pkill"
 printf '#!/bin/sh\necho "open $*" >> "%s"\nexit 99\n' "$log" > "$tmp/bin/open"
 chmod +x "$tmp/bin/launchctl" "$tmp/bin/pkill" "$tmp/bin/open"
-for option in "" --app-only; do
+for option in "" --app-only --reload-app; do
   : > "$log"
   : > "$loaded_flag"
+  rm -f "$disabled_flag" "$fail_bootstrap"
+  printf '<plist>stale</plist>\n' > "$menu_plist"
   HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
     sh "$root/packages/delegator/runner/launchd/install.sh" $option
   if grep -qE '^(pkill|open) ' "$log"; then
@@ -110,6 +120,8 @@ for option in "" --app-only; do
     cat "$log" >&2
     exit 1
   fi
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$menu_plist")" = "$menu_bin" ]
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :KeepAlive:SuccessfulExit' "$menu_plist")" = "false" ]
   bootout=$(grep -n "^launchctl bootout gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
   bootstrap=$(grep -n "^launchctl bootstrap gui/$(id -u) .*menubar.plist$" "$log" | cut -d: -f1)
   [ -n "$bootout" ] && [ -n "$bootstrap" ] && [ "$bootout" -lt "$bootstrap" ] || {
@@ -117,7 +129,39 @@ for option in "" --app-only; do
     cat "$log" >&2
     exit 1
   }
+  if grep -q "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"; then
+    echo "install.sh $option disabled an enabled menu bar agent" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+
+  # When Start at login was disabled, reloading still refreshes and restarts the app, then restores disabled.
+  : > "$log"
+  rm -f "$loaded_flag"
+  : > "$disabled_flag"
+  HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+    sh "$root/packages/delegator/runner/launchd/install.sh" $option
+  enable=$(grep -n "^launchctl enable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
+  bootstrap=$(grep -n "^launchctl bootstrap gui/$(id -u) .*menubar.plist$" "$log" | cut -d: -f1)
+  disable=$(grep -n "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
+  [ -n "$enable" ] && [ -n "$bootstrap" ] && [ -n "$disable" ] && [ "$enable" -lt "$bootstrap" ] && [ "$bootstrap" -lt "$disable" ] || {
+    echo "install.sh $option didn't reload and restore disabled login switch" >&2
+    cat "$log" >&2
+    exit 1
+  }
 done
+
+# Even if bootstrap fails on a disabled agent, --reload-app restores disabled and exits non-zero.
+: > "$log"
+: > "$disabled_flag"
+: > "$fail_bootstrap"
+if HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+  sh "$root/packages/delegator/runner/launchd/install.sh" --reload-app; then
+  echo "install.sh --reload-app accepted a failed bootstrap" >&2
+  exit 1
+fi
+grep -q "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"
+rm -f "$disabled_flag" "$fail_bootstrap"
 
 # Login switch: --disable-app-login disables without killing the running app;
 # --enable-app-login enables and only bootstraps when not already loaded.

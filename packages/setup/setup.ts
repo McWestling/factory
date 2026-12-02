@@ -2,7 +2,7 @@
 // read access to checkout folders. With --verify it also runs paid live checks: each agent must read those folders,
 // reach Linear and discover the skills. Run it again any time to update.
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -476,52 +476,6 @@ export const keychain: SetupDeps['keychain'] = (url, secret) => new Promise((don
   child.stdin.end(`add-generic-password -U -s ${POOL_SERVICE} -a viewer -j "${url}" -w "${secret}"\n`);
 });
 
-/** Refreshes the menu bar LaunchAgent plist and restarts the app through launchd, preserving a disabled login switch. */
-async function restartMenuBar(deps: SetupDeps): Promise<void> {
-  const domain = `gui/${deps.uid}`;
-  const service = `${domain}/${MENU_LABEL}`;
-  const app = join(deps.home, 'Applications/Factory Runner.app');
-  const agents = join(deps.home, 'Library/LaunchAgents');
-  const logDir = join(deps.home, 'Library/Logs/factory-delegator');
-  const menuPlist = join(agents, `${MENU_LABEL}.plist`);
-  const template = join(app, 'Contents/Resources/menubar/menubar.plist');
-  try {
-    let changed = false;
-    if (existsSync(template)) {
-      const rendered = readFileSync(template, 'utf8')
-        .replaceAll('{{APP}}', app)
-        .replaceAll('{{LOG_DIR}}', logDir);
-      const current = existsSync(menuPlist) ? readFileSync(menuPlist, 'utf8') : null;
-      if (current !== rendered) {
-        mkdirSync(agents, { recursive: true });
-        mkdirSync(logDir, { recursive: true });
-        writeFileSync(menuPlist, rendered, { mode: 0o600 });
-        chmodSync(menuPlist, 0o600);
-        changed = true;
-      }
-    }
-    const disabled = await deps.exec('launchctl', ['print-disabled', domain], 30_000)
-      .then(({ stdout }) => stdout.includes(`"${MENU_LABEL}" => disabled`), () => false);
-    const loaded = () => deps.exec('launchctl', ['print', service], 30_000).then(() => true, () => false);
-    const isLoaded = await loaded();
-    if (disabled) {
-      if (isLoaded && !changed) await deps.exec('launchctl', ['kickstart', '-k', service], 30_000);
-      return;
-    }
-    if (!changed && isLoaded) {
-      await deps.exec('launchctl', ['kickstart', '-k', service], 30_000);
-      return;
-    }
-    if (isLoaded) {
-      await deps.exec('launchctl', ['bootout', service], 60_000).catch(() => {});
-      for (let i = 0; i < 10 && await loaded(); i++) await deps.sleep(1000);
-    }
-    await deps.exec('launchctl', ['bootstrap', domain, menuPlist], 30_000);
-  } catch {
-    deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
-  }
-}
-
 /** Runs setup and returns the exit code: 0 only when every step passed, and with --verify every live check too. */
 export async function setup(deps: SetupDeps): Promise<number> {
   if (deps.platform !== 'darwin') { deps.print('setup: refused. Factory setup supports macOS only. Nothing was changed.'); return 1; }
@@ -555,7 +509,11 @@ export async function setup(deps: SetupDeps): Promise<number> {
     results.push(runner ? await updateRunner(deps) : await offerRunner(deps).catch((error: Error) => ({ ok: false, line: `runner: not installed (${error.message}).` })));
     deps.print(results.at(-1)!.line);
     if (runner && results.at(-1)!.ok && existsSync(join(deps.home, 'Applications/Factory Runner.app'))) {
-      await restartMenuBar(deps);
+      try {
+        await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
+      } catch {
+        deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
+      }
     }
     for (const result of await readRoots(deps, found)) { results.push(result); deps.print(result.line); }
     if (deps.verify) for (const name of found) { results.push(await verify(deps, name)); deps.print(results.at(-1)!.line); }

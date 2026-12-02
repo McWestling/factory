@@ -80,8 +80,6 @@ const installApp = (home: string) => {
   writeFileSync(join(home, 'Applications/Factory Runner.app/Contents/Resources/runner/runner.ts'), 'const DRAIN_PROTOCOL = 1;\n');
 };
 const PLIST = 'Library/LaunchAgents/com.mcwestling.factory-delegator.runner.plist';
-const MENU_LABEL = 'com.mcwestling.factory-delegator.menubar';
-const MENU_PLIST = `Library/LaunchAgents/${MENU_LABEL}.plist`;
 const PENDING = '.local/state/factory/runner-install-pending';
 
 function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify = true } = {}) {
@@ -102,7 +100,7 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
   const m = {
     home, root, lock, installed,
     /** The Runner side of the Mac: Orca, the launchd agent, and what the started Runner writes to status.json. */
-    orca: true, loaded: false, pidless: false, menuLoaded: false, menuDisabled: false, menuFails: false, inboxOk: true, installFails: '' as '' | 'compile' | 'render' | 'bootstrap' | 'menu',
+    orca: true, loaded: false, pidless: false, menuLoaded: false, menuFails: false, inboxOk: true, installFails: '' as '' | 'compile' | 'render' | 'bootstrap' | 'menu',
     /** Whether Cloud Inbox's status check reports it connected to Linear. */
     connected: false,
     /** What each interactive Cloud Inbox CLI action does; returns whether it exited 0. */
@@ -186,24 +184,13 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
         m.menuLoaded = true;
         return { stdout: '' };
       }
-      if (file === 'launchctl' && args[0] === 'print-disabled') {
-        return { stdout: m.menuDisabled ? `\t"${MENU_LABEL}" => disabled\n` : '' };
-      }
-      if (file === 'launchctl' && args[0] === 'print' && args[1]!.endsWith('.menubar')) {
-        if (!m.menuLoaded) throw fail('Could not find service');
-        return { stdout: '' };
-      }
-      if (file === 'launchctl' && args[0] === 'bootout' && args[1]!.endsWith('.menubar')) {
-        m.menuLoaded = false;
-        return { stdout: '' };
-      }
-      if (file === 'launchctl' && args[0] === 'bootstrap' && args[2]?.endsWith('.menubar.plist')) {
-        if (m.menuFails || m.menuDisabled) throw fail('Bootstrap failed: 5: Input/output error');
+      if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`) {
+        if (m.menuFails) throw fail('Bootstrap failed: 5: Input/output error');
         m.menuLoaded = true;
         return { stdout: '' };
       }
-      if (file === 'launchctl' && args[0] === 'kickstart' && args[2]?.endsWith('.menubar')) {
-        if (!m.menuLoaded || m.menuFails) throw fail('Could not find service');
+      if (file === 'launchctl' && args[0] === 'print' && args[1]!.endsWith('.menubar')) {
+        if (!m.menuLoaded) throw fail('Could not find service');
         return { stdout: '' };
       }
       if (file === 'launchctl' && args[0] === 'print') {
@@ -1111,10 +1098,8 @@ function stagedBuild(mac: ReturnType<typeof machine>, file: string, args: string
     const target = join(args[2]!, 'Contents/Resources', path);
     mkdirSync(join(source, '..'), { recursive: true });
     mkdirSync(join(target, '..'), { recursive: true });
-    const content = path === 'menubar/menubar.plist'
-      ? readFileSync(join(import.meta.dirname, '../delegator/menubar/menubar.plist'), 'utf8') : 'fixture';
-    writeFileSync(source, content);
-    writeFileSync(target, content);
+    writeFileSync(source, 'fixture');
+    writeFileSync(target, 'fixture');
   }
   const binary = join(args[2]!, 'Contents/MacOS/FactoryRunnerMenuBar');
   mkdirSync(join(binary, '..'), { recursive: true });
@@ -1122,28 +1107,11 @@ function stagedBuild(mac: ReturnType<typeof machine>, file: string, args: string
   return { stdout: '' };
 }
 
-const renderMenuPlist = (home: string) => readFileSync(join(import.meta.dirname, '../delegator/menubar/menubar.plist'), 'utf8')
-  .replaceAll('{{APP}}', join(home, 'Applications/Factory Runner.app'))
-  .replaceAll('{{LOG_DIR}}', join(home, 'Library/Logs/factory-delegator'));
-
-for (const outcome of ['kickstart', 'plist updated', 'not loaded', 'disabled unloaded', 'disabled loaded', 'launchctl failure', 'build failure', 'skipped'] as const) {
+for (const outcome of ['success', 'reload failure', 'build failure', 'skipped'] as const) {
   test(`menu bar relaunch: ${outcome}`, async () => {
     const mac = machine();
-    const plist = join(mac.home, MENU_PLIST);
-    const service = `gui/501/${MENU_LABEL}`;
     if (outcome !== 'skipped') installApp(mac.home);
-    if (outcome === 'kickstart' || outcome === 'disabled loaded' || outcome === 'launchctl failure') {
-      mkdirSync(join(mac.home, 'Library/LaunchAgents'), { recursive: true });
-      writeFileSync(plist, renderMenuPlist(mac.home), { mode: 0o600 });
-      mac.m.menuLoaded = true;
-    }
-    if (outcome === 'plist updated') {
-      mkdirSync(join(mac.home, 'Library/LaunchAgents'), { recursive: true });
-      writeFileSync(plist, '<plist>old open agent</plist>', { mode: 0o600 });
-      mac.m.menuLoaded = true;
-    }
-    if (outcome === 'disabled unloaded' || outcome === 'disabled loaded') mac.m.menuDisabled = true;
-    if (outcome === 'launchctl failure') mac.m.menuFails = true;
+    if (outcome === 'reload failure') mac.m.menuFails = true;
     const exec = mac.m.deps.exec;
     mac.m.deps.exec = async (file, args, timeout) => {
       if (file === 'sh' && args[1] === '--build-app' && outcome !== 'build failure') return stagedBuild(mac, file, args);
@@ -1151,24 +1119,10 @@ for (const outcome of ['kickstart', 'plist updated', 'not loaded', 'disabled unl
     };
     assert.equal(await mac.run(), outcome === 'build failure' ? 1 : 0, mac.m.output.join('\n'));
     assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
-    const menuActions = mac.m.calls.filter((call) => /^launchctl (enable|disable|bootout|bootstrap|kickstart) /.test(call) && call.includes(MENU_LABEL));
-    if (outcome === 'kickstart' || outcome === 'disabled loaded' || outcome === 'launchctl failure') {
-      assert.deepEqual(menuActions, [`launchctl kickstart -k ${service}`]);
-    } else if (outcome === 'plist updated') {
-      assert.deepEqual(menuActions, [`launchctl bootout ${service}`, `launchctl bootstrap gui/501 ${plist}`]);
-      assert.equal(readFileSync(plist, 'utf8'), renderMenuPlist(mac.home));
-      assert.equal(statSync(plist).mode & 0o777, 0o600);
-      assert.ok(existsSync(join(mac.home, 'Library/Logs/factory-delegator')));
-    } else if (outcome === 'not loaded') {
-      assert.deepEqual(menuActions, [`launchctl bootstrap gui/501 ${plist}`]);
-      assert.equal(readFileSync(plist, 'utf8'), renderMenuPlist(mac.home));
-    } else if (outcome === 'disabled unloaded') {
-      assert.deepEqual(menuActions, []);
-      assert.equal(readFileSync(plist, 'utf8'), renderMenuPlist(mac.home));
-    } else {
-      assert.deepEqual(menuActions, []);
-    }
-    assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Runner.app by hand.')), outcome === 'launchctl failure');
+    const reload = mac.m.calls.filter((call) => call.endsWith('install.sh --reload-app'));
+    assert.deepEqual(reload, outcome === 'build failure' || outcome === 'skipped' ? []
+      : [`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`]);
+    assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Runner.app by hand.')), outcome === 'reload failure');
   });
 }
 
