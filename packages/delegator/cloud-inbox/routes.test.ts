@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { AppAuth, type Config, type Storage } from './auth.ts';
 import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
 import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
+import { handlePage } from './page.ts';
 import type { PoolSettings } from '../settings.ts';
 
 const fixture = (name: string) =>
@@ -711,6 +712,159 @@ test('the settings routes refuse anyone without the owner password', async () =>
     }
   }
   assert.deepEqual(await (await settingsRoute('GET')).json(), SETTINGS);
+});
+
+const WORKOS = { ...config, workos: { apiKey: 'sk_example', clientId: 'client_example' } };
+const ORIGIN = 'https://cloud-inbox.example';
+const cookiesOf = (res: Response) => Object.fromEntries(res.headers.getSetCookie().map((c) => [c.split('=')[0]!, c]));
+const cookieValue = (setCookie: string) => setCookie.slice(setCookie.indexOf('=') + 1).split(';')[0]!;
+
+/** Drives the page and sign-in routes, with WorkOS faked: it signs in `user_example` for `code-example`. */
+function signInHarness(cfg: Config = WORKOS) {
+  const h = setup();
+  const workos: { url: string; body: Record<string, unknown> }[] = [];
+  const fakeWorkos = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    workos.push({ url: String(input), body });
+    return body.code === 'code-example'
+      ? Response.json({ user: { id: 'user_example', email: 'owner@example.com' }, access_token: 'a', refresh_token: 'r' })
+      : Response.json({ error: 'invalid_grant' }, { status: 400 });
+  }) as typeof fetch;
+  const page = (path: string, { method = 'GET', cookie = '', authorization = '', now = h.clock.now } = {}) =>
+    handlePage(new Request(`${ORIGIN}${path}`, { method, headers: { ...(cookie && { Cookie: cookie }), ...(authorization && { Authorization: authorization }) } }),
+      cfg, h.inbox(), fakeWorkos, now);
+  const settings = (cookie: string, now = h.clock.now) =>
+    handleSettings(new Request(`${ORIGIN}/settings`, { headers: { Cookie: cookie } }), cfg, h.inbox(), now);
+  /** Signs in and returns the session cookie as a Cookie header. */
+  const signIn = async () => {
+    const start = await page('/auth/signin');
+    const state = new URL(start.headers.get('Location')!).searchParams.get('state')!;
+    const stateCookie = cookiesOf(start)['__Secure-inbox_state']!;
+    const res = await page(`/auth/callback?code=code-example&state=${state}`, { cookie: `__Secure-inbox_state=${cookieValue(stateCookie)}` });
+    const session = cookiesOf(res)['__Secure-owner_session'];
+    return { res, session, cookie: session ? `__Secure-owner_session=${cookieValue(session)}` : '' };
+  };
+  return { ...h, workos, page, settings, signIn };
+}
+
+test('sign-in redirects to AuthKit with a signed state, and the callback sets a signed owner session', async () => {
+  const { page, workos, signIn, settings } = signInHarness();
+  const start = await page('/auth/signin');
+  assert.equal(start.status, 302);
+  const location = new URL(start.headers.get('Location')!);
+  assert.equal(location.origin + location.pathname, 'https://api.workos.com/user_management/authorize');
+  assert.deepEqual({ ...Object.fromEntries(location.searchParams), state: undefined }, {
+    client_id: 'client_example', redirect_uri: `${ORIGIN}/delegator/auth/callback`, response_type: 'code', provider: 'authkit', state: undefined });
+  assert.match(cookiesOf(start)['__Secure-inbox_state']!, /HttpOnly; Secure; SameSite=Lax; Path=\/delegator\/auth\/; Max-Age=600/);
+
+  const { res, session, cookie } = await signIn();
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /url=\/delegator\//);
+  assert.deepEqual(workos.at(-1), { url: 'https://api.workos.com/user_management/authenticate',
+    body: { client_id: 'client_example', client_secret: 'sk_example', grant_type: 'authorization_code', code: 'code-example' } });
+  assert.match(session!, /HttpOnly; Secure; SameSite=Strict; Path=\/delegator\/; Max-Age=604800/);
+  assert.ok(!session!.includes('owner@example.com') && !session!.includes('sk_example'));
+
+  const read = await settings(cookie);
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), SETTINGS);
+  const home = await page('/', { cookie });
+  assert.equal(home.status, 200);
+  const html = await home.text();
+  assert.match(html, /do-implement/);
+  assert.match(html, /<form method="post" action="\/delegator\/auth\/signout">/);
+});
+
+test('a bad or missing state, a failed exchange, and a tampered or expired session are all refused', async () => {
+  const { page, signIn, settings, clock, workos } = signInHarness();
+  const start = await page('/auth/signin');
+  const state = new URL(start.headers.get('Location')!).searchParams.get('state')!;
+  const stateCookie = `__Secure-inbox_state=${cookieValue(cookiesOf(start)['__Secure-inbox_state']!)}`;
+  const otherStart = await page('/auth/signin');
+  const otherState = new URL(otherStart.headers.get('Location')!).searchParams.get('state')!;
+  for (const [query, cookie] of [
+    [`code=code-example`, stateCookie],
+    [`code=code-example&state=${state}`, ''],
+    [`code=code-example&state=${state}x`, stateCookie],
+    [`code=code-example&state=${otherState}`, stateCookie],
+    [`state=${state}&error=access_denied`, stateCookie],
+  ] as const) {
+    const res = await page(`/auth/callback?${query}`, { cookie });
+    assert.equal(res.status, 400, query);
+    assert.equal(cookiesOf(res)['__Secure-owner_session'], undefined);
+  }
+  assert.equal(workos.length, 0);
+  const expired = await page(`/auth/callback?code=code-example&state=${state}`, { cookie: stateCookie, now: clock.now + 11 * 60_000 });
+  assert.equal(expired.status, 400);
+  const failed = await page(`/auth/callback?code=code-wrong&state=${state}`, { cookie: stateCookie });
+  assert.equal(failed.status, 400);
+  assert.equal(cookiesOf(failed)['__Secure-owner_session'], undefined);
+  assert.match(await failed.text(), /WorkOS/);
+
+  const { cookie } = await signIn();
+  const [name, value] = cookie.split('=') as [string, string];
+  const [payload, mac] = value.split('.') as [string, string];
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), exp: clock.now + 365 * 86_400_000 })).toString('base64url');
+  for (const bad of [`${name}=${forged}.${mac}`, `${name}=${payload}.${mac.slice(0, -2)}AA`, `${name}=${state}`]) {
+    assert.equal((await settings(bad)).status, 401, bad);
+  }
+  assert.equal((await settings(cookie, clock.now + 8 * 86_400_000)).status, 401);
+  assert.equal((await settings(cookie, clock.now + 6 * 86_400_000)).status, 200);
+});
+
+test('a session cookie counts only while WorkOS is on, and a machine or viewer secret never passes as owner', async () => {
+  const { cookie } = await signInHarness().signIn();
+  const off = signInHarness(config);
+  assert.equal((await off.settings(cookie)).status, 401);
+  assert.equal((await off.page('/auth/signin')).status, 404);
+  const on = signInHarness();
+  for (const authorization of [`Bearer ${BEARER}`, `Bearer ${VIEWER}`, `Basic ${btoa(`owner:${BEARER}`)}`]) {
+    const res = await handleSettings(new Request(`${ORIGIN}/settings`, { headers: { Authorization: authorization } }), WORKOS, on.inbox());
+    assert.equal(res.status, 401);
+    assert.doesNotMatch(await (await on.page('/', { authorization })).text(), /do-implement/);
+  }
+});
+
+test('sign-out clears the session and returns to the page', async () => {
+  const { page, signIn } = signInHarness();
+  const { cookie } = await signIn();
+  const res = await page('/auth/signout', { method: 'POST', cookie });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('Location'), '/delegator/');
+  assert.match(cookiesOf(res)['__Secure-owner_session']!, /^__Secure-owner_session=; .*Path=\/delegator\/; Max-Age=0/);
+  assert.equal((await page('/auth/signout')).status, 405);
+});
+
+test('the page offers sign-in when WorkOS is on, and asks for the owner password when it is off', async () => {
+  const on = await signInHarness().page('/');
+  assert.equal(on.status, 200);
+  const html = await on.text();
+  assert.match(html, /<a href="\/delegator\/auth\/signin">/);
+  assert.doesNotMatch(html, /do-implement/);
+  const off = signInHarness(config);
+  const anonymous = await off.page('/');
+  assert.equal(anonymous.status, 401);
+  assert.equal(anonymous.headers.get('WWW-Authenticate'), 'Basic realm="cloud-inbox"');
+  assert.doesNotMatch(await anonymous.text(), /do-implement|signin/);
+  const owner = await off.page('/', { authorization: OWNER });
+  assert.equal(owner.status, 200);
+  const ownerHtml = await owner.text();
+  assert.match(ownerHtml, /do-implement/);
+  assert.doesNotMatch(ownerHtml, /signout/);
+});
+
+test('the page shows the saved settings with values escaped, and says when none are saved', async () => {
+  const h = signInHarness(config);
+  await h.inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: ['<script>alert("x")</script>&'] });
+  const res = await h.page('/', { authorization: OWNER });
+  assert.equal(res.headers.get('Content-Type'), 'text/html; charset=utf-8');
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.match(res.headers.get('Content-Security-Policy')!, /default-src 'none'/);
+  const html = await res.text();
+  assert.doesNotMatch(html, /<script/);
+  assert.match(html, /&lt;script&gt;alert\(\\&quot;x\\&quot;\)&lt;\/script&gt;&amp;/);
+  const none = await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, { settings: async () => null });
+  assert.match(await none.text(), /No pool settings saved yet/);
 });
 
 test('a claim carries the pool settings', async () => {

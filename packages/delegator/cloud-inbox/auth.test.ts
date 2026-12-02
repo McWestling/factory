@@ -197,6 +197,14 @@ test('readConfig rejects the old per-machine app shape, naming the new one', () 
   assert.equal(readConfig({ ...env, LINEAR_CLIENT_ID: undefined }), 'LINEAR_CLIENT_ID is missing');
 });
 
+test('readConfig turns WorkOS on only with both its secrets, naming the missing one', () => {
+  assert.equal('workos' in (readConfig(env) as object), false);
+  assert.deepEqual((readConfig({ ...env, WORKOS_API_KEY: 'sk_example', WORKOS_CLIENT_ID: 'client_example' }) as { workos: unknown }).workos,
+    { apiKey: 'sk_example', clientId: 'client_example' });
+  assert.equal(readConfig({ ...env, WORKOS_API_KEY: 'sk_example' }), 'WORKOS_CLIENT_ID is missing');
+  assert.equal(readConfig({ ...env, WORKOS_CLIENT_ID: 'client_example', WORKOS_API_KEY: '' }), 'WORKOS_API_KEY is missing');
+});
+
 for (const [label, bad] of Object.entries({
   'no org id': { ...env, LINEAR_ORG_ID: '' },
   'a short admin secret': { ...env, ADMIN_SECRET: 'short' },

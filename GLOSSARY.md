@@ -44,6 +44,10 @@ _Avoid_: lock, timeout
 The computer that runs jobs, named by its key in Cloud Inbox's `MACHINES` secret, which maps it to its own bearer secret. Every machine shares the one `Delegator` app and queue. Its Runner is the process on it.
 _Avoid_: host
 
+**Owner session**:
+The signed cookie Cloud Inbox sets when someone finishes the optional WorkOS sign-in. It opens the owner page and every owner route for 7 days, like the owner password (`ADMIN_SECRET`), which stays the only owner sign-in without WorkOS. Rotating `ADMIN_SECRET` ends every owner session.
+_Avoid_: login, admin session
+
 **Pool settings**:
 The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill` and `refineRepo`. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
 _Avoid_: Runner config, model routing

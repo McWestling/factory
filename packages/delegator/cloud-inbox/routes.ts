@@ -4,7 +4,7 @@
 import { JOB_KINDS, type JobKind, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
-import { hex, isAdmin, sha256, timingSafeEqual, type Config } from './auth.ts';
+import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
 import { MAX_UPDATE_CHARS, type AgentEvent, type DelegatedEvent, type JobQueue, type MergeEvent, type Refusal, type Snapshot } from './queue.ts';
 
 const TIMESTAMP_WINDOW_MS = 60_000;
@@ -347,8 +347,8 @@ export async function handleRunner(request: Request, config: Config, inbox: Inbo
 }
 
 /** The owner's `GET /settings` and `PUT /settings`: the pool settings every claim carries. */
-export async function handleSettings(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'saveSettings'>) {
-  if (!isAdmin(request, config.adminSecret)) {
+export async function handleSettings(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'saveSettings'>, now = Date.now()) {
+  if (!await isOwner(request, config, now)) {
     log({ event: 'settings', outcome: 'unauthorized' });
     return text(401, 'Owner authentication required.', { 'WWW-Authenticate': 'Basic' });
   }

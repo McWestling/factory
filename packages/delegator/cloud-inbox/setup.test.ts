@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { handleSettings } from './routes.ts';
-import { setup, credentials, githubToken, poolSettings, viewer, type SetupIO } from './setup.ts';
+import { setup, credentials, githubToken, poolSettings, viewer, workos, type SetupIO } from './setup.ts';
 
 test('setup resumes an interrupted registration and reruns without changing credentials or redeploying', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
@@ -223,6 +223,39 @@ test('a viewer secret is printed once, uploaded only as its hash, and leaves oth
     await viewer(file, 'other-viewer', io);
     assert.deepEqual(Object.keys(JSON.parse(JSON.parse(upload).VIEWERS)), ['example-viewer', 'other-viewer']);
     await assert.rejects(viewer(file, 'Bad/Name', io), /lowercase/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('workos stores the API key and Client ID together as Worker secrets, read hidden and never saved', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
+  const file = join(dir, 'setup.local.json');
+  const answers: Record<string, string> = { accountId: 'account-example', name: 'factory-cloud-inbox',
+    machine: 'example-machine', orgId: 'org-example', clientId: 'client-example', clientSecret: 'secret', webhookSecret: 'webhook', githubOwner: '',
+    workosApiKey: ' sk_test_example ', workosClientId: 'client_example' };
+  const hidden: string[] = [];
+  const uploads: string[] = [];
+  const io: SetupIO = {
+    async ask(key, _label, secret) { if (secret) hidden.push(key); return answers[key]!; }, say() {}, async open() {},
+    async command(args, input) {
+      if (args.includes('deploy')) return 'https://factory-cloud-inbox.example.workers.dev';
+      if (args.includes('bulk')) uploads.push(input!);
+      return args.includes('list') ? '[]' : '';
+    },
+  };
+  try {
+    await assert.rejects(workos(file, io));
+    assert.equal(uploads.length, 0);
+    await setup(file, io);
+    uploads.length = 0;
+    hidden.length = 0;
+    await workos(file, io);
+    assert.deepEqual(hidden, ['workosApiKey', 'workosClientId']);
+    assert.deepEqual(uploads.map((upload) => JSON.parse(upload)), [{ WORKOS_API_KEY: 'sk_test_example', WORKOS_CLIENT_ID: 'client_example' }]);
+    assert.doesNotMatch(await readFile(file, 'utf8'), /sk_test_example|client_example/);
+    for (const [key, value] of [['workosApiKey', ''], ['workosClientId', ''], ['workosApiKey', 'client_example'], ['workosClientId', 'sk_test_example']]) {
+      await assert.rejects(workos(file, { ...io, async ask(k) { return k === key ? value! : answers[k]!; } }), /WorkOS/);
+    }
+    assert.equal(uploads.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
