@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { AppAuth, type Config, type Storage } from './auth.ts';
 import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
 import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
-import { handlePage } from './page.ts';
+import { handlePage, handleSectionPage } from './page.ts';
 import { CONTRACT_VERSION } from '../contract.ts';
 import type { PoolSettings } from '../settings.ts';
 
@@ -2774,4 +2774,152 @@ test('session webhook logs include valid createdAt when present, omitting absent
   ]);
   const raw = JSON.stringify(lines());
   assert.doesNotMatch(raw, /secret-prompt-context|secret-reply-body|webhook-secret-example|access-example|not-a-timestamp/);
+});
+
+/** Drives `/settings/<section>` as the owner from Cloud Inbox's own origin, unless told otherwise. */
+function sectionHarness() {
+  const h = setup();
+  const section = (id: string, { method = 'GET', form = {} as Record<string, string>, origin = ORIGIN as string | null, authorization = OWNER, cfg = config, cookie = '' } = {}) =>
+    handleSectionPage(new Request(`${ORIGIN}/settings/${id}`, {
+      method,
+      headers: { ...(origin && { Origin: origin }), ...(authorization && { Authorization: authorization }), ...(cookie && { Cookie: cookie }),
+        ...(method === 'POST' && { 'Content-Type': 'application/x-www-form-urlencoded' }) },
+      body: method === 'POST' ? new URLSearchParams(form).toString() : undefined,
+    }), cfg, h.inbox());
+  const saved = async () => (await h.inbox().versionedSettings()).settings;
+  /** The Models form as SETTINGS shows it, at the current version. */
+  const modelsForm = async (extra: Record<string, string> = {}) => ({
+    version: String((await h.inbox().versionedSettings()).version),
+    name0: 'Opus', agent0: 'claude', model0: 'claude-opus-5-5', effort0: 'high',
+    name1: '', agent1: '', model1: '', effort1: '',
+    ...extra,
+  });
+  return { ...h, section, saved, modelsForm };
+}
+
+test('saving the Models form with an added row stores it and returns to the summary with the saved banner', async () => {
+  const { section, saved, modelsForm } = sectionHarness();
+  const res = await section('models', { method: 'POST', form: await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' }) });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('Location'), '/delegator/?saved');
+  assert.deepEqual((await saved())?.models, { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } });
+  const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config, { settings: saved });
+  assert.match(await summary.text(), /Saved\. Runners use these settings from their next claim\./);
+});
+
+test('two Models rows with one name are refused, highlighting the table', async () => {
+  const { section, saved, modelsForm } = sectionHarness();
+  const res = await section('models', { method: 'POST', form: await modelsForm({ name1: 'Opus', agent1: 'codex', model1: 'gpt-6-luna' }) });
+  assert.equal(res.status, 400);
+  const html = await res.text();
+  assert.match(html, /Not saved\. setting `models` must name each model once\. Nothing changed/);
+  assert.match(html, /<caption><mark>Models<\/mark><\/caption>/);
+  assert.match(html, /name="model1" value="gpt-6-luna" aria-invalid="true"/);
+  assert.deepEqual(await saved(), SETTINGS);
+});
+
+test('removing a model a level still lists is refused, naming Levels, with the posted rows kept and nothing highlighted', async () => {
+  const { section, saved, modelsForm } = sectionHarness();
+  const res = await section('models', { method: 'POST', form: await modelsForm({ remove0: 'on', name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' }) });
+  assert.equal(res.status, 400);
+  const html = await res.text();
+  assert.match(html, /Not saved\. setting `levels\.light` must be a configured model name\. Change Levels first\. Nothing changed; your edits are still below\./);
+  assert.match(html, /name="name0" value="Opus"/);
+  assert.match(html, /name="remove0" aria-label="Remove" checked/);
+  assert.match(html, /name="name1" value="Luna"/);
+  assert.doesNotMatch(html, /aria-invalid|<mark>/);
+  assert.deepEqual(await saved(), SETTINGS);
+});
+
+test('an invalid planning repo comes back with the message and the field highlighted; an empty one removes it', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  const version = async () => String((await inbox().versionedSettings()).version);
+  const res = await section('repo', { method: 'POST', form: { version: await version(), skill: 'do-implement', refineRepo: 'not a repo' } });
+  assert.equal(res.status, 400);
+  const html = await res.text();
+  assert.match(html, /Not saved\. setting `refineRepo` must be an owner\/name repo\. Nothing changed/);
+  assert.match(html, /<mark>Planning repo[^<]*<\/mark><br><input name="refineRepo" value="not a repo" aria-invalid="true">/);
+  assert.match(html, /<input name="skill" value="do-implement">/);
+  assert.deepEqual(await saved(), SETTINGS);
+
+  assert.equal((await section('repo', { method: 'POST', form: { version: await version(), skill: 'do-other', refineRepo: 'owner/planning' } })).status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, skill: 'do-other', refineRepo: 'owner/planning' });
+  assert.equal((await section('repo', { method: 'POST', form: { version: await version(), skill: 'do-other', refineRepo: ' ' } })).status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, skill: 'do-other' });
+});
+
+test('a save over a newer version is refused as stale, keeping the edits; PUT /settings without a version still replaces', async () => {
+  const { section, saved, modelsForm, settingsRoute } = sectionHarness();
+  const form = await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' });
+  const changed = { ...SETTINGS, skill: 'do-other' };
+  assert.equal((await settingsRoute('PUT', changed)).status, 204);
+  const res = await section('models', { method: 'POST', form });
+  assert.equal(res.status, 409);
+  const html = await res.text();
+  assert.match(html, /Settings changed since you opened this form\. <a href="\/delegator\/settings\/models">Reload<\/a> to see them\./);
+  assert.match(html, /name="name1" value="Luna"/);
+  assert.match(html, new RegExp(`name="version" value="${form.version}"`));
+  assert.deepEqual(await saved(), changed);
+  // A form opened now carries the new version and saves.
+  const reloaded = await (await section('models')).text();
+  assert.match(reloaded, new RegExp(`name="version" value="${Number(form.version) + 1}"`));
+});
+
+test('a stale form is refused as stale even when it would fail against the newer settings', async () => {
+  const { section, saved, modelsForm, settingsRoute } = sectionHarness();
+  const form = await modelsForm();
+  // Someone else adds Luna and points a level at it; the old form doesn't list Luna.
+  const changed = { ...SETTINGS, models: { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } }, levels: { ...SETTINGS.levels, light: 'Luna' } };
+  assert.equal((await settingsRoute('PUT', changed)).status, 204);
+  const res = await section('models', { method: 'POST', form });
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /Settings changed since you opened this form\./);
+  assert.deepEqual(await saved(), changed);
+});
+
+test('a post from another origin or none, or without the owner, changes nothing', async () => {
+  const { section, saved, modelsForm, signIn } = Object.assign(sectionHarness(), { signIn: signInHarness().signIn });
+  const form = await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' });
+  for (const origin of ['https://evil.example', 'null', null]) {
+    assert.equal((await section('models', { method: 'POST', form, origin })).status, 403, String(origin));
+  }
+  const { cookie } = await signIn();
+  assert.equal((await section('models', { method: 'POST', form, origin: 'https://evil.example', authorization: '', cookie, cfg: WORKOS })).status, 403);
+  for (const authorization of ['', `Basic ${btoa('owner:wrong')}`, `Bearer ${BEARER}`]) {
+    const res = await section('models', { method: 'POST', form, authorization });
+    assert.equal(res.status, 401);
+    assert.doesNotMatch(await res.text(), /claude-opus/);
+    assert.equal((await section('models', { authorization })).status, 401);
+  }
+  assert.deepEqual(await saved(), SETTINGS);
+  // The owner session from the same origin does save.
+  assert.equal((await section('models', { method: 'POST', form, authorization: '', cookie, cfg: WORKOS })).status, 303);
+});
+
+test('values with HTML characters are escaped on every form, and only editable sections have one', async () => {
+  const { section, inbox } = sectionHarness();
+  const evil = '"><script>x</script>';
+  await inbox().saveSettings({ ...SETTINGS, skill: evil, refineRepo: evil, models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
+  for (const id of ['models', 'repo']) {
+    const html = await (await section(id)).text();
+    assert.doesNotMatch(html, /<script/, id);
+    assert.match(html, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/, id);
+  }
+  const posted = await section('repo', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), skill: evil, refineRepo: evil } });
+  assert.equal(posted.status, 400);
+  assert.doesNotMatch(await posted.text(), /<script/);
+  for (const id of ['levels', 'who', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
+  const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  assert.deepEqual([...summary.matchAll(/href="\/delegator\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'repo']);
+});
+
+test('settings saved before versions existed keep their body and read as version 1', async () => {
+  const { inbox } = setup((db) => {
+    db.exec('CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)');
+    db.prepare('INSERT INTO settings (id, body) VALUES (1, ?)').run(JSON.stringify(SETTINGS));
+  }, undefined, null);
+  assert.deepEqual(await inbox().versionedSettings(), { settings: SETTINGS, version: 1 });
+  assert.equal(await inbox().saveSettings(SETTINGS, 0), false);
+  assert.equal(await inbox().saveSettings(SETTINGS, 1), true);
+  assert.equal((await inbox().versionedSettings()).version, 2);
 });

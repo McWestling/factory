@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseSettings, SETTING_KEYS, type PoolSettings } from './settings.ts';
+import { parseSettings, SettingsError, SETTING_KEYS, type PoolSettings } from './settings.ts';
 
 const valid: PoolSettings = {
   allowedCreatorIds: ['user-allowed'],
@@ -50,4 +50,15 @@ for (const [label, value, key] of bad) {
 
 test('settings that are not an object are refused', () => {
   for (const value of [null, [], 'text']) assert.throws(() => parseSettings(value), /settings must be a JSON object/);
+});
+
+test('a refusal carries the key it names', () => {
+  for (const [, value, key] of bad) {
+    assert.throws(() => parseSettings(value), (error: SettingsError) => error instanceof SettingsError && error.key === key);
+  }
+});
+
+test('a model with a blank name is refused', () => {
+  assert.throws(() => parseSettings({ ...valid, models: { ...valid.models, ' ': { agent: 'claude', model: 'x' } } }),
+    (error: SettingsError) => error.key === 'models');
 });
