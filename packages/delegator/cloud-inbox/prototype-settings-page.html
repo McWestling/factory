@@ -1,0 +1,433 @@
+<title>Pool Settings Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--
+  PROTOTYPE, throwaway (DO-1984). Not served by Cloud Inbox; never merge to main.
+  Three structurally different ways to edit pool settings on /delegator/, switchable with
+  the bottom bar or ← →. Saves go to an in-memory stub that runs a copy of the
+  settings validator's rules and messages, so a refused save shows a real message.
+  Verdict (2026-12-02): C, with the details settled on DO-1984's resolution comment.
+  A and B stay here only as the record of what was compared.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow settings column under a slim app bar; a floating prototype switcher at the bottom. */
+:root {
+  --bg: #f5f6f7; --surface: #ffffff; --fg: #1b2026; --muted: #5d6772; --line: #d9dde2;
+  --accent: #2f6f73; --accent-fg: #ffffff; --bad: #a23b2a; --bad-bg: #fbecea; --good: #2c6e3f; --good-bg: #e8f3ec;
+  --bar-bg: #1b2026; --bar-fg: #f5f6f7;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14181c; --surface: #1c2227; --fg: #e3e7eb; --muted: #97a1ab; --line: #303840;
+  --accent: #6fb3b6; --accent-fg: #0f1416; --bad: #f08f7d; --bad-bg: #3a201b; --good: #82c99a; --good-bg: #1c3125;
+  --bar-bg: #e3e7eb; --bar-fg: #14181c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14181c; --surface: #1c2227; --fg: #e3e7eb; --muted: #97a1ab; --line: #303840;
+  --accent: #6fb3b6; --accent-fg: #0f1416; --bad: #f08f7d; --bad-bg: #3a201b; --good: #82c99a; --good-bg: #1c3125;
+  --bar-bg: #e3e7eb; --bar-fg: #14181c; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--sans); }
+.wrap { max-width: 760px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 120px; }
+header.app { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; padding-block: 20px 12px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+header.app b { font-weight: 600; } header.app span { color: var(--muted); font-size: 13px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+p.lede { color: var(--muted); margin: 0 0 20px; max-width: 65ch; }
+.hint { color: var(--muted); font-size: 13px; margin: 2px 0 0; max-width: 65ch; }
+code, .mono, textarea, input[type=text] { font-family: var(--mono); font-size: 13px; }
+button, .btn { font: 500 14px var(--sans); border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+input[type=text], textarea, select { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 6px; padding: 7px 9px; }
+select { font: 14px var(--sans); }
+textarea { resize: vertical; }
+.banner { border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; }
+.banner.bad { background: var(--bad-bg); color: var(--bad); } .banner.good { background: var(--good-bg); color: var(--good); }
+.banner strong { display: block; }
+.field-error { color: var(--bad); font-size: 13px; margin-top: 4px; }
+.has-error input, .has-error textarea, .has-error select { border-color: var(--bad); }
+.caption { border: 1px dashed var(--line); border-radius: 6px; padding: 10px 14px; font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+.caption b { color: var(--fg); }
+
+/* Variant A */
+.json-area { min-height: 460px; line-height: 1.45; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+
+/* Variant B */
+form.long section { display: grid; gap: 10px; padding-block: 18px; border-top: 1px solid var(--line); }
+form.long section:first-of-type { border-top: 0; padding-top: 0; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .grid3, .grid2 { grid-template-columns: 1fr; } }
+label.k { display: grid; gap: 4px; font-size: 13px; font-weight: 500; min-width: 0; }
+.switch { display: flex; gap: 10px; align-items: flex-start; }
+.switch input { margin-top: 4px; }
+.table-scroll { overflow-x: auto; }
+table.models { border-collapse: collapse; width: 100%; min-width: 560px; }
+table.models th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 0 6px 6px 0; }
+table.models td { padding: 0 6px 6px 0; vertical-align: middle; }
+table.models td.rm { width: 1%; white-space: nowrap; font-size: 13px; }
+.savebar { position: sticky; bottom: 76px; display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 12px; }
+
+/* Variant C */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+dl.kv dt { color: var(--muted); font-size: 13px; } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+ol.pref { margin: 0; padding-left: 20px; } ol.pref li { font-family: var(--mono); font-size: 13px; }
+.pill { display: inline-block; font-size: 12px; font-weight: 500; border-radius: 999px; padding: 1px 9px; }
+.pill.on { background: var(--good-bg); color: var(--good); } .pill.off { background: var(--bad-bg); color: var(--bad); }
+.edit-form { display: grid; gap: 12px; }
+.field { display: grid; gap: 6px; border-radius: 6px; }
+.field.has-error { outline: 2px solid var(--bad); outline-offset: 4px; }
+ul.dl { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+ul.dl li { display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; cursor: grab; }
+ul.dl li.dragging { opacity: .4; }
+ul.dl .handle { color: var(--muted); letter-spacing: -2px; padding: 0 4px; }
+ul.dl .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+ul.dl button { padding: 2px 9px; font-size: 13px; }
+select.add { max-width: 260px; }
+ul.people { margin: 0; padding-left: 18px; }
+
+/* Saved state + switcher (prototype chrome, not part of the design) */
+details.state { margin-top: 32px; font-size: 13px; }
+details.state pre { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; }
+.switcher { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 4px; background: var(--bar-bg); color: var(--bar-fg); border-radius: 999px; padding: 6px; box-shadow: 0 6px 24px rgb(0 0 0 / .25); z-index: 20; max-width: calc(100vw - 24px); }
+.switcher button { background: transparent; color: inherit; border: 0; border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+.switcher button:hover { background: rgb(127 127 127 / .25); }
+.switcher .label { font-size: 13px; font-weight: 500; padding: 0 8px; white-space: nowrap; }
+.switcher .break { border-left: 1px solid rgb(127 127 127 / .4); border-radius: 0 999px 999px 0; font-size: 12px; }
+@media (max-width: 460px) { .switcher .label small { display: none; } }
+</style>
+
+<div class="wrap">
+  <header class="app"><b>Cloud Inbox</b><span>Signed in as owner@example.com · <a href="#" onclick="return false">Sign out</a></span></header>
+  <main id="page"></main>
+  <details class="state"><summary>Saved settings (what <code>GET /settings</code> returns now)</summary><pre id="saved"></pre></details>
+</div>
+
+<nav class="switcher" aria-label="Prototype variants">
+  <button id="prev" aria-label="Previous variant">←</button>
+  <span class="label" id="vlabel"></span>
+  <button id="next" aria-label="Next variant">→</button>
+  <button class="break" id="break" title="Make a bad edit and save it">Try a refused save</button>
+  <button class="break" id="elsewhere" title="Another tab saves; the open form is now stale">Save elsewhere</button>
+</nav>
+
+<script>
+// ---- Stub store: one settings document, like the Durable Object. ----
+let saved = {
+  allowedCreatorIds: ['00000000-0000-4000-8000-000000000001'],
+  models: {
+    'Claude Fable 5.2': { agent: 'claude', model: 'claude-fable-5-2', effort: 'high' },
+    'Claude Opus 5.5 medium': { agent: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
+    'Claude Opus 5.5 low': { agent: 'claude', model: 'claude-opus-5-5', effort: 'low' },
+    'Claude Haiku 5.5': { agent: 'claude', model: 'claude-haiku-5-5' },
+    'GPT-6.1 Sol': { agent: 'codex', model: 'gpt-6.1-sol', effort: 'medium' },
+  },
+  levels: {
+    light: ['GPT-6.1 Sol', 'Claude Haiku 5.5'],
+    standard: ['Claude Opus 5.5 low', 'GPT-6.1 Sol'],
+    deep: ['Claude Opus 5.5 medium'],
+  },
+  fableCheck: { model: 'Claude Fable 5.2', judge: 'Claude Haiku 5.5' },
+  skill: 'do-implement',
+  refineRepo: 'example-org/planning',
+  closeouts: true,
+  refinement: true,
+};
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ---- Copy of settings.ts rules (plus switches, level lists, fableCheck), same message shape. ----
+const ARG = /^[\w.:]+[\w.:-]*$/, REPO = /^[\w.-]+\/[\w.-]+$/;
+const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+function validate(raw) {
+  const fail = (key, expected) => { const e = new Error(`setting \`${key}\` must be ${expected}`); e.key = key; throw e; };
+  if (!isObj(raw)) fail('(document)', 'a JSON object');
+  const { allowedCreatorIds, models, levels, skill, refineRepo, fableCheck, closeouts, refinement } = raw;
+  if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every((s) => typeof s === 'string' && s.trim())) fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
+  if (!isObj(models) || !Object.keys(models).length) fail('models', 'a nonempty map of model name to settings');
+  for (const m of Object.values(models)) {
+    if (!isObj(m) || !ARG.test(m.agent ?? '') || !ARG.test(m.model ?? '') || (m.effort !== undefined && !ARG.test(m.effort))) fail('models', 'a map of model name to {agent, model, effort?} with plain identifiers');
+  }
+  if (!isObj(levels)) fail('levels', 'a map of light, standard and deep to lists of model names');
+  for (const level of ['light', 'standard', 'deep']) {
+    const list = levels[level];
+    if (!Array.isArray(list)) fail(`levels.${level}`, `a list of model names, like "${level}": ["${Object.keys(models)[0]}"]`);
+    if (!list.length) fail(`levels.${level}`, 'a nonempty list of configured model names');
+    for (const name of list) if (!Object.hasOwn(models, name)) fail(`levels.${level}`, 'a list of configured model names');
+    if (new Set(list).size !== list.length) fail(`levels.${level}`, 'a list with no name twice');
+  }
+  if (fableCheck !== undefined) {
+    if (!isObj(fableCheck) || !Object.hasOwn(models, fableCheck.model ?? '')) fail('fableCheck.model', 'a configured model name');
+    if (fableCheck.judge !== undefined && (!Object.hasOwn(models, fableCheck.judge) || models[fableCheck.judge].agent !== 'claude')) fail('fableCheck.judge', 'a configured model name whose agent is claude');
+  }
+  if (typeof skill !== 'string' || !/^[a-z0-9-]+$/.test(skill)) fail('skill', 'a name matching ^[a-z0-9-]+$');
+  if (refineRepo !== undefined && !REPO.test(refineRepo)) fail('refineRepo', 'an owner/name repo');
+  for (const [k, v] of [['closeouts', closeouts], ['refinement', refinement]]) if (v !== undefined && typeof v !== 'boolean') fail(k, 'true or false');
+  return raw;
+}
+// Stub PUT /settings: 409 when the form's version is stale, 400 with the validator's message, or stores it.
+let version = 1;
+function put(doc, loaded) {
+  if (loaded !== undefined && loaded !== version) return { ok: false, message: 'Settings changed since you opened this form. Reload to see them' };
+  try { saved = clone(validate(doc)); version++; renderSaved(); return { ok: true }; }
+  catch (e) { return { ok: false, message: e.message, key: e.key }; }
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lines = (text) => text.split('\n').map((s) => s.trim()).filter(Boolean);
+const banner = (r) => !r ? '' : r.ok
+  ? '<div class="banner good" role="status">Saved. Runners use these settings from their next claim.</div>'
+  : `<div class="banner bad" role="alert"><strong>Not saved.</strong>${esc(r.message)}. Nothing changed; your edits are still below.</div>`;
+const LEVEL_HELP = { light: 'Small, well-specified changes.', standard: 'Most issues.', deep: 'Hard or risky changes.' };
+
+// ---- Variant A: the settings document as JSON text. ----
+const A = {
+  name: 'JSON text', draft: null, result: null,
+  render() {
+    const text = this.draft ?? JSON.stringify(saved, null, 2);
+    return `<h1>Pool settings</h1>
+      <p class="lede">Every Runner in the pool uses these settings for each job it claims.</p>
+      <div class="caption"><b>Variant A, the document itself.</b> One textarea holding what <code>settings show</code> prints. Save sends it to <code>PUT /settings</code>; a refused save re-renders the page with the validator's message and keeps your text. No scripts needed. Reordering a level means moving a name inside its list.</div>
+      ${banner(this.result)}
+      <form id="fa"><label for="json" class="hint">Settings (JSON)</label>
+        <textarea id="json" class="json-area" spellcheck="false">${esc(text)}</textarea>
+        <div class="row-actions"><button class="primary">Save</button><a href="#a" id="reset-a">Discard edits</a>
+        <span class="hint">Keys are listed in the <a href="#" onclick="return false">Delegator README</a>.</span></div>
+      </form>`;
+  },
+  wire() {
+    document.getElementById('fa').onsubmit = (e) => { e.preventDefault(); this.submit(document.getElementById('json').value); };
+    document.getElementById('reset-a').onclick = (e) => { e.preventDefault(); this.draft = null; this.result = null; show(); };
+  },
+  submit(text) {
+    this.draft = text;
+    let doc; try { doc = JSON.parse(text); } catch (err) { this.result = { ok: false, message: `The settings aren't valid JSON (${err.message})` }; return show(); }
+    this.result = put(doc); if (this.result.ok) this.draft = null; show();
+  },
+  breakIt() { const d = clone(saved); d.levels.deep = ['Claude Fable 5.3', ...d.levels.deep]; this.submit(JSON.stringify(d, null, 2)); },
+};
+
+// ---- Variant B: one long form, one Save. ----
+function modelOptions(models, selected, { blank, claudeOnly } = {}) {
+  const names = Object.keys(models).filter((n) => !claudeOnly || models[n].agent === 'claude');
+  return (blank ? `<option value="">${blank}</option>` : '') + names.map((n) => `<option${n === selected ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
+const B = {
+  name: 'One form', draft: null, result: null,
+  render() {
+    const s = this.draft ?? saved, err = this.result && !this.result.ok ? this.result.key ?? '' : '';
+    const fe = (key) => err === key || err.startsWith(key + '.') ? `<div class="field-error">${esc(this.result.message)}.</div>` : '';
+    const cls = (key) => err === key || err.startsWith(key + '.') ? ' has-error' : '';
+    const rows = Object.entries(s.models).map(([n, m], i) => `<tr>
+      <td><input type="text" id="mn${i}" value="${esc(n)}" aria-label="Name"></td><td><input type="text" id="ma${i}" value="${esc(m.agent)}" aria-label="Agent"></td>
+      <td><input type="text" id="mm${i}" value="${esc(m.model)}" aria-label="Model id"></td><td><input type="text" id="me${i}" value="${esc(m.effort ?? '')}" aria-label="Effort"></td>
+      <td class="rm"><label><input type="checkbox" id="mx${i}"> Remove</label></td></tr>`).join('');
+    const n = Object.keys(s.models).length;
+    return `<h1>Pool settings</h1>
+      <p class="lede">Every Runner in the pool uses these settings for each job it claims.</p>
+      <div class="caption"><b>Variant B, one form.</b> Every setting as a field, one Save at the bottom. Works without scripts: a level is a box with one model per line, first preferred; a new model goes in the blank row; Remove drops a row on save. A refused save re-renders with the message at the top and beside the field.</div>
+      ${banner(this.result)}
+      <form class="long" id="fb">
+        <section><h2>Job kinds</h2>
+          <label class="switch"><input type="checkbox" id="closeouts"${s.closeouts !== false ? ' checked' : ''}><span>Closeouts<div class="hint">Finish an issue after its PR merges. While off, closeout jobs wait in the queue.</div></span></label>
+          <label class="switch"><input type="checkbox" id="refinement"${s.refinement !== false ? ' checked' : ''}><span>Refinement<div class="hint">Run <code>do-refine</code> for delegated decision tickets. While off, or with no planning repo, they wait.</div></span></label>
+          ${fe('closeouts')}${fe('refinement')}
+        </section>
+        <section class="${cls('levels')}"><h2>Levels</h2><p class="hint">One model name per line, most preferred first. The Runner uses the first name for now.</p>
+          <div class="grid3">${['light', 'standard', 'deep'].map((l) => `<label class="k">${l}<textarea id="lv-${l}" rows="4" spellcheck="false">${esc((s.levels[l] ?? []).join('\n'))}</textarea><span class="hint">${LEVEL_HELP[l]}</span></label>`).join('')}</div>
+          ${fe('levels')}
+        </section>
+        <section class="${cls('fableCheck')}"><h2>Fable check</h2><p class="hint">Refinement runs on the Fable model while it has usage left. With a judge, deep issues ask it first whether they need Fable.</p>
+          <div class="grid2"><label class="k">Fable model<select id="fc-model">${modelOptions(s.models, s.fableCheck?.model, { blank: 'Off' })}</select></label>
+          <label class="k">Judge<select id="fc-judge">${modelOptions(s.models, s.fableCheck?.judge, { blank: 'No judge', claudeOnly: true })}</select></label></div>
+          ${fe('fableCheck')}
+        </section>
+        <section class="${cls('models')}"><h2>Models</h2><p class="hint">The names levels and <code>[model=]</code> pins refer to, and how Orca starts each.</p>
+          <div class="table-scroll"><table class="models"><thead><tr><th>Name</th><th>Agent</th><th>Model id</th><th>Effort</th><th></th></tr></thead>
+          <tbody>${rows}<tr><td><input type="text" id="mn${n}" placeholder="New model name" aria-label="Name"></td><td><input type="text" id="ma${n}" placeholder="claude" aria-label="Agent"></td><td><input type="text" id="mm${n}" aria-label="Model id"></td><td><input type="text" id="me${n}" aria-label="Effort"></td><td></td></tr></tbody></table></div>
+          ${fe('models')}
+        </section>
+        <section class="${cls('allowedCreatorIds')}"><h2>Who can delegate</h2>
+          <label class="k">Linear user ids, one per line<textarea id="creators" rows="2" spellcheck="false">${esc(s.allowedCreatorIds.join('\n'))}</textarea></label>
+          <p class="hint">Delegations from anyone else are refused.</p>${fe('allowedCreatorIds')}
+        </section>
+        <section class="${cls('skill')}${cls('refineRepo')}"><h2>Skill and planning repo</h2>
+          <div class="grid2"><label class="k">Implementation skill<input type="text" id="skill" value="${esc(s.skill)}"></label>
+          <label class="k">Planning repo<input type="text" id="refineRepo" value="${esc(s.refineRepo ?? '')}" placeholder="owner/name"></label></div>
+          <p class="hint">Refinement jobs run in the planning repo's checkout.</p>${fe('skill')}${fe('refineRepo')}
+        </section>
+        <div class="savebar"><button class="primary">Save</button><a href="#b" id="reset-b">Discard edits</a></div>
+      </form>`;
+  },
+  read() {
+    const v = (id) => document.getElementById(id).value, models = {};
+    for (let i = 0; document.getElementById('mn' + i); i++) {
+      const name = v('mn' + i).trim(); if (!name || document.getElementById('mx' + i)?.checked) continue;
+      const effort = v('me' + i).trim(); models[name] = { agent: v('ma' + i).trim(), model: v('mm' + i).trim(), ...(effort ? { effort } : {}) };
+    }
+    const fm = v('fc-model'), fj = v('fc-judge'), repo = v('refineRepo').trim();
+    return { allowedCreatorIds: lines(v('creators')), models,
+      levels: Object.fromEntries(['light', 'standard', 'deep'].map((l) => [l, lines(v('lv-' + l))])),
+      ...(fm ? { fableCheck: { model: fm, ...(fj ? { judge: fj } : {}) } } : {}),
+      skill: v('skill').trim(), ...(repo ? { refineRepo: repo } : {}),
+      closeouts: document.getElementById('closeouts').checked, refinement: document.getElementById('refinement').checked };
+  },
+  wire() {
+    document.getElementById('fb').onsubmit = (e) => { e.preventDefault(); this.submit(this.read()); };
+    document.getElementById('reset-b').onclick = (e) => { e.preventDefault(); this.draft = null; this.result = null; show(); };
+  },
+  submit(doc) { this.draft = doc; this.result = put(doc); if (this.result.ok) this.draft = null; show(); scrollTo(0, 0); },
+  breakIt() { const d = clone(saved); d.levels.deep = ['Claude Fable 5.3', ...d.levels.deep]; this.submit(d); },
+};
+
+// ---- Variant C (chosen): read-only summary; each section opens its own small form. ----
+// Stub of the Linear users query Cloud Inbox would run with its app token.
+const USERS = [
+  { id: '00000000-0000-4000-8000-000000000001', name: 'Pool Owner', email: 'owner@example.com' },
+  { id: '00000000-0000-4000-8000-000000000002', name: 'Second Teammate', email: 'teammate@example.com' },
+  { id: '00000000-0000-4000-8000-000000000003', name: 'Contractor', email: 'contractor@example.com' },
+];
+let linearDown = false;
+const users = () => linearDown ? null : USERS;
+const SECTIONS = {
+  kinds: { title: 'Job kinds', keys: ['closeouts', 'refinement'] },
+  levels: { title: 'Levels', keys: ['levels'] },
+  fable: { title: 'Fable check', keys: ['fableCheck'] },
+  models: { title: 'Models', keys: ['models'] },
+  who: { title: 'Who can delegate', keys: ['allowedCreatorIds'] },
+  repo: { title: 'Skill and planning repo', keys: ['skill', 'refineRepo'] },
+};
+const sectionOf = (key) => Object.entries(SECTIONS).find(([, s]) => s.keys.some((k) => key === k || key.startsWith(k + '.')))?.[0];
+const C = {
+  name: 'Summary, edit by section (chosen)', editing: null, draft: null, result: null, loaded: null,
+  view(id, s) {
+    const pill = (on) => `<span class="pill ${on ? 'on' : 'off'}">${on ? 'On' : 'Off'}</span>`;
+    switch (id) {
+      case 'kinds': return `<dl class="kv"><dt>Closeouts</dt><dd>${pill(s.closeouts !== false)}</dd><dt>Refinement</dt><dd>${pill(s.refinement !== false)}${s.refineRepo ? '' : ' <span class="hint">waiting: no planning repo</span>'}</dd></dl>`;
+      case 'levels': return `<dl class="kv">${['light', 'standard', 'deep'].map((l) => `<dt>${l}</dt><dd><ol class="pref">${s.levels[l].map((n) => `<li>${esc(n)}</li>`).join('')}</ol></dd>`).join('')}</dl>`;
+      case 'fable': return s.fableCheck ? `<dl class="kv"><dt>Fable model</dt><dd class="mono">${esc(s.fableCheck.model)}</dd><dt>Judge</dt><dd class="mono">${esc(s.fableCheck.judge ?? 'No judge')}</dd></dl>` : '<p class="hint">Off. Refinement uses the first deep model.</p>';
+      case 'models': return `<dl class="kv">${Object.entries(s.models).map(([n, m]) => `<dt>${esc(n)}</dt><dd class="mono">${esc(m.agent)} · ${esc(m.model)}${m.effort ? ' · ' + esc(m.effort) : ''}</dd>`).join('')}</dl>`;
+      case 'who': {
+        const u = users();
+        if (!u) return `<p class="hint">Couldn't load names from Linear.</p><dl class="kv"><dt>Linear user ids</dt><dd class="mono">${s.allowedCreatorIds.map(esc).join('<br>')}</dd></dl>`;
+        return `<ul class="people">${s.allowedCreatorIds.map((id) => { const p = u.find((x) => x.id === id); return `<li>${p ? `${esc(p.name)} <span class="hint">${esc(p.email)}</span>` : `<span class="mono">${esc(id)}</span> <span class="hint">not in the workspace</span>`}</li>`; }).join('')}</ul>`;
+      }
+      case 'repo': return `<dl class="kv"><dt>Implementation skill</dt><dd class="mono">${esc(s.skill)}</dd><dt>Planning repo</dt><dd class="mono">${esc(s.refineRepo ?? 'Not set')}</dd></dl>`;
+    }
+  },
+  editor(id, s) {
+    const f = (key, html) => `<div class="field" data-key="${key}">${html}</div>`;
+    switch (id) {
+      case 'kinds': return f('closeouts', `<label class="switch"><input type="checkbox" id="closeouts"${s.closeouts !== false ? ' checked' : ''}><span>Closeouts<div class="hint">Finish an issue after its PR merges. While off, closeout jobs wait in the queue.</div></span></label>`)
+        + f('refinement', `<label class="switch"><input type="checkbox" id="refinement"${s.refinement !== false ? ' checked' : ''}><span>Refinement<div class="hint">Run <code>do-refine</code> for delegated decision tickets. While off, or with no planning repo, they wait.</div></span></label>`);
+      case 'levels': return `<p class="hint">Drag models, or use ↑ ↓, to set the order: most preferred first. The Runner uses the first for now.</p>`
+        + ['light', 'standard', 'deep'].map((l) => f(`levels.${l}`, `<div class="k">${l} <span class="hint">${LEVEL_HELP[l]}</span></div><ul class="dl" data-level="${l}">${s.levels[l].map((n) => this.item(n)).join('')}</ul>
+          <select class="add" data-level="${l}" aria-label="Add a model to ${l}"><option value="">Add model…</option>${Object.keys(s.models).map((n) => `<option>${esc(n)}</option>`).join('')}</select>`)).join('');
+      case 'fable': return f('fableCheck.model', `<label class="k">Fable model<select id="fc-model">${modelOptions(s.models, s.fableCheck?.model, { blank: 'Off' })}</select></label>`)
+        + f('fableCheck.judge', `<label class="k">Judge<select id="fc-judge">${modelOptions(s.models, s.fableCheck?.judge, { blank: 'No judge', claudeOnly: true })}</select><span class="hint">Only Claude models can judge.</span></label>`);
+      case 'models': {
+        const rows = Object.entries(s.models).map(([n, m], i) => `<tr>
+          <td><input type="text" id="mn${i}" value="${esc(n)}" aria-label="Name"></td><td><input type="text" id="ma${i}" value="${esc(m.agent)}" aria-label="Agent"></td>
+          <td><input type="text" id="mm${i}" value="${esc(m.model)}" aria-label="Model id"></td><td><input type="text" id="me${i}" value="${esc(m.effort ?? '')}" aria-label="Effort"></td>
+          <td class="rm"><label><input type="checkbox" id="mx${i}"> Remove</label></td></tr>`).join('');
+        const n = Object.keys(s.models).length;
+        return f('models', `<p class="hint">The names levels and <code>[model=]</code> pins refer to, and how Orca starts each. Fill the blank row to add one.</p><div class="table-scroll"><table class="models"><thead><tr><th>Name</th><th>Agent</th><th>Model id</th><th>Effort</th><th></th></tr></thead>
+          <tbody>${rows}<tr><td><input type="text" id="mn${n}" placeholder="New model name" aria-label="Name"></td><td><input type="text" id="ma${n}" placeholder="claude" aria-label="Agent"></td><td><input type="text" id="mm${n}" aria-label="Model id"></td><td><input type="text" id="me${n}" aria-label="Effort"></td><td></td></tr></tbody></table></div>`);
+      }
+      case 'who': return f('allowedCreatorIds', `<p class="hint">Delegations from anyone else are refused.</p>${users().map((p) => `<label class="switch"><input type="checkbox" class="who" value="${esc(p.id)}"${s.allowedCreatorIds.includes(p.id) ? ' checked' : ''}><span>${esc(p.name)} <span class="hint">${esc(p.email)}</span></span></label>`).join('')}`);
+      case 'repo': return f('skill', `<label class="k">Implementation skill<input type="text" id="skill" value="${esc(s.skill)}"></label>`)
+        + f('refineRepo', `<label class="k">Planning repo<input type="text" id="refineRepo" value="${esc(s.refineRepo ?? '')}" placeholder="owner/name"><span class="hint">Refinement jobs run in this repo's checkout.</span></label>`);
+    }
+  },
+  item: (n) => `<li draggable="true" data-name="${esc(n)}"><span class="handle" aria-hidden="true">⋮⋮</span><span class="mono name">${esc(n)}</span>
+    <button type="button" data-move="-1" aria-label="Move ${esc(n)} up">↑</button><button type="button" data-move="1" aria-label="Move ${esc(n)} down">↓</button><button type="button" data-remove aria-label="Remove ${esc(n)}">×</button></li>`,
+  read(id) {
+    const v = (x) => document.getElementById(x).value, d = clone(this.draft ?? saved);
+    if (id === 'kinds') { d.closeouts = document.getElementById('closeouts').checked; d.refinement = document.getElementById('refinement').checked; }
+    if (id === 'levels') for (const l of ['light', 'standard', 'deep']) d.levels[l] = [...document.querySelectorAll(`ul[data-level="${l}"] li`)].map((li) => li.dataset.name);
+    if (id === 'fable') { const m = v('fc-model'), j = v('fc-judge'); if (m) d.fableCheck = { model: m, ...(j ? { judge: j } : {}) }; else delete d.fableCheck; }
+    if (id === 'models') {
+      d.models = {};
+      for (let i = 0; document.getElementById('mn' + i); i++) {
+        const name = v('mn' + i).trim(); if (!name || document.getElementById('mx' + i)?.checked) continue;
+        const effort = v('me' + i).trim(); d.models[name] = { agent: v('ma' + i).trim(), model: v('mm' + i).trim(), ...(effort ? { effort } : {}) };
+      }
+    }
+    if (id === 'who') d.allowedCreatorIds = [...document.querySelectorAll('input.who:checked')].map((c) => c.value);
+    if (id === 'repo') { d.skill = v('skill').trim(); const r = v('refineRepo').trim(); if (r) d.refineRepo = r; else delete d.refineRepo; }
+    return d;
+  },
+  refusal() {
+    const r = this.result; if (!r || r.ok) return banner(r);
+    const other = r.key && sectionOf(r.key) !== this.editing ? sectionOf(r.key) : null;
+    return `<div class="banner bad" role="alert"><strong>Not saved.</strong>${esc(r.message)}.${other ? ` Change ${SECTIONS[other].title} first.` : ''} Nothing changed; your edits are still below.</div>`;
+  },
+  render() {
+    return `<h1>Pool settings</h1>
+      <p class="lede">Every Runner in the pool uses these settings for each job it claims.</p>
+      <div class="caption"><b>Variant C, chosen.</b> The page is the read-only summary from the sign-in issue; each Edit opens its section's own page (like <code>/delegator/settings/levels</code>) that saves only that section and returns here. Only the Levels form uses a script, for drag and ↑ ↓.
+        <label class="switch" style="margin-top:8px"><input type="checkbox" id="linear-down"${linearDown ? ' checked' : ''}><span>Simulate Linear unreachable</span></label></div>
+      ${this.editing ? '' : banner(this.result)}
+      ${Object.entries(SECTIONS).map(([id, sec]) => this.editing === id
+        ? `<form class="card edit-form" id="fc"><div class="card-head"><h2>Edit ${sec.title.toLowerCase()}</h2></div>${this.refusal()}${this.editor(id, this.draft ?? saved)}<div class="row-actions"><button class="primary">Save ${sec.title.toLowerCase()}</button><a href="#c" id="cancel-c">Cancel</a></div></form>`
+        : `<div class="card"><div class="card-head"><h2>${sec.title}</h2>${id === 'who' && !users() ? '<span class="hint">Editing needs Linear</span>' : `<a href="#c" data-edit="${id}">Edit</a>`}</div>${this.view(id, saved)}</div>`).join('')}`;
+  },
+  wire() {
+    document.getElementById('linear-down').onchange = (e) => { linearDown = e.target.checked; if (linearDown && this.editing === 'who') this.editing = null; show(); };
+    document.querySelectorAll('[data-edit]').forEach((a) => a.onclick = (e) => { e.preventDefault(); this.editing = a.dataset.edit; this.draft = null; this.result = null; this.loaded = version; show(); });
+    const f = document.getElementById('fc'); if (!f) return;
+    document.getElementById('cancel-c').onclick = (e) => { e.preventDefault(); this.editing = null; this.result = null; show(); };
+    f.onsubmit = (e) => { e.preventDefault(); this.submit(this.read(this.editing)); };
+    // Field highlight for the key the refusal names.
+    if (this.result && !this.result.ok && this.result.key) f.querySelectorAll('.field').forEach((el) => { if (this.result.key === el.dataset.key || this.result.key.startsWith(el.dataset.key + '.') || el.dataset.key.startsWith(this.result.key + '.')) el.classList.add('has-error'); });
+    // The one script the real page would carry: drag, ↑ ↓, ×, Add for the Levels form.
+    let dragged = null;
+    f.querySelectorAll('ul.dl').forEach((ul) => {
+      ul.addEventListener('dragstart', (e) => { dragged = e.target.closest('li'); dragged.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+      ul.addEventListener('dragend', () => { dragged?.classList.remove('dragging'); dragged = null; });
+      ul.addEventListener('dragover', (e) => {
+        if (!dragged || dragged.parentElement !== ul) return; e.preventDefault();
+        const after = [...ul.querySelectorAll('li:not(.dragging)')].find((li) => e.clientY < li.getBoundingClientRect().top + li.offsetHeight / 2);
+        ul.insertBefore(dragged, after ?? null);
+      });
+      ul.addEventListener('click', (e) => {
+        const li = e.target.closest('li'), b = e.target.closest('button'); if (!b) return;
+        if (b.hasAttribute('data-remove')) return li.remove();
+        const step = Number(b.dataset.move); const sib = step < 0 ? li.previousElementSibling : li.nextElementSibling;
+        if (sib) ul.insertBefore(li, step < 0 ? sib : sib.nextElementSibling); b.focus();
+      });
+    });
+    f.querySelectorAll('select.add').forEach((sel) => sel.onchange = () => {
+      const ul = f.querySelector(`ul[data-level="${sel.dataset.level}"]`);
+      if (sel.value && !ul.querySelector(`li[data-name="${CSS.escape(sel.value)}"]`)) ul.insertAdjacentHTML('beforeend', this.item(sel.value));
+      sel.value = '';
+    });
+  },
+  submit(doc) { this.draft = doc; this.result = put(doc, this.loaded); if (this.result.ok) { this.editing = null; this.draft = null; } show(); },
+  breakIt() { this.editing = 'levels'; this.loaded = version; const d = clone(saved); d.levels.deep = ['Claude Fable 5.3', ...d.levels.deep]; this.submit(d); },
+};
+
+// ---- Switcher ----
+const VARIANTS = { a: A, b: B, c: C }, KEYS = Object.keys(VARIANTS);
+const current = () => KEYS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'c';
+function renderSaved() { document.getElementById('saved').textContent = JSON.stringify(saved, null, 2); }
+function show() {
+  const k = current(), v = VARIANTS[k];
+  document.getElementById('page').innerHTML = v.render(); v.wire();
+  document.getElementById('vlabel').innerHTML = `${k.toUpperCase()} <small>(${v.name})</small>`;
+  renderSaved();
+}
+const step = (d) => { location.hash = KEYS[(KEYS.indexOf(current()) + d + KEYS.length) % KEYS.length]; };
+document.getElementById('prev').onclick = () => step(-1);
+document.getElementById('next').onclick = () => step(1);
+document.getElementById('break').onclick = () => VARIANTS[current()].breakIt();
+document.getElementById('elsewhere').onclick = () => { version++; document.getElementById('elsewhere').textContent = `Saved elsewhere (v${version})`; };
+addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1);
+});
+addEventListener('hashchange', show);
+show();
+</script>
