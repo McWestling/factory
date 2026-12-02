@@ -130,5 +130,22 @@ enum StatusCheck {
         ])
         assert(recentLines([], cleared: cleared, now: now) == ["Cleared worktrees · 3 removed, 1 kept, 0 failed · 30 minutes ago"])
         assert(recentLines(Array(jobs.prefix(1)), cleared: nil, now: now) == ["🗺️ ABC-1 · launched · 1 hour ago"])
+
+        // Cloud Inbox base URL: a single trailing slash, or nil when missing or invalid.
+        assert(inboxURL("https://inbox.example/delegator")?.absoluteString == "https://inbox.example/delegator/")
+        assert(inboxURL("https://inbox.example/delegator/")?.absoluteString == "https://inbox.example/delegator/")
+        assert(inboxURL("https://inbox.example/delegator///")?.absoluteString == "https://inbox.example/delegator/")
+        assert(inboxURL("https://inbox.example:8443/delegator")?.absoluteString == "https://inbox.example:8443/delegator/")
+        assert(inboxURL("https://inbox.example")?.absoluteString == "https://inbox.example/")
+        assert(inboxURL("https://inbox.example/delegator")?.appending(path: "pool").absoluteString == "https://inbox.example/delegator/pool")
+        assert(inboxURL(nil) == nil)
+        assert(inboxURL("") == nil)
+        assert(inboxURL("   ") == nil)
+        assert(inboxURL("http://inbox.example/delegator") == nil)
+        assert(inboxURL("file:///etc/passwd") == nil)
+        assert(inboxURL("https:///delegator") == nil)
+        assert(inboxURL("https://inbox.example/delegator?x=1") == nil)
+        assert(inboxURL("https://inbox.example/delegator#top") == nil)
+        assert(inboxURL("https://user:pass@inbox.example/delegator") == nil)
     }
 }

@@ -227,3 +227,16 @@ func recentLines(_ recent: [RunnerSnapshot.Outcome], cleared: ClearedRun?, now: 
     }
     return rows.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element.line)
 }
+
+/// The Cloud Inbox base URL with a single trailing slash, or nil unless https with a host and no credentials, query or fragment.
+func inboxURL(_ inbox: String?) -> URL? {
+    guard let raw = inbox?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+          var components = URLComponents(string: raw),
+          components.scheme?.lowercased() == "https",
+          let host = components.host, !host.isEmpty,
+          components.user == nil, components.password == nil,
+          components.query == nil, components.fragment == nil else { return nil }
+    while components.path.hasSuffix("/") { components.path.removeLast() }
+    components.path.append("/")
+    return components.url
+}
