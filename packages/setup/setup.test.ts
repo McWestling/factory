@@ -671,8 +671,8 @@ test('with nobody at the terminal, a missing Runner is left alone', async () => 
   noRunnerChanges(mac);
 });
 
-/** The answers after choosing a Cloud Inbox: Linear user id, then a model id for each model in config.example.json. */
-const RUNNER_ANSWERS = ['user-id', 'claude-model', 'claude-model', 'codex-model'];
+/** The answers after choosing a Cloud Inbox: none, since pool settings live in Cloud Inbox. */
+const RUNNER_ANSWERS: string[] = [];
 const secretsIn = (text: string) => ['admin-secret-value', 'client-secret-value', 'webhook-secret-value', BEARER].filter((secret) => text.includes(secret));
 
 test('a new Cloud Inbox is set up through its own CLI, then the Runner is installed, configured and shown connected', async () => {
@@ -687,8 +687,10 @@ test('a new Cloud Inbox is set up through its own CLI, then the Runner is instal
   assert.equal(config.inboxUrl, `${DEPLOYED.origin}/delegator`);
   assert.equal(config.bearerSecret, BEARER);
   assert.equal(config.machine, 'Factory mac');
-  assert.deepEqual(config.allowedCreatorIds, ['user-id']);
-  assert.deepEqual(Object.values(config.models).map((model) => model.model), ['claude-model', 'claude-model', 'codex-model']);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, 'utf8'))).sort(), ['bearerSecret', 'inboxUrl', 'machine']);
+  assert.equal(config.moved, undefined);
+  assert.ok(!mac.m.questions.some(({ question }) => /Linear user id|Model id/.test(question)), 'asks for no pool settings');
+  assert.ok(mac.m.output.some((line) => /saved its config.*Pool settings .*live in Cloud Inbox.*settings import.*settings show/.test(line)));
   assert.deepEqual(secretsIn(readFileSync(path, 'utf8')), [BEARER], 'holds the machine secret only, never app or owner credentials');
   assert.match(runnerLine(mac.m.output.filter((line) => !line.includes('saved its config')))!, /^runner: installed and connected \(pid 4242\); Cloud Inbox answered at /);
   assert.deepEqual(secretsIn(mac.m.output.join('\n')), [], 'prints no secret');
@@ -739,9 +741,7 @@ test('a connected Inbox from a finished checkpoint is reused without another set
 test('a valid existing config is kept as it is and installed without Inbox questions', async () => {
   const mac = machine();
   mkdirSync(join(mac.home, '.config/factory-delegator'), { recursive: true });
-  const { refineRepo: _, ...example } = JSON.parse(readFileSync(join(mac.root, 'packages/delegator/config.example.json'), 'utf8'));
-  const text = JSON.stringify({ ...example, inboxUrl: `${DEPLOYED.origin}/delegator`, bearerSecret: BEARER, machine: 'Factory mac', allowedCreatorIds: ['user-id'],
-    models: { One: { agent: 'claude', model: 'one' } }, levels: { light: 'One', standard: 'One', deep: 'One' } });
+  const text = JSON.stringify({ inboxUrl: `${DEPLOYED.origin}/delegator`, bearerSecret: BEARER, machine: 'Factory mac' });
   writeFileSync(runnerConfig(mac.home), text, { mode: 0o600 });
   answer(mac, ['y']);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));

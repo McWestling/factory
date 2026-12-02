@@ -10,9 +10,10 @@ import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
-import { LEVELS, matchModel, parseIssue, readTag, type DelegatorIssue, type Level } from '../parse-issue.ts';
+import { matchModel, parseIssue, readTag, type DelegatorIssue } from '../parse-issue.ts';
+import { parseSettings, SETTING_KEYS, type PoolSettings } from '../settings.ts';
 
 export const CONFIG_PATH = join(homedir(), '.config', 'factory-delegator', 'config.json');
 const POLL_MS = 15_000;
@@ -23,23 +24,17 @@ const BY_HAND = "Run do-closeout by hand if it's still needed.";
 const DELEGATED = 'Delegated run: nobody is watching this session.';
 /** Orca's id for a launch whose reply was lost, replayed with `--retry-launch`. */
 const OPERATION = /^\d{13}-[0-9a-f]{32}$/;
-const REPO = /^[\w.-]+\/[\w.-]+$/;
 const ATTENDED = 'Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.';
 export const NOT_ALLOWED = "This machine doesn't accept dispatches from you.";
 
-export type ModelSettings = { agent: string; model: string; effort?: string };
+/** This machine's `config.json`. The pool settings come from Cloud Inbox with each claim. */
 export type RunnerConfig = {
   inboxUrl: string;
   bearerSecret: string;
   /** The Linear app's name, as Cloud Inbox's queued thought shows it. */
   machine: string;
-  allowedCreatorIds: readonly string[];
-  /** Model name selected by a level or [model=] pin → how Orca starts it. */
-  models: Readonly<Record<string, ModelSettings>>;
-  levels: Readonly<Record<Level, string>>;
-  skill: string;
-  /** The planning repo (`owner/name`) every refine launch runs in. */
-  refineRepo?: string;
+  /** Pool settings still in `config.json`: ignored, and named once in the start log. */
+  moved?: string[];
 };
 
 export type Exec = (file: string, args: string[], timeoutMs: number) => Promise<{ stdout: string }>;
@@ -141,8 +136,6 @@ export function acknowledgeDrain(deps: Deps) {
   } catch { deps.log({ event: 'drain', outcome: 'drain-ack-failed' }); }
 }
 
-// Flag-like or shell-like values never reach argv, even though there's no shell.
-const ARG = /^[\w.:]+[\w.:-]*$/;
 const IDENTIFIER = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 // Every segment starts alphanumeric, so the last one is safe as `--name` too.
 const BRANCH = /^[A-Za-z0-9][\w.-]*(\/[A-Za-z0-9][\w.-]*)*$/;
@@ -171,7 +164,7 @@ export function loadConfig(path = CONFIG_PATH): RunnerConfig {
     throw new Error(`config \`${key}\` must be ${expected}`);
   };
 
-  const { inboxUrl, bearerSecret, machine, allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo } = raw;
+  const { inboxUrl, bearerSecret, machine } = raw;
   let url: URL | undefined;
   try {
     url = new URL(String(inboxUrl));
@@ -179,62 +172,24 @@ export function loadConfig(path = CONFIG_PATH): RunnerConfig {
   if (!url || url.protocol !== 'https:' || url.search || url.hash) fail('inboxUrl', 'an https URL with no query');
   if (!isText(bearerSecret)) fail('bearerSecret', 'a nonempty string');
   if (!isText(machine)) fail('machine', 'a nonempty string');
-  if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
-    fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
-  }
-  if (!isObject(models) || !Object.keys(models).length) fail('models', 'a nonempty map of model name to settings');
-  for (const settings of Object.values(models as object)) {
-    const { agent, model, effort } = isObject(settings) ? settings : ({} as Record<string, unknown>);
-    if (typeof agent !== 'string' || !ARG.test(agent) || typeof model !== 'string' || !ARG.test(model)
-      || (effort !== undefined && (typeof effort !== 'string' || !ARG.test(effort)))) {
-      fail('models', 'a map of model name to {agent, model, effort?} with plain identifiers');
-    }
-  }
-  if (!isObject(levels)) fail('levels', 'a map of light, standard and deep to configured model names');
-  for (const level of LEVELS) {
-    const name = (levels as Record<string, unknown>)[level];
-    if (!Object.hasOwn(levels as object, level) || typeof name !== 'string' || !Object.hasOwn(models as object, name)) {
-      fail(`levels.${level}`, 'a configured model name');
-    }
-  }
-  if (typeof skill !== 'string' || !/^[a-z0-9-]+$/.test(skill)) fail('skill', 'a name matching ^[a-z0-9-]+$');
-  if (refineRepo !== undefined && (typeof refineRepo !== 'string' || !REPO.test(refineRepo))) fail('refineRepo', 'an owner/name repo');
-
+  const moved = SETTING_KEYS.filter((key) => Object.hasOwn(raw, key));
   return {
     inboxUrl: url!.href.replace(/\/+$/, ''),
     bearerSecret: bearerSecret as string,
     machine: machine as string,
-    allowedCreatorIds: allowedCreatorIds as string[],
-    models: models as Record<string, ModelSettings>,
-    levels: levels as Record<Level, string>,
-    skill: skill as string,
-    ...(refineRepo === undefined ? {} : { refineRepo: refineRepo as string }),
+    ...(moved.length ? { moved } : {}),
   };
 }
 
-const configProblems = new WeakMap<Deps, string>();
-
-/** Rereads the config before a claim, keeping the last good one when it's unusable. Logs once per change, never the value. */
-export function rereadConfig(last: RunnerConfig, deps: Deps, path = CONFIG_PATH): RunnerConfig {
-  try {
-    const config = loadConfig(path);
-    configProblems.delete(deps);
-    return config;
-  } catch (error) {
-    let changed = '';
-    try { changed = String(statSync(path).mtimeMs); } catch {}
-    const problem = `${(error as Error).message} ${changed}`;
-    if (configProblems.get(deps) !== problem) {
-      configProblems.set(deps, problem);
-      deps.log({ event: 'config', outcome: 'invalid' });
-    }
-    return last;
-  }
+/** The start log, after one line naming any pool settings left in `config.json` (never their values). */
+export function logStart(config: RunnerConfig, log: Deps['log']) {
+  if (config.moved?.length) log({ event: 'config', outcome: 'moved-keys', keys: config.moved.join(',') });
+  log({ event: 'start', outcome: 'ok' });
 }
 
 /** The Runner API from Cloud Inbox. Every operation on a job carries its claim id. */
 function inbox(config: RunnerConfig, deps: Deps) {
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, accept: number[] = []) => {
     let response: Response;
     try {
       response = await deps.fetch(`${config.inboxUrl}${path}`, {
@@ -243,7 +198,7 @@ function inbox(config: RunnerConfig, deps: Deps) {
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(30_000),
       });
-      if (!response.ok) throw new Error(`cloud-inbox-${response.status}`);
+      if (!response.ok && !accept.includes(response.status)) throw new Error(`cloud-inbox-${response.status}`);
       status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
     } catch (error) {
       status(deps).inbox.status = 'unreachable';
@@ -254,12 +209,19 @@ function inbox(config: RunnerConfig, deps: Deps) {
   const job = (claim: Claim, op: string) =>
     `/jobs/${encodeURIComponent(claim.sessionId)}/${op}?claimId=${encodeURIComponent(claim.claimId)}`;
   return {
-    async claim(): Promise<Claim | null> {
-      const response = await call('POST', `/jobs/claim?kinds=${JOB_KINDS.join(',')}`);
+    async claim(): Promise<ClaimedJob | 'no-settings' | null> {
+      const response = await call('POST', `/jobs/claim?kinds=${JOB_KINDS.join(',')}`, undefined, [409]);
       if (response.status === 204) return null;
-      const claim = await response.json() as Partial<Claim>;
+      const claim = await response.json() as Partial<ClaimedJob> & { error?: unknown };
+      if (response.status === 409) {
+        if (claim.error === 'no-settings') return 'no-settings';
+        throw new Error('cloud-inbox-409');
+      }
       if (!isText(claim.issueId) || !isText(claim.sessionId) || !isText(claim.claimId)) throw new Error('cloud-inbox-claim');
-      return claim as Claim;
+      // Checked again here: model ids and the skill reach argv.
+      let settings: PoolSettings;
+      try { settings = parseSettings(claim.settings); } catch { throw new Error('cloud-inbox-settings'); }
+      return { issueId: claim.issueId, sessionId: claim.sessionId, claimId: claim.claimId, settings };
     },
     async task(claim: Claim): Promise<Partial<Task>> {
       const task: unknown = await (await call('GET', job(claim, 'task'))).json();
@@ -301,17 +263,17 @@ function inbox(config: RunnerConfig, deps: Deps) {
 }
 
 /** How Orca starts a configured model; Luna runs at high effort or more. */
-function settings(config: RunnerConfig, model: string) {
-  const { agent, model: id, effort: configuredEffort } = config.models[model]!;
+function settings(pool: PoolSettings, model: string) {
+  const { agent, model: id, effort: configuredEffort } = pool.models[model]!;
   const effort = agent === 'codex' && /(?:^|-)luna(?:-|$)/i.test(id)
     && !['high', 'xhigh', 'max'].includes(configuredEffort ?? '') ? 'high' : configuredEffort;
   return { agent, id, effort };
 }
 
 /** The exact argv for `orca worktree create`, per docs/issue-format.md. */
-export function launchArgs(config: RunnerConfig, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, refine = false) {
-  const { agent, id, effort } = settings(config, model);
-  const skill = refine ? 'do-refine' : config.skill;
+export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, refine = false) {
+  const { agent, id, effort } = settings(pool, model);
+  const skill = refine ? 'do-refine' : pool.skill;
   return [
     'worktree', 'create',
     '--name', task.branchName.split('/').pop()!,
@@ -328,8 +290,8 @@ export function launchArgs(config: RunnerConfig, repoPath: string, model: string
 }
 
 /** The exact argv for a closeout's `orca agent launch` in the launch's existing worktree. */
-function closeoutArgs(config: RunnerConfig, worktree: string, model: string, identifier: string) {
-  const { agent, id, effort } = settings(config, model);
+function closeoutArgs(pool: PoolSettings, worktree: string, model: string, identifier: string) {
+  const { agent, id, effort } = settings(pool, model);
   return ['agent', 'launch', '--agent', agent, '--worktree', `path:${worktree}`, '--model', id,
     ...(effort ? ['--effort', effort] : []),
     '--prompt', `${agent === 'codex' ? '$' : '/'}do-closeout ${identifier}\n${DELEGATED}`, '--json'];
@@ -713,7 +675,7 @@ function report(config: RunnerConfig, deps: Deps) {
 }
 
 /** Checks one claimed job, launches it if it passes, and reports the outcome. */
-export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claim): Promise<string> {
+export async function handleJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob): Promise<string> {
   const value = status(deps);
   value.current = { identifier: safeId(claim.issueId) ?? 'unknown', sessionId: safeId(claim.sessionId) ?? 'unknown' };
   writeStatus(deps);
@@ -730,8 +692,9 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claim):
 }
 
 /** Sets `job.stage` once the stage is known, for the job's recent outcome. */
-async function runJob(config: RunnerConfig, deps: Deps, claim: Claim, job: { stage?: Stage }): Promise<string> {
+async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: { stage?: Stage }): Promise<string> {
   const api = inbox(config, deps);
+  const pool = claim.settings;
   const log = (outcome: string) => deps.log({ event: 'job', session: claim.sessionId, outcome });
   let closeout = false;
   const refuse = async (outcome: string, message: string, type: 'error' | 'response' = 'error') => {
@@ -785,14 +748,14 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: Claim, job: { sta
     log('undelegated');
     await api.finish(claim, 'failed').catch(() => log('failed-report-failed'));
     return 'undelegated';
-  } else if (!isText(task.creatorId) || !config.allowedCreatorIds.includes(task.creatorId)) {
+  } else if (!isText(task.creatorId) || !pool.allowedCreatorIds.includes(task.creatorId)) {
     return refuse('creator-refused', NOT_ALLOWED);
   } else if (refine) {
     // Decision tickets carry no level or repo tag: they run in the planning repo with the deep model.
-    if (!config.refineRepo) {
-      return refuse('refused-refineRepo', `Decision tickets need the Runner config key \`refineRepo\` set to the planning repo (owner/name) on ${config.machine}. Set it and delegate again to retry.`);
+    if (!pool.refineRepo) {
+      return refuse('refused-refineRepo', 'Decision tickets need the pool setting `refineRepo` set to the planning repo (owner/name) in Cloud Inbox. Set it and delegate again to retry.');
     }
-    issue = { repo: config.refineRepo, level: 'deep', model: readTag(description, 'model') };
+    issue = { repo: pool.refineRepo, level: 'deep', model: readTag(description, 'model') };
   } else {
     const parsed = parseIssue(description);
     if ('field' in parsed) {
@@ -808,8 +771,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: Claim, job: { sta
     return refuse('bad-branch', `The issue's Linear branch name isn't a plain git branch name. ${retry}`);
   }
 
-  const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(config.models));
-  const model = matched ?? config.levels[issue.level];
+  const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(pool.models));
+  const model = matched ?? pool.levels[issue.level];
   if (issue.model !== undefined && matched === undefined) {
     await api.update(claim, 'thought', `Couldn't match model pin \`${issue.model}\`; using level \`${issue.level}\` with ${model}.`);
   }
@@ -841,7 +804,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: Claim, job: { sta
   // A closeout's worktree exists before it launches, so it can't show an interrupted launch.
   // ponytail: a Runner killed mid-launch relaunches closeout on reclaim; save Orca's operation id before launching if Orca ever takes one.
   if (!closeout && saved && saved.repo === repoPath
-    && saved.branch === branchName && Object.hasOwn(config.models, saved.model) && await hasWorktree(deps, saved)) {
+    && saved.branch === branchName && Object.hasOwn(pool.models, saved.model) && await hasWorktree(deps, saved)) {
     saved.launched = true;
     record(deps, log, (launches) => { launches[claim.sessionId] = saved; });
     log('launch-recovered');
@@ -861,8 +824,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: Claim, job: { sta
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
-  const args = closeout ? closeoutArgs(config, worktree as string, model, identifier)
-    : launchArgs(config, repoPath, model, { identifier, branchName }, refine);
+  const args = closeout ? closeoutArgs(pool, worktree as string, model, identifier)
+    : launchArgs(pool, repoPath, model, { identifier, branchName }, refine);
   const reply: Reply = {};
   let code = await orca(deps.exec, args, reply);
   if (code === 'runtime_unavailable') code = await orca(deps.exec, args, reply);
@@ -1033,6 +996,9 @@ export function serveReports(root: string, port: number, log: Deps['log']): Serv
   return server;
 }
 
+/** Runners told no pool settings are saved, so that's logged once per change. */
+const waitingForSettings = new WeakSet<Deps>();
+
 /** One poll: claims a job and handles it. Returns whether there was one. */
 export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
   writeStatus(deps);
@@ -1041,15 +1007,24 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
   // Checked and counted with no await between, so a drain can't slip in before the claim.
   if (value.paused || drainRequest(deps)) return false;
   return busy(deps, async () => {
-    let claim: Claim | null;
+    let claim: ClaimedJob | 'no-settings' | null;
     try {
       claim = await inbox(config, deps).claim();
       value.inbox = { status: 'ok', lastOkAt: time(deps) };
+      if (claim === 'no-settings') {
+        if (!waitingForSettings.has(deps)) {
+          waitingForSettings.add(deps);
+          deps.log({ event: 'claim', outcome: 'no-settings' });
+          value.lastError = { identifier: null, outcome: 'no-settings', time: time(deps) };
+        }
+        return false;
+      }
+      waitingForSettings.delete(deps);
       if (value.lastError?.identifier === null) value.lastError = null;
     } catch (error) {
       value.inbox.status = 'unreachable';
       const message = (error as Error).message;
-      value.lastError = { identifier: null, outcome: /^cloud-inbox-(\d{3}|claim)$/.test(message) ? message : 'unreachable', time: time(deps) };
+      value.lastError = { identifier: null, outcome: /^cloud-inbox-(\d{3}|claim|settings)$/.test(message) ? message : 'unreachable', time: time(deps) };
       throw error;
     } finally { writeStatus(deps); }
     if (!claim) return false;
@@ -1099,7 +1074,7 @@ if (import.meta.main) {
   }
   startStatusHeartbeat(deps);
   serveReports(REPORTS, REPORTS_PORT, deps.log);
-  deps.log({ event: 'start', outcome: 'ok' });
+  logStart(config, deps.log);
   let checking = false;
   const check = async () => {
     if (checking) return;
@@ -1110,7 +1085,6 @@ if (import.meta.main) {
   void check();
   setInterval(check, 45_000);
   for (;;) {
-    config = rereadConfig(config, deps);
     // Ids and outcomes only: the error itself may carry the URL or a body.
     await poll(config, deps).catch((error: Error) => deps.log({ event: 'claim', outcome: error.message.startsWith('cloud-inbox-') ? error.message : 'unreachable' }));
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));

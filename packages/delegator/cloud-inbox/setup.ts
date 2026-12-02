@@ -1,8 +1,11 @@
 // Operator tooling only: Linear access/refresh tokens never leave the Worker.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { parseSettings, SETTING_KEYS } from '../settings.ts';
 import { readConfig, sha256, type Config } from './auth.ts';
 
 type State = Partial<Record<'accountId' | 'name' | 'machine' | 'orgId' | 'adminSecret' | 'bearerSecret' |
@@ -200,6 +203,33 @@ export async function viewer(file: string, name: string, io: SetupIO): Promise<v
   io.say('This is the only time it is shown. It reads GET /delegator/pool and nothing else.');
 }
 
+/**
+ * `settings import [file]` uploads the pool settings from a Runner config (only its five pool keys)
+ * with the owner password; `settings show` prints what Cloud Inbox holds.
+ */
+export async function poolSettings(file: string, args: string[], say: (message: string) => void, request: typeof fetch = fetch): Promise<void> {
+  const [action, source = join(homedir(), '.config/factory-delegator/config.json')] = args;
+  if (action !== 'import' && action !== 'show') throw new Error('Use settings import [file] or settings show.');
+  let body: string | undefined;
+  if (action === 'import') {
+    let raw: Record<string, unknown>;
+    try { raw = JSON.parse(await readFile(source, 'utf8')); } catch { throw new Error(`Cannot read ${source} as JSON.`); }
+    // Checked here too, so a bad file names its key before anything is sent.
+    body = JSON.stringify(parseSettings(Object.fromEntries(SETTING_KEYS.filter((key) => Object.hasOwn(raw, key)).map((key) => [key, raw[key]]))));
+  }
+  const state = await load(file);
+  const config = validate(state);
+  if (!state.uploaded || !state.origin) throw new Error('Run setup first.');
+  const response = await request(`${state.origin}/delegator/settings`, {
+    method: body ? 'PUT' : 'GET', body, signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: `Basic ${Buffer.from(`owner:${config.adminSecret}`).toString('base64')}`, 'Content-Type': 'application/json' },
+  });
+  if (action === 'show' && response.status === 404) throw new Error('No pool settings saved yet. Run settings import.');
+  // Cloud Inbox's own refusals name a key, never a value.
+  if (!response.ok) throw new Error(`Cloud Inbox refused the settings (${response.status}): ${(await response.text()).slice(0, 200)}`);
+  say(body ? 'Uploaded pool settings. Every Runner uses them from its next claim.' : JSON.stringify(await response.json(), null, 2));
+}
+
 async function main() {
   process.umask(0o077);
   const action = process.argv[2] ?? 'setup';
@@ -252,7 +282,8 @@ async function main() {
     } finally { rl.close(); }
     return;
   }
-  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, viewer <name>, update, connect, reconnect, status or disconnect.');
+  if (action === 'settings') return poolSettings(file, process.argv.slice(3), console.log);
+  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');

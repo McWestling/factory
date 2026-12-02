@@ -52,7 +52,10 @@ deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- github-token` sets or replaces the [GitHub token](#secrets);
 `npm run inbox -- disconnect` blocks token use and verifies revocation at Linear;
 `npm run inbox -- reconnect` starts browser approval again;
-`npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status).
+`npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
+`npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
+from a JSON file, by default `~/.config/factory-delegator/config.json`, reading only
+their five keys; `npm run inbox -- settings show` prints the saved ones.
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
 do not remove Cloudflare resources or Linear app registrations.
 
@@ -113,7 +116,9 @@ accepts a viewer secret.
 | `GET /status` | Owner verifies connection; returns `{connected: boolean}`. |
 | `POST /disconnect` | Owner blocks and revokes tokens; preserves jobs. |
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
-| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes; `?kinds=closeout` claims a [closeout job](#closeout-jobs) instead, `?kinds=delegation,closeout` either; 204 when empty. |
+| `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
+| `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
+| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes, with the pool settings as `settings`; `?kinds=closeout` claims a [closeout job](#closeout-jobs) instead, `?kinds=delegation,closeout` either; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs. |
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters). |
