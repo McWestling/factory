@@ -2865,6 +2865,18 @@ test('a save over a newer version is refused as stale, keeping the edits; PUT /s
   assert.match(reloaded, new RegExp(`name="version" value="${Number(form.version) + 1}"`));
 });
 
+test('a stale form is refused as stale even when it would fail against the newer settings', async () => {
+  const { section, saved, modelsForm, settingsRoute } = sectionHarness();
+  const form = await modelsForm();
+  // Someone else adds Luna and points a level at it; the old form doesn't list Luna.
+  const changed = { ...SETTINGS, models: { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } }, levels: { ...SETTINGS.levels, light: 'Luna' } };
+  assert.equal((await settingsRoute('PUT', changed)).status, 204);
+  const res = await section('models', { method: 'POST', form });
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /Settings changed since you opened this form\./);
+  assert.deepEqual(await saved(), changed);
+});
+
 test('a post from another origin or none, or without the owner, changes nothing', async () => {
   const { section, saved, modelsForm, signIn } = Object.assign(sectionHarness(), { signIn: signInHarness().signIn });
   const form = await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' });

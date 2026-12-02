@@ -236,6 +236,8 @@ ${edit.render(fields, invalid)}
     log({ event: 'settings', section: id, outcome: 'stale' });
     return form(409, posted, `<p role="alert"><strong>Settings changed since you opened this form. <a href="${BASE_PATH}/settings/${id}">Reload</a> to see them.</strong></p>`);
   };
+  // Checked before validating too, so a stale form isn't judged against settings its author never saw.
+  if (Number(version) !== current.version) return stale();
   let settings: PoolSettings;
   try {
     settings = parseSettings({ ...current.settings, ...edit.read(posted) });
