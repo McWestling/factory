@@ -306,6 +306,7 @@ async function verify(deps: SetupDeps, name: string): Promise<Result> {
 }
 
 const DELEGATOR = 'packages/delegator';
+const MENU_LABEL = 'com.mcwestling.factory-delegator.menubar';
 /** In the state dir while a first Runner install hasn't yet proven it connects. */
 const PENDING = 'runner-install-pending';
 /** The Linear app name Cloud Inbox setup's prefilled registration gives a machine. */
@@ -425,7 +426,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
   if (!result.ok) return result;
   // The installer registers the menu bar app last, so a try that failed there left the Runner running without it.
   // Registering it alone never touches the Runner.
-  const menu = `gui/${deps.uid}/com.mcwestling.factory-delegator.menubar`;
+  const menu = `gui/${deps.uid}/${MENU_LABEL}`;
   if (!await deps.exec('launchctl', ['print', menu], 30_000).then(() => true, () => false)) {
     try { await deps.exec('sh', [install, '--enable-app-login'], 60_000); } catch (error) {
       return { ok: false, line: `runner: connected, but the menu bar app didn't register to open at login (${lastLine(error)}). Rerun npm run setup to finish it.` };
@@ -480,9 +481,7 @@ export const keychain: SetupDeps['keychain'] = (url, secret) => new Promise((don
 async function relaunchMenu(deps: SetupDeps) {
   if (!existsSync(join(deps.home, 'Applications/Factory Runner.app'))) return;
   try {
-    // pkill exits 1 when no menu bar app is running.
-    await deps.exec('pkill', ['-x', 'FactoryRunnerMenuBar'], 30_000).catch((error) => { if (error.code !== 1) throw error; });
-    await deps.exec('open', [join(deps.home, 'Applications/Factory Runner.app')], 30_000);
+    await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
   } catch {
     deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
   }
@@ -530,7 +529,7 @@ export async function setup(deps: SetupDeps): Promise<number> {
     }
     results.push(runner ? await updateRunner(deps) : await offerRunner(deps).catch((error: Error) => ({ ok: false, line: `runner: not installed (${error.message}).` })));
     deps.print(results.at(-1)!.line);
-    if (results.at(-1)!.ok) await relaunchMenu(deps);
+    if (runner && results.at(-1)!.ok) await relaunchMenu(deps);
     for (const result of await readRoots(deps, found)) { results.push(result); deps.print(result.line); }
     if (deps.verify) for (const name of found) { results.push(await verify(deps, name)); deps.print(results.at(-1)!.line); }
     else deps.print('live checks: skipped. Run npm run setup -- --verify to run them.');

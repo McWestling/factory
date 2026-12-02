@@ -32,8 +32,8 @@ render_runner() {
 }
 
 render_menu() {
-	mkdir -p "$agents"
-	sed "s|{{APP}}|$app|g" "$menu_template" > "$menu_plist"
+	mkdir -p "$agents" "$log_dir"
+	sed -e "s|{{APP}}|$app|g" -e "s|{{LOG_DIR}}|$log_dir|g" "$menu_template" > "$menu_plist"
 	chmod 600 "$menu_plist"
 }
 
@@ -52,11 +52,22 @@ build_app() {
 	cp "$menu_template" "$resources/menubar/menubar.plist"
 }
 
-# The LaunchAgent's `open` hands off to a copy that's already running, so quit it
-# first, early enough that it's gone before `open` runs.
-# pkill exits 1 when no menu bar app is running.
-quit_app() {
-	pkill -U "$(id -u)" -x FactoryRunnerMenuBar || [ $? -eq 1 ]
+reload_menu() {
+	disabled=0
+	if launchctl print-disabled "$domain" 2>/dev/null | grep -Fq "\"$menu_label\" => disabled"; then
+		disabled=1
+	fi
+	launchctl enable "$domain/$menu_label"
+	launchctl bootout "$domain/$menu_label" 2>/dev/null || true
+	i=0
+	while [ "$i" -lt 20 ] && launchctl print "$domain/$menu_label" >/dev/null 2>&1; do
+		sleep 0.25
+		i=$((i + 1))
+	done
+	rc=0
+	launchctl bootstrap "$domain" "$menu_plist" || rc=$?
+	[ "$disabled" = 1 ] && launchctl disable "$domain/$menu_label" 2>/dev/null || true
+	return "$rc"
 }
 
 start_runner() {
@@ -98,14 +109,13 @@ case "${1:-}" in
 		exit 0 ;;
 	--enable-app-login)
 		[ "$#" -eq 1 ] || { echo "usage: install.sh --enable-app-login" >&2; exit 2; }
-		[ -f "$menu_plist" ] || render_menu
+		render_menu
 		launchctl enable "$domain/$menu_label"
-		launchctl bootstrap "$domain" "$menu_plist"
+		launchctl print "$domain/$menu_label" >/dev/null 2>&1 || launchctl bootstrap "$domain" "$menu_plist"
 		exit 0 ;;
 	--disable-app-login)
 		[ "$#" -eq 1 ] || { echo "usage: install.sh --disable-app-login" >&2; exit 2; }
 		launchctl disable "$domain/$menu_label"
-		launchctl bootout "$domain/$menu_label" 2>/dev/null || true
 		exit 0 ;;
 	--build-app)
 		# Builds the complete bundle into a staging directory; touches nothing installed.
@@ -113,28 +123,28 @@ case "${1:-}" in
 		app=$2
 		build_app
 		exit 0 ;;
+	--reload-app)
+		[ "$#" -eq 1 ] || { echo "usage: install.sh --reload-app" >&2; exit 2; }
+		render_menu
+		[ "${FACTORY_LAUNCHD_RENDER_ONLY:-}" = 1 ] && exit 0
+		reload_menu
+		exit 0 ;;
 	--app-only)
 		[ "$#" -eq 1 ] || { echo "usage: install.sh --app-only" >&2; exit 2; }
 		build_app
 		render_menu
 		[ "${FACTORY_LAUNCHD_RENDER_ONLY:-}" = 1 ] && exit 0
-		quit_app
-		launchctl enable "$domain/$menu_label"
-		launchctl bootout "$domain/$menu_label" 2>/dev/null || true
-		launchctl bootstrap "$domain" "$menu_plist"
+		reload_menu
 		exit 0 ;;
 	"") ;;
-	*) echo "usage: install.sh [--app-only|--install-runner|--uninstall-runner|--start-runner|--stop-runner|--uninstall]" >&2; exit 2 ;;
+	*) echo "usage: install.sh [--app-only|--reload-app|--install-runner|--uninstall-runner|--start-runner|--stop-runner|--uninstall]" >&2; exit 2 ;;
 esac
 
 build_app
 render_runner
 render_menu
 [ "${FACTORY_LAUNCHD_RENDER_ONLY:-}" = 1 ] && exit 0
-quit_app
 launchctl enable "$domain/$label"
-launchctl enable "$domain/$menu_label"
 launchctl bootout "$domain/$label" 2>/dev/null || true
-launchctl bootout "$domain/$menu_label" 2>/dev/null || true
 launchctl bootstrap "$domain" "$plist"
-launchctl bootstrap "$domain" "$menu_plist"
+reload_menu

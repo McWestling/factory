@@ -318,6 +318,19 @@ struct FactoryRunnerMenuBarApp: App {
     @StateObject private var runner = RunnerModel()
     @StateObject private var pool = PoolModel()
 
+    init() {
+        let bundleId = Bundle.main.bundleIdentifier ?? menuBarLabel
+        let current = getpid()
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+            .filter { $0.processIdentifier != current }
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == bundleId {
+            // Take over from any older unmanaged copy (such as an earlier `open`-launched process) so two copies never run at once.
+            for other in others { other.terminate() }
+        } else if !others.isEmpty {
+            exit(0)
+        }
+    }
+
     var body: some Scene {
         MenuBarExtra {
             RunnerMenu(runner: runner, pool: pool)

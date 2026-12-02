@@ -155,7 +155,6 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
         if (!m.installed.includes(bins[file]!)) throw fail(`${file}: command not found`);
         return { stdout: '1.0.0' };
       }
-      if (file === 'pkill' || file === 'open') return { stdout: '' };
       if (file === 'swiftc' || call === 'git --version') return { stdout: 'ok' };
       if (call === 'orca --version') { if (!m.orca) throw fail('orca: command not found'); return { stdout: '1.4.0' }; }
       if (file === 'sh' && args.length === 1 && args[0] === join(root, 'packages/delegator/runner/launchd/install.sh')) {
@@ -181,6 +180,11 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
         return { stdout: '' };
       }
       if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --enable-app-login`) {
+        if (m.menuFails) throw fail('Bootstrap failed: 5: Input/output error');
+        m.menuLoaded = true;
+        return { stdout: '' };
+      }
+      if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`) {
         if (m.menuFails) throw fail('Bootstrap failed: 5: Input/output error');
         m.menuLoaded = true;
         return { stdout: '' };
@@ -599,7 +603,7 @@ test('declining the Runner can install the menu bar app alone, with the viewer s
   assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --app-only`), 'installs the app alone');
   assert.ok(!existsSync(runnerConfig(mac.home)), 'no Runner config');
   assert.ok(!existsSync(join(mac.home, PLIST)), 'no Runner agent');
-  assert.ok(mac.m.calls.includes(`open ${join(mac.home, 'Applications/Factory Runner.app')}`), 'opens the app');
+  assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
   assert.match(runnerLine(mac.m.output)!, /^runner: not installed\. The menu bar app is installed alone/);
   assert.ok(!mac.m.output.join('\n').includes(VIEWER), 'prints no secret');
 });
@@ -633,13 +637,14 @@ test('--runner-only, the Runner\'s own update, refreshes the app from a clean de
   mac.m.deps.exec = async (file, args, timeout) => file === 'sh' && args[1] === '--build-app' ? stagedBuild(mac, file, args) : exec(file, args, timeout);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Runner.app.staged'))), 'takes the update path');
-  assert.ok(mac.m.calls.includes(`open ${join(mac.home, 'Applications/Factory Runner.app')}`), 'relaunches the menu bar app');
+  assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`), 'relaunches the menu bar app through launchd');
+  assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
   assert.ok(!mac.m.calls.some((call) => /^(npx|gh|claude|codex|agy) /.test(call)), mac.m.calls.join('\n'));
 
   const bare = machine({ installed: [] });
   bare.m.deps.runnerOnly = true;
   assert.equal(await bare.run(), 0, bare.m.output.join('\n'));
-  assert.ok(!bare.m.calls.some((call) => call.startsWith('open ')) && !bare.m.output.some((line) => line.startsWith('menu bar:')), 'no app, so nothing to relaunch');
+  assert.ok(!bare.m.calls.some((call) => call.endsWith('--reload-app')) && !bare.m.output.some((line) => line.startsWith('menu bar:')), 'no app, so nothing to relaunch');
 
   mac.m.git.status = ' M README.md';
   mac.m.calls.length = 0;
@@ -773,8 +778,7 @@ test('a valid existing config is kept as it is and installed without Inbox quest
   assert.equal(runnerQuestions(mac).length, 1);
   assert.equal(readFileSync(runnerConfig(mac.home), 'utf8'), text);
   assert.match(runnerLine(mac.m.output)!, /installed and connected/);
-  assert.ok(mac.m.calls.includes('pkill -x FactoryRunnerMenuBar'));
-  assert.ok(mac.m.calls.includes('open ' + join(mac.home, 'Applications/Factory Runner.app')));
+  assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
 });
 
 test('an invalid existing config is refused, never overwritten', async () => {
@@ -1129,26 +1133,24 @@ function stagedBuild(mac: ReturnType<typeof machine>, file: string, args: string
   return { stdout: '' };
 }
 
-for (const outcome of ['success', 'build failure', 'open failure', 'not running', 'skipped'] as const) test(`menu bar relaunch: ${outcome}`, async () => {
-  const mac = machine();
-  if (outcome !== 'skipped') installApp(mac.home);
-  const exec = mac.m.deps.exec;
-  mac.m.deps.exec = async (file, args, timeout) => {
-    if (file === 'sh' && args[1] === '--build-app' && outcome !== 'build failure') return stagedBuild(mac, file, args);
-    if (file === 'pkill' || file === 'open') {
-      mac.m.calls.push(`${file} ${args.join(' ')}`);
-      if (file === 'pkill' && outcome === 'not running') throw Object.assign(new Error('no process'), { code: 1 });
-      if (file === 'open' && outcome === 'open failure') throw new Error('open failed');
-      return { stdout: '' };
-    }
-    return exec(file, args, timeout);
-  };
-  assert.equal(await mac.run(), outcome === 'build failure' ? 1 : 0, mac.m.output.join('\n'));
-  const relaunch = mac.m.calls.filter((call) => /^(pkill|open) /.test(call));
-  assert.deepEqual(relaunch, outcome === 'build failure' || outcome === 'skipped' ? []
-    : ['pkill -x FactoryRunnerMenuBar', 'open ' + join(mac.home, 'Applications/Factory Runner.app')]);
-  assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Runner.app by hand.')), outcome === 'open failure');
-});
+for (const outcome of ['success', 'reload failure', 'build failure', 'skipped'] as const) {
+  test(`menu bar relaunch: ${outcome}`, async () => {
+    const mac = machine();
+    if (outcome !== 'skipped') installApp(mac.home);
+    if (outcome === 'reload failure') mac.m.menuFails = true;
+    const exec = mac.m.deps.exec;
+    mac.m.deps.exec = async (file, args, timeout) => {
+      if (file === 'sh' && args[1] === '--build-app' && outcome !== 'build failure') return stagedBuild(mac, file, args);
+      return exec(file, args, timeout);
+    };
+    assert.equal(await mac.run(), outcome === 'build failure' ? 1 : 0, mac.m.output.join('\n'));
+    assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
+    const reload = mac.m.calls.filter((call) => call.endsWith('install.sh --reload-app'));
+    assert.deepEqual(reload, outcome === 'build failure' || outcome === 'skipped' ? []
+      : [`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`]);
+    assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Runner.app by hand.')), outcome === 'reload failure');
+  });
+}
 
 /** A command that starts an agent run, which costs model usage. */
 const agentRuns = (calls: string[]) => calls.filter((call) => /^(claude -p|codex exec) /.test(call));

@@ -18,10 +18,30 @@ plutil -lint "$menu_plist"
 grep -q '<key>RunAtLoad</key>' "$plist"
 grep -q '<key>KeepAlive</key>' "$plist"
 grep -q "$tmp/home/Library/Logs/factory-delegator/runner.log" "$plist"
-grep -q 'Factory Runner.app' "$menu_plist"
 
+# Menu bar LaunchAgent runs the executable directly, restarts on non-zero exit, and logs to menubar.log.
+menu_bin="$tmp/home/Applications/Factory Runner.app/Contents/MacOS/FactoryRunnerMenuBar"
+menu_log="$tmp/home/Library/Logs/factory-delegator/menubar.log"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$menu_plist")" = "$menu_bin" ]
+if /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' "$menu_plist" >/dev/null 2>&1; then
+  echo "menubar.plist passed extra ProgramArguments instead of running the executable directly" >&2
+  exit 1
+fi
+[ "$(/usr/libexec/PlistBuddy -c 'Print :RunAtLoad' "$menu_plist")" = "true" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :KeepAlive:SuccessfulExit' "$menu_plist")" = "false" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :StandardOutPath' "$menu_plist")" = "$menu_log" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :StandardErrorPath' "$menu_plist")" = "$menu_log" ]
+
+# --app-only also creates the log directory and renders the menu plist without Runner config.
+rm -rf "$tmp/home/Library/Logs" "$menu_plist"
 HOME="$tmp/home" PATH="$tmp/bin:$PATH" FACTORY_LAUNCHD_RENDER_ONLY=1 \
 	sh "$root/packages/delegator/runner/launchd/install.sh" --app-only
+[ -d "$tmp/home/Library/Logs/factory-delegator" ]
+plutil -lint "$menu_plist"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$menu_plist")" = "$menu_bin" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :KeepAlive:SuccessfulExit' "$menu_plist")" = "false" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :StandardOutPath' "$menu_plist")" = "$menu_log" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :StandardErrorPath' "$menu_plist")" = "$menu_log" ]
 app="$tmp/home/Applications/Factory Runner.app"
 plutil -lint "$app/Contents/Info.plist"
 [ -x "$app/Contents/MacOS/FactoryRunnerMenuBar" ]
@@ -66,24 +86,110 @@ after=$(date -u '+%Y-%m-%d %H:%M UTC')
 built=$(/usr/libexec/PlistBuddy -c 'Print :FactoryBuildTime' "$staged/Contents/Info.plist")
 [ "$built" = "$before" ] || [ "$built" = "$after" ] || { echo "build time $built isn't $before" >&2; exit 1; }
 
-# Reinstalling quits the running menu bar app before its LaunchAgent opens it again,
-# and a missing app (pkill exit 1) isn't an error, but a failed pkill is.
+# Install, --app-only and --reload-app restart the menu bar app only through launchctl, never pkill or open.
 log="$tmp/calls"
-printf '#!/bin/sh\necho "launchctl $*" >> "%s"\n' "$log" > "$tmp/bin/launchctl"
-printf '#!/bin/sh\necho "pkill $*" >> "%s"\nexit "${FAKE_PKILL_EXIT:-0}"\n' "$log" > "$tmp/bin/pkill"
-chmod +x "$tmp/bin/launchctl" "$tmp/bin/pkill"
-for option in "" --app-only; do
-  for code in 0 1; do
-    : > "$log"
-    HOME="$tmp/home" PATH="$tmp/bin:$PATH" FAKE_PKILL_EXIT=$code \
-      sh "$root/packages/delegator/runner/launchd/install.sh" $option
-    quit=$(grep -n "^pkill -U $(id -u) -x FactoryRunnerMenuBar$" "$log" | cut -d: -f1)
-    boot=$(grep -n "^launchctl bootstrap .*menubar.plist$" "$log" | cut -d: -f1)
-    [ -n "$quit" ] && [ "$quit" -lt "$boot" ] || { echo "install.sh $option didn't quit the app first" >&2; cat "$log" >&2; exit 1; }
-  done
-  if HOME="$tmp/home" PATH="$tmp/bin:$PATH" FAKE_PKILL_EXIT=2 \
-    sh "$root/packages/delegator/runner/launchd/install.sh" $option; then
-    echo "install.sh $option accepted a failed pkill" >&2
+loaded_flag="$tmp/menu-loaded"
+disabled_flag="$tmp/menu-disabled"
+fail_bootstrap="$tmp/fail-bootstrap"
+cat > "$tmp/bin/launchctl" <<EOF
+#!/bin/sh
+echo "launchctl \$*" >> "$log"
+case "\$1 \$2" in
+  "print-disabled "*) [ -f "$disabled_flag" ] && echo '	"com.mcwestling.factory-delegator.menubar" => disabled' || true ;;
+  "print "*".menubar") [ -f "$loaded_flag" ] ;;
+  "bootout "*".menubar") rm -f "$loaded_flag" ;;
+  "bootstrap "*)
+    case "\$3" in
+      *.menubar.plist)
+        [ -f "$fail_bootstrap" ] && exit 5
+        : > "$loaded_flag" ;;
+    esac ;;
+esac
+EOF
+printf '#!/bin/sh\necho "pkill $*" >> "%s"\nexit 99\n' "$log" > "$tmp/bin/pkill"
+printf '#!/bin/sh\necho "open $*" >> "%s"\nexit 99\n' "$log" > "$tmp/bin/open"
+chmod +x "$tmp/bin/launchctl" "$tmp/bin/pkill" "$tmp/bin/open"
+for option in "" --app-only --reload-app; do
+  : > "$log"
+  : > "$loaded_flag"
+  rm -f "$disabled_flag" "$fail_bootstrap"
+  printf '<plist>stale</plist>\n' > "$menu_plist"
+  HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+    sh "$root/packages/delegator/runner/launchd/install.sh" $option
+  if grep -qE '^(pkill|open) ' "$log"; then
+    echo "install.sh $option called pkill or open" >&2
+    cat "$log" >&2
     exit 1
   fi
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$menu_plist")" = "$menu_bin" ]
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :KeepAlive:SuccessfulExit' "$menu_plist")" = "false" ]
+  bootout=$(grep -n "^launchctl bootout gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
+  bootstrap=$(grep -n "^launchctl bootstrap gui/$(id -u) .*menubar.plist$" "$log" | cut -d: -f1)
+  [ -n "$bootout" ] && [ -n "$bootstrap" ] && [ "$bootout" -lt "$bootstrap" ] || {
+    echo "install.sh $option didn't bootout then bootstrap the menu bar agent" >&2
+    cat "$log" >&2
+    exit 1
+  }
+  if grep -q "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"; then
+    echo "install.sh $option disabled an enabled menu bar agent" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+
+  # When Start at login was disabled, reloading still refreshes and restarts the app, then restores disabled.
+  : > "$log"
+  rm -f "$loaded_flag"
+  : > "$disabled_flag"
+  HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+    sh "$root/packages/delegator/runner/launchd/install.sh" $option
+  enable=$(grep -n "^launchctl enable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
+  bootstrap=$(grep -n "^launchctl bootstrap gui/$(id -u) .*menubar.plist$" "$log" | cut -d: -f1)
+  disable=$(grep -n "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log" | cut -d: -f1)
+  [ -n "$enable" ] && [ -n "$bootstrap" ] && [ -n "$disable" ] && [ "$enable" -lt "$bootstrap" ] && [ "$bootstrap" -lt "$disable" ] || {
+    echo "install.sh $option didn't reload and restore disabled login switch" >&2
+    cat "$log" >&2
+    exit 1
+  }
 done
+
+# Even if bootstrap fails on a disabled agent, --reload-app restores disabled and exits non-zero.
+: > "$log"
+: > "$disabled_flag"
+: > "$fail_bootstrap"
+if HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+  sh "$root/packages/delegator/runner/launchd/install.sh" --reload-app; then
+  echo "install.sh --reload-app accepted a failed bootstrap" >&2
+  exit 1
+fi
+grep -q "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"
+rm -f "$disabled_flag" "$fail_bootstrap"
+
+# Login switch: --disable-app-login disables without killing the running app;
+# --enable-app-login enables and only bootstraps when not already loaded.
+: > "$log"
+: > "$loaded_flag"
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+  sh "$root/packages/delegator/runner/launchd/install.sh" --disable-app-login
+grep -q "^launchctl disable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"
+if grep -q "^launchctl bootout " "$log"; then
+  echo "--disable-app-login booted out the running menu bar app" >&2
+  cat "$log" >&2
+  exit 1
+fi
+
+: > "$log"
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+  sh "$root/packages/delegator/runner/launchd/install.sh" --enable-app-login
+grep -q "^launchctl enable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"
+if grep -q "^launchctl bootstrap " "$log"; then
+  echo "--enable-app-login bootstrapped an already-loaded menu bar agent" >&2
+  cat "$log" >&2
+  exit 1
+fi
+
+: > "$log"
+rm -f "$loaded_flag"
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+  sh "$root/packages/delegator/runner/launchd/install.sh" --enable-app-login
+grep -q "^launchctl enable gui/$(id -u)/com.mcwestling.factory-delegator.menubar$" "$log"
+grep -q "^launchctl bootstrap gui/$(id -u) .*menubar.plist$" "$log"
