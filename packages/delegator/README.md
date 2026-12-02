@@ -54,7 +54,7 @@ A running Runner first drains in-flight operations; saved PR watches survive.
 Setup checks the new bundle against the config before replacement and restores
 the previous bundle if the new Runner fails to return. A stopped Runner stays
 stopped. Config, the Runner switch and **Start at login** are preserved.
-Setup relaunches the menu bar app after a successful install or update.
+Setup refreshes the menu bar app's LaunchAgent and restarts it through launchd after a successful install or update.
 
 ### Move pool settings into Cloud Inbox
 
@@ -160,12 +160,14 @@ sh packages/delegator/runner/launchd/install.sh
 ```
 
 This installs the app at `~/Applications/Factory Runner.app` and separate per-user
-LaunchAgents for the Runner and menu bar app. It restarts a running menu bar app,
-so a reinstall shows the new build. To install only the app, add
-`--app-only`, then choose **Install Runner** in its menu once the config is ready.
-The installer also accepts `--install-runner` (app already installed),
-`--uninstall-runner`, or `--uninstall` to remove both.
-Logs are in `~/Library/Logs/factory-delegator/`.
+LaunchAgents for the Runner and menu bar app. The menu bar LaunchAgent runs the
+app executable directly and restarts it after any unexpected exit, while
+**Quit menu bar app** exits cleanly and leaves it closed. Reinstalling restarts
+the menu bar app through launchd so the new build is loaded. To install only
+the app, add `--app-only`, then choose **Install Runner** in its menu once the
+config is ready. The installer also accepts `--install-runner` (app already
+installed), `--uninstall-runner`, or `--uninstall` to remove both. Logs
+(`runner.log` and `menubar.log`) are in `~/Library/Logs/factory-delegator/`.
 
 The **Runner** switch stops new claims while allowing current work and PR checks
 to finish. Its setting survives restarts. Turning it on starts the Runner if needed.
