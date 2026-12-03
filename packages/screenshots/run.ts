@@ -65,19 +65,13 @@ export async function run(options: RunOptions): Promise<RunResult> {
   let activeSeed: ChildProcess | null = null;
   let activeApp: ChildProcess | null = null;
   let activeBrowser: ClosableBrowser | null = null;
-  let interruptNotify: (() => void) | null = null;
-  let rejectOnInterrupt!: (error: Error) => void;
-  const interruptedPromise = new Promise<never>((_, reject) => { rejectOnInterrupt = reject; });
-  interruptedPromise.catch(() => {});
 
   const onSignal = (signal: NodeJS.Signals) => {
-    if (interrupted) return;
-    interrupted = signal;
-    if (activeSeed) killProcessGroup(activeSeed, 'SIGTERM');
-    if (activeApp) killProcessGroup(activeApp, 'SIGTERM');
+    const killSignal: NodeJS.Signals = interrupted ? 'SIGKILL' : 'SIGTERM';
+    if (!interrupted) interrupted = signal;
+    if (activeSeed) killProcessGroup(activeSeed, killSignal);
+    if (activeApp) killProcessGroup(activeApp, killSignal);
     if (activeBrowser) void activeBrowser.close().catch(() => {});
-    interruptNotify?.();
-    rejectOnInterrupt(new Error(`Interrupted by ${signal}`));
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -87,41 +81,38 @@ export async function run(options: RunOptions): Promise<RunResult> {
   };
 
   try {
-    // 1. Seed
-    await runSeed(config.seed, root, (child) => { activeSeed = child; });
-    activeSeed = null;
-    checkInterrupted();
-
-    // 2. Never reuse a running server
+    // 1. Refuse to reuse an already-running server before touching the database
     if (await urlAnswers(config.start.url)) {
       throw new Error(`start.url (${config.start.url}) is already answering; stop the running server first`);
     }
+    checkInterrupted();
+
+    // 2. Seed
+    await runSeed(config.seed, root, (child) => { activeSeed = child; });
+    activeSeed = null;
+    checkInterrupted();
 
     // 3. Start and wait for start.url, always stopping the app afterward
     const app = startApp(config, root);
     activeApp = app.child;
     try {
-      await waitForReady(config.start.url, config.start.timeout, app, () => interrupted, (fn) => { interruptNotify = fn; });
-      interruptNotify = null;
+      await waitForReady(config.start.url, config.start.timeout, app, () => interrupted);
       checkInterrupted();
 
       // 4. Shoot
       const launch = options.launchBrowser ?? (await loadProjectPlaywright(root));
-      const launchPromise = launch();
-      launchPromise.then((b) => { if (interrupted) void b.close().catch(() => {}); }, () => {});
-      const browser = await Promise.race([launchPromise, interruptedPromise]);
+      const browser = await launch();
       activeBrowser = browser;
       const failures: FigureFailure[] = [];
       let shots = 0;
       const shotOptions = {
         baseURL: config.baseURL,
-        signIn: async (context: Parameters<ScreenshotConfig['signIn']>[0], person: string) => {
-          await config.signIn(context, person);
-        },
+        signIn: async (context: Parameters<ScreenshotConfig['signIn']>[0], person: string) => { await config.signIn(context, person); },
         cropPadding: config.cropPadding,
         viewports: config.viewports,
       };
       try {
+        checkInterrupted();
         let stageCounter = 0;
         for (const figure of figures) {
           checkInterrupted();
@@ -132,13 +123,11 @@ export async function run(options: RunOptions): Promise<RunResult> {
             const tmp = `${shot.out}.stage-${process.pid}-${++stageCounter}`;
             staged.push({ tmp, out: shot.out });
             try {
-              const shotPromise = takeShot(browser, { ...shot, out: tmp }, shotOptions);
-              shotPromise.then(() => { if (interrupted) rmSync(tmp, { force: true }); }, () => {});
-              await Promise.race([shotPromise, interruptedPromise]);
+              await takeShot(browser, { ...shot, out: tmp }, shotOptions);
             } catch (error) {
               if (interrupted) {
                 for (const entry of staged) rmSync(entry.tmp, { force: true });
-                throw error;
+                throw new Error(`Interrupted by ${interrupted}`);
               }
               failed = {
                 article: figure.article,
@@ -158,6 +147,7 @@ export async function run(options: RunOptions): Promise<RunResult> {
             failures.push(failed);
             continue;
           }
+          // Rare rename errors after the first image leave earlier renamed viewports in place.
           try {
             for (const entry of staged) renameSync(entry.tmp, entry.out);
             shots += staged.length;
@@ -181,9 +171,8 @@ export async function run(options: RunOptions): Promise<RunResult> {
       report(result, log);
       return result;
     } finally {
-      interruptNotify = null;
+      await stopProcess(app, stopTimeoutMs);
       activeApp = null;
-      await stopProcess(app.child, app.exited, stopTimeoutMs);
     }
   } finally {
     activeSeed = null;
@@ -255,30 +244,31 @@ function attachTail(child: ChildProcess): () => string {
 }
 
 function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (!child.pid) return;
   try {
+    // On POSIX, send to the whole process group even if the shell leader has already exited.
     if (process.platform !== 'win32') process.kill(-child.pid, signal);
-    else child.kill(signal);
+    else if (child.exitCode === null && child.signalCode === null) child.kill(signal);
   } catch {
-    // Already exited.
+    // Process group already gone (ESRCH).
   }
 }
 
-async function stopProcess(child: ChildProcess, exited: Promise<void>, timeoutMs: number): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    await exited;
+async function stopProcess(app: StartedApp, timeoutMs: number): Promise<void> {
+  if (app.exitInfo() !== null) {
+    await app.exited;
     return;
   }
-  killProcessGroup(child, 'SIGTERM');
+  killProcessGroup(app.child, 'SIGTERM');
   let timer: NodeJS.Timeout | undefined;
   const timedOut = await Promise.race([
-    exited.then(() => false),
+    app.exited.then(() => false),
     new Promise<boolean>((r) => { timer = setTimeout(() => r(true), timeoutMs); timer.unref(); }),
   ]);
   if (timer) clearTimeout(timer);
   if (timedOut) {
-    killProcessGroup(child, 'SIGKILL');
-    await exited;
+    killProcessGroup(app.child, 'SIGKILL');
+    await app.exited;
   }
 }
 
@@ -342,17 +332,10 @@ async function waitForReady(
   timeoutMs: number,
   app: StartedApp,
   getInterrupted: () => NodeJS.Signals | null,
-  setNotify: (fn: (() => void) | null) => void,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  const abort = new AbortController();
   let wake: (() => void) | null = null;
-  const trigger = () => {
-    abort.abort();
-    wake?.();
-  };
-  void app.exited.then(trigger);
-  setNotify(trigger);
+  void app.exited.then(() => wake?.());
   try {
     while (true) {
       const sig = getInterrupted();
@@ -369,8 +352,7 @@ async function waitForReady(
         throw new Error(`timed out after ${timeoutMs}ms waiting for ${url}${detail ? `:\n${detail}` : ''}`);
       }
       try {
-        const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(2_000, remaining))]);
-        const res = await fetch(url, { signal });
+        const res = await fetch(url, { signal: AbortSignal.timeout(Math.min(2_000, remaining)) });
         await res.body?.cancel();
         if (res.status < 400) return;
       } catch {
@@ -392,7 +374,6 @@ async function waitForReady(
     }
   } finally {
     wake = null;
-    setNotify(null);
   }
 }
 

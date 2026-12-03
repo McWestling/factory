@@ -164,3 +164,22 @@ test('readArticleFigures groups each figure with its opening line and shots', ()
   assert.deepEqual(figures[0].shots.map((s) => s.viewport), ['desktop', 'mobile']);
   assert.deepEqual(skipped, [{ article: 'a.md', line: 13 }]);
 });
+
+test('ignores single-variant-reason: alongside caption: and alt: on desktop-only figures', () => {
+  const md = [
+    '# Manage payments',
+    ':::figure',
+    'caption: Payments table.',
+    'alt: Payments table',
+    'desktop: /help-assets/admin/payments-desktop.png',
+    'single-variant-reason: Manage workflows are desktop-only.',
+    'page: /admin/payments',
+    ':::',
+  ].join('\n');
+  assert.deepEqual(readFigures('admin/payments.md', md, defaults), {
+    shots: [
+      { page: '/admin/payments', as: 'member', viewport: 'desktop', out: 'public/help-assets/admin/payments-desktop.png' },
+    ],
+    skipped: [],
+  });
+});

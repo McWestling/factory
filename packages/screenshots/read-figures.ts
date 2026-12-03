@@ -38,7 +38,7 @@ export function readArticleFigures(article: string, markdown: string, defaults: 
       const [, label, first, second, value] = match!;
       if (!value) fail(n, `${label}: has no value`);
 
-      if (!second && (first === 'caption' || first === 'alt')) continue;
+      if (!second && (first === 'caption' || first === 'alt' || first === 'single-variant-reason')) continue;
       if (!second && (first === 'desktop' || first === 'mobile')) {
         if (images[first]) fail(n, `second ${first}: line`);
         images[first] = value;

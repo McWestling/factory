@@ -308,7 +308,7 @@ test('refuses to reuse an already-running server at start.url', async () => {
       /already answering/,
     );
     assert.equal(browserLaunched, false);
-    assert.deepEqual(readEvents(), ['seed']);
+    assert.deepEqual(readEvents(), []);
   } finally {
     await new Promise<void>((r) => existing.close(() => r()));
   }
@@ -543,4 +543,53 @@ test('reports a clear error and stops the app when Playwright is not installed i
   });
   await assert.rejects(run({ root, log: () => {} }), /Playwright is not installed/);
   assert.deepEqual(readEvents(), ['seed', 'start', 'ready', 'stop']);
+});
+
+test('stops a stubborn grandchild that ignores SIGTERM within stopTimeoutMs even after its shell leader exits', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'shot-stubborn-'));
+  const port = await freePort();
+  const pidFile = join(root, 'grandchild.pid');
+  const seedScript = join(root, 'seed.mjs');
+  const serverScript = join(root, 'stubborn.mjs');
+
+  writeFileSync(seedScript, '');
+  writeFileSync(serverScript, `
+    import { writeFileSync } from 'node:fs';
+    import { createServer } from 'node:http';
+    writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+    process.on('SIGTERM', () => { /* ignore SIGTERM like a stuck dev server */ });
+    createServer((_req, res) => res.writeHead(200).end('ok')).listen(${port}, '127.0.0.1');
+  `);
+
+  mkdirSync(join(root, '.factory'), { recursive: true });
+  writeFileSync(join(root, '.factory/screenshots.ts'), `
+    export default {
+      baseURL: 'http://127.0.0.1:${port}',
+      seed: ${JSON.stringify(`${JSON.stringify(process.execPath)} ${JSON.stringify(seedScript)}`)},
+      start: {
+        command: ${JSON.stringify(`${JSON.stringify(process.execPath)} ${JSON.stringify(serverScript)} & wait`)},
+        url: 'http://127.0.0.1:${port}/health',
+      },
+      async signIn() {},
+      articles: 'docs/help',
+      imageRoot: 'public',
+    };
+  `);
+  mkdirSync(join(root, 'docs/help'), { recursive: true });
+  writeFileSync(join(root, 'docs/help/a.md'), [':::figure', 'desktop: /a.png', 'page: /a', ':::'].join('\n'));
+
+  const started = Date.now();
+  const result = await run({
+    root,
+    log: () => {},
+    stopTimeoutMs: 300,
+    launchBrowser: async () => fakeBrowser(() => {}),
+  });
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.ok, true);
+  assert.ok(elapsed < 4_000, `expected stubborn grandchild to be SIGKILLed promptly, took ${elapsed}ms`);
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/health`));
 });
