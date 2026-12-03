@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFigures, type Defaults } from './read-figures.ts';
+import { readArticleFigures, readFigures, type Defaults } from './read-figures.ts';
 
 const defaults: Defaults = { defaultPerson: 'member', imageRoot: 'public' };
 
@@ -153,5 +153,33 @@ mobile: /help-assets/dues/flow-mobile.png
         crop: 'admin-mobile-menu', cropHeight: 360, viewport: 'mobile', out: 'public/help-assets/admin/admin-sidebar-mobile.png' },
     ],
     skipped: [{ article: 'absences.md', line: 48 }],
+  });
+});
+
+test('readArticleFigures groups each figure with its opening line and shots', () => {
+  const { figures, skipped } = readArticleFigures('a.md', `${figure('page: /one')}\n${figure()}`, defaults);
+  assert.equal(figures.length, 1);
+  assert.equal(figures[0].article, 'a.md');
+  assert.equal(figures[0].line, 3);
+  assert.deepEqual(figures[0].shots.map((s) => s.viewport), ['desktop', 'mobile']);
+  assert.deepEqual(skipped, [{ article: 'a.md', line: 13 }]);
+});
+
+test('ignores single-variant-reason: alongside caption: and alt: on desktop-only figures', () => {
+  const md = [
+    '# Manage payments',
+    ':::figure',
+    'caption: Payments table.',
+    'alt: Payments table',
+    'desktop: /help-assets/admin/payments-desktop.png',
+    'single-variant-reason: Manage workflows are desktop-only.',
+    'page: /admin/payments',
+    ':::',
+  ].join('\n');
+  assert.deepEqual(readFigures('admin/payments.md', md, defaults), {
+    shots: [
+      { page: '/admin/payments', as: 'member', viewport: 'desktop', out: 'public/help-assets/admin/payments-desktop.png' },
+    ],
+    skipped: [],
   });
 });

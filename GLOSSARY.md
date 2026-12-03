@@ -1,6 +1,6 @@
 # Factory
 
-The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Delegator and Verifier.
+The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Delegator, Verifier and the Help screenshot generator.
 
 ## Delegator
 
@@ -85,6 +85,28 @@ _Avoid_: step, job, gate
 **Trigger paths**:
 The globs, relative to the repo root, whose change selects a check. They may point into any app in the repo.
 _Avoid_: path filters, watch paths
+
+## Screenshots
+
+**Help screenshot generator**:
+Factory's tool for taking every screenshot a project's Help articles ask for in one command. It reads `.factory/screenshots.ts`, seeds and starts the app, runs the capture core with the project's installed Playwright, and always stops the app afterward. Source: `packages/screenshots/`.
+_Avoid_: screenshot script, capture tool
+
+**Screenshot config**:
+A repo's `.factory/screenshots.ts`: the TypeScript module whose default export tells the Help screenshot generator `baseURL`, `seed`, `start`, `signIn`, `articles`, `imageRoot`, and optional `defaultPerson`, `viewports` and `cropPadding`.
+_Avoid_: screenshot contract, capture config
+
+**Capture lines**:
+The lines inside a Help article's `:::figure` block (`page:`, `as:`, `click:`, `wait:`, `crop:` and `crop-height:`, optionally prefixed with `desktop` or `mobile`) that say how to reach and frame a screenshot. A figure without `page:` is skipped.
+_Avoid_: screenshot directives, figure metadata
+
+**Shot**:
+One image to take from a figure: a single viewport (`desktop` or `mobile`), page path, optional person (`as`), clicks, waits, crop region, crop height cap, and output path. It is the input to the article-agnostic capture core (`packages/screenshots/capture.ts`).
+_Avoid_: figure, capture
+
+**Crop region**:
+An element the app marks `data-help-crop="<name>"` so a figure's `crop:` line shoots that region plus `cropPadding` (capped by `crop-height:`). Any element marked `data-help-mask` is masked in every shot.
+_Avoid_: clip selector, screenshot anchor
 
 ## Review
 
