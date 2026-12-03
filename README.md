@@ -4,13 +4,14 @@ Factory is the thing that makes our things.  It turns ideas into finished softwa
 
 ## What it does
 
-Factory has three parts:
+Factory has four parts:
 
 - **Skills:** written instructions you give a coding agent. They tell it how to turn your notes into tasks, plan a change, and build it for you to review.
 - **[Delegator](packages/delegator/README.md):** software for starting work in Orca on your computer from a task in Linear.
 - **[Verifier](packages/verifier/README.md):** software that runs each product's checks, so a change has passed everything a machine can check before you look at it.
+- **Help screenshot generator** (`packages/screenshots/`): takes the screenshots in a project's Help articles with one command, seeding and starting the app from `.factory/screenshots.ts` and stopping it when done.
 
-You can use the skills without the other two parts. They help with six steps:
+You can use the skills without the other parts. They help with six steps:
 
 - **Capture:** turn photos of handwritten sticky notes, or dictated thoughts, into triage tickets in Linear.
 - **Triage:** review new tickets in triage with you, the human, and route each one: build it, plan it further, or drop it.

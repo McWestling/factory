@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFigures, type Defaults } from './read-figures.ts';
+import { readArticleFigures, readFigures, type Defaults } from './read-figures.ts';
 
 const defaults: Defaults = { defaultPerson: 'member', imageRoot: 'public' };
 
@@ -154,4 +154,13 @@ mobile: /help-assets/dues/flow-mobile.png
     ],
     skipped: [{ article: 'absences.md', line: 48 }],
   });
+});
+
+test('readArticleFigures groups each figure with its opening line and shots', () => {
+  const { figures, skipped } = readArticleFigures('a.md', `${figure('page: /one')}\n${figure()}`, defaults);
+  assert.equal(figures.length, 1);
+  assert.equal(figures[0].article, 'a.md');
+  assert.equal(figures[0].line, 3);
+  assert.deepEqual(figures[0].shots.map((s) => s.viewport), ['desktop', 'mobile']);
+  assert.deepEqual(skipped, [{ article: 'a.md', line: 13 }]);
 });

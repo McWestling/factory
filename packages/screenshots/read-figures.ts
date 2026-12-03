@@ -4,6 +4,7 @@ import type { Shot, Target } from './capture.ts';
 export type Viewport = Shot['viewport'];
 export type Defaults = { defaultPerson?: string; imageRoot: string };
 export type Skipped = { article: string; line: number };
+export type Figure = { article: string; line: number; shots: Shot[] };
 
 const VIEWPORTS: readonly Viewport[] = ['desktop', 'mobile'];
 const CAPTURE = ['page', 'as', 'click', 'wait', 'crop', 'crop-height'];
@@ -11,10 +12,10 @@ const REPEATS = ['click', 'wait'];
 
 type Lines = Map<string, string[]>;
 
-// Reads every :::figure block in one article. Throws on a malformed line, naming the article and line.
-export function readFigures(article: string, markdown: string, defaults: Defaults): { shots: Shot[]; skipped: Skipped[] } {
+// Reads every :::figure block in one article, grouped by figure. Throws on a malformed line, naming the article and line.
+export function readArticleFigures(article: string, markdown: string, defaults: Defaults): { figures: Figure[]; skipped: Skipped[] } {
   const lines = markdown.split(/\r?\n/);
-  const shots: Shot[] = [];
+  const figures: Figure[] = [];
   const skipped: Skipped[] = [];
   const fail = (n: number, why: string): never => { throw new Error(`${article}:${n}: ${why}`); };
 
@@ -56,6 +57,7 @@ export function readFigures(article: string, markdown: string, defaults: Default
     if (!hasPage) { skipped.push({ article, line: start }); continue; }
     const viewports = VIEWPORTS.filter(v => images[v]);
     if (!viewports.length) fail(start, 'figure has page: but no desktop: or mobile: image');
+    const shots: Shot[] = [];
     for (const viewport of viewports) {
       const get = (key: string) => only[viewport].get(key) ?? shared.get(key);
       const page = get('page')?.[0] ?? fail(start, `figure has no page: for its ${viewport} image`);
@@ -75,8 +77,15 @@ export function readFigures(article: string, markdown: string, defaults: Default
         out: join(defaults.imageRoot, images[viewport]!),
       });
     }
+    figures.push({ article, line: start, shots });
   }
-  return { shots, skipped };
+  return { figures, skipped };
+}
+
+// Reads every :::figure block in one article. Throws on a malformed line, naming the article and line.
+export function readFigures(article: string, markdown: string, defaults: Defaults): { shots: Shot[]; skipped: Skipped[] } {
+  const { figures, skipped } = readArticleFigures(article, markdown, defaults);
+  return { shots: figures.flatMap(f => f.shots), skipped };
 }
 
 const TARGET = /^(\S+)\s+"(.+)"$/;
