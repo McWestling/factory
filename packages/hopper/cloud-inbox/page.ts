@@ -1,4 +1,4 @@
-// Cloud Inbox's owner page at /delegator/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
+// Cloud Inbox's owner page at /hopper/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
 // who finishes an AuthKit sign-in is an owner: WorkOS decides who, with self sign-up off.
 // Without WorkOS the page asks for the owner password. Uses only fetch and WebCrypto.
 
@@ -37,7 +37,7 @@ const failed = (reason: 'state' | 'denied' | 'exchange') => {
   log({ event: 'signin', outcome: reason });
   const why = { state: 'the link is invalid, used or expired', denied: 'WorkOS returned no code',
     exchange: 'WorkOS did not complete the sign-in' }[reason];
-  return text(400, `Sign-in failed: ${why}. Start again from /delegator/.`, { 'Set-Cookie': stateCookie('', 0) });
+  return text(400, `Sign-in failed: ${why}. Start again from /hopper/.`, { 'Set-Cookie': stateCookie('', 0) });
 };
 
 /** Handles `/` and `/auth/*` under the base path: the owner page and the WorkOS sign-in. */

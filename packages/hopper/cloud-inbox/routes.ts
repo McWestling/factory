@@ -23,8 +23,8 @@ const MAX_STATES_BYTES = 32 * 1024;
 /** A Linear issue identifier, like `ABC-123`. */
 const IDENTIFIER = /^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$/;
 
-/** Every Cloud Inbox route lives here, so a shared hostname can route `/delegator/*` to this Worker. */
-export const BASE_PATH = '/delegator';
+/** Every Cloud Inbox route lives here, so a shared hostname can route `/hopper/*` to this Worker. */
+export const BASE_PATH = '/hopper';
 
 /** The request with the base path removed, or null if it's outside the base path. */
 export function underBasePath(request: Request): Request | null {

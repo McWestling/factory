@@ -46,7 +46,7 @@ To run one model at more than one effort, give it one `models` entry per effort 
 
 Luna always launches with at least `high` effort, including when pinned: missing or lower effort is raised to `high`; `xhigh` and `max` are preserved. This minimum applies regardless of level.
 
-All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/delegator/settings.example.json` for a complete example.
+All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/hopper/settings.example.json` for a complete example.
 
 The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Hopper prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
 
@@ -93,4 +93,4 @@ Codex uses `$` as the prefix; Claude and other agents use `/`. The prompt's seco
 
 Orca requires `--name`. The prompt is one argument in `--prompt=` form, and the Runner calls `execFile` with this argv, never a shell. It refuses an issue id or branch name that isn't plain, so neither can look like a flag.
 
-This contract lives here; the parser and its tests live in `packages/delegator/` beside the shared job type.
+This contract lives here; the parser and its tests live in `packages/hopper/` beside the shared job type.

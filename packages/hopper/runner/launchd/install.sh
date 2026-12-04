@@ -1,15 +1,15 @@
 #!/bin/sh
 set -eu
 
-label=com.mcwestling.factory-delegator.runner
-menu_label=com.mcwestling.factory-delegator.menubar
+label=com.mcwestling.factory-hopper.runner
+menu_label=com.mcwestling.factory-hopper.menubar
 domain="gui/$(id -u)"
-config="${HOME:?HOME must be set}/.config/factory-delegator/config.json"
+config="${HOME:?HOME must be set}/.config/factory-hopper/config.json"
 agents="$HOME/Library/LaunchAgents"
 plist="$agents/$label.plist"
 menu_plist="$agents/$menu_label.plist"
-app="$HOME/Applications/Factory Runner.app"
-log_dir="$HOME/Library/Logs/factory-delegator"
+app="$HOME/Applications/Factory Hopper.app"
+log_dir="$HOME/Library/Logs/factory-hopper"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 package_dir=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 runner="$app/Contents/Resources/runner/runner.ts"
@@ -40,7 +40,7 @@ render_menu() {
 build_app() {
 	resources="$app/Contents/Resources"
 	mkdir -p "$app/Contents/MacOS" "$resources/runner/launchd" "$resources/menubar"
-	swiftc -O -target "$(uname -m)-apple-macosx14.0" "$menubar_dir/Status.swift" "$menubar_dir/App.swift" -o "$app/Contents/MacOS/FactoryRunnerMenuBar"
+	swiftc -O -target "$(uname -m)-apple-macosx14.0" "$menubar_dir/Status.swift" "$menubar_dir/App.swift" -o "$app/Contents/MacOS/FactoryHopperMenuBar"
 	cp "$menubar_dir/Info.plist" "$app/Contents/Info.plist"
 	# The app and the Runner are always built together, so this one time covers both.
 	plutil -replace FactoryBuildTime -string "$(date -u '+%Y-%m-%d %H:%M UTC')" "$app/Contents/Info.plist"

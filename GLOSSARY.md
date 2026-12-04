@@ -17,7 +17,7 @@ Hopper's always-on hosted service, a Cloudflare Worker: it installs the one `Hop
 _Avoid_: relay, proxy, server
 
 **Contract version**:
-The number in `packages/delegator/contract.ts` for what the Runner and Cloud Inbox say to each other. Cloud Inbox sends its number with every answer. A Runner on a lower number updates itself; one on a higher number says Cloud Inbox needs a deploy.
+The number in `packages/hopper/contract.ts` for what the Runner and Cloud Inbox say to each other. Cloud Inbox sends its number with every answer. A Runner on a lower number updates itself; one on a higher number says Cloud Inbox needs a deploy.
 _Avoid_: API version, protocol version
 
 **Delegated run**:
@@ -61,7 +61,7 @@ The Runner's launch for a delegated issue with a `wayfinder:` label: `do-refine`
 _Avoid_: decision launch
 
 **Runner**:
-The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/delegator/runner/`.
+The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/hopper/runner/`.
 _Avoid_: daemon, local client
 
 **Stage**:

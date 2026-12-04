@@ -768,15 +768,15 @@ test('sign-in redirects to AuthKit with a signed state, and the callback sets a 
   const location = new URL(start.headers.get('Location')!);
   assert.equal(location.origin + location.pathname, 'https://api.workos.com/user_management/authorize');
   assert.deepEqual({ ...Object.fromEntries(location.searchParams), state: undefined }, {
-    client_id: 'client_example', redirect_uri: `${ORIGIN}/delegator/auth/callback`, response_type: 'code', provider: 'authkit', state: undefined });
-  assert.match(cookiesOf(start)['__Secure-inbox_state']!, /HttpOnly; Secure; SameSite=Lax; Path=\/delegator\/auth\/; Max-Age=600/);
+    client_id: 'client_example', redirect_uri: `${ORIGIN}/hopper/auth/callback`, response_type: 'code', provider: 'authkit', state: undefined });
+  assert.match(cookiesOf(start)['__Secure-inbox_state']!, /HttpOnly; Secure; SameSite=Lax; Path=\/hopper\/auth\/; Max-Age=600/);
 
   const { res, session, cookie } = await signIn();
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /url=\/delegator\//);
+  assert.match(await res.text(), /url=\/hopper\//);
   assert.deepEqual(workos.at(-1), { url: 'https://api.workos.com/user_management/authenticate',
     body: { client_id: 'client_example', client_secret: 'sk_example', grant_type: 'authorization_code', code: 'code-example' } });
-  assert.match(session!, /HttpOnly; Secure; SameSite=Strict; Path=\/delegator\/; Max-Age=604800/);
+  assert.match(session!, /HttpOnly; Secure; SameSite=Strict; Path=\/hopper\/; Max-Age=604800/);
   assert.ok(!session!.includes('owner@example.com') && !session!.includes('sk_example'));
 
   const read = await settings(cookie);
@@ -786,7 +786,7 @@ test('sign-in redirects to AuthKit with a signed state, and the callback sets a 
   assert.equal(home.status, 200);
   const html = await home.text();
   assert.match(html, /do-implement/);
-  assert.match(html, /<form method="post" action="\/delegator\/auth\/signout">/);
+  assert.match(html, /<form method="post" action="\/hopper\/auth\/signout">/);
 });
 
 test('a bad or missing state, a failed exchange, and a tampered or expired session are all refused', async () => {
@@ -844,8 +844,8 @@ test('sign-out clears the session and returns to the page', async () => {
   const { cookie } = await signIn();
   const res = await page('/auth/signout', { method: 'POST', cookie });
   assert.equal(res.status, 303);
-  assert.equal(res.headers.get('Location'), '/delegator/');
-  assert.match(cookiesOf(res)['__Secure-owner_session']!, /^__Secure-owner_session=; .*Path=\/delegator\/; Max-Age=0/);
+  assert.equal(res.headers.get('Location'), '/hopper/');
+  assert.match(cookiesOf(res)['__Secure-owner_session']!, /^__Secure-owner_session=; .*Path=\/hopper\/; Max-Age=0/);
   assert.equal((await page('/auth/signout')).status, 405);
 });
 
@@ -853,7 +853,7 @@ test('the page offers sign-in when WorkOS is on, and asks for the owner password
   const on = await signInHarness().page('/');
   assert.equal(on.status, 200);
   const html = await on.text();
-  assert.match(html, /<a href="\/delegator\/auth\/signin">/);
+  assert.match(html, /<a href="\/hopper\/auth\/signin">/);
   assert.doesNotMatch(html, /do-implement/);
   const off = signInHarness(config);
   const anonymous = await off.page('/');
@@ -1273,11 +1273,11 @@ test('a queued thought in flight at claim is not retried when it fails', async (
 });
 
 test('only paths under the base path reach Cloud Inbox, with the prefix removed', async () => {
-  const stripped = underBasePath(new Request('https://cloud-inbox.example/delegator/webhook?x=1', { method: 'POST', body: 'raw' }));
+  const stripped = underBasePath(new Request('https://cloud-inbox.example/hopper/webhook?x=1', { method: 'POST', body: 'raw' }));
   assert.equal(stripped?.url, 'https://cloud-inbox.example/webhook?x=1');
   assert.equal(stripped?.method, 'POST');
   assert.equal(await stripped?.text(), 'raw');
-  for (const path of ['/webhook', '/delegator', '/delegatorx/webhook', '/']) {
+  for (const path of ['/webhook', '/hopper', '/hopperx/webhook', '/delegator/webhook', '/']) {
     assert.equal(underBasePath(new Request(`https://cloud-inbox.example${path}`)), null, path);
   }
 });
@@ -2199,7 +2199,7 @@ async function worker(h: Harness) {
   const inbox = new module.Machine({ storage: { ...h.storage, sql: h.sql, setAlarm: async () => {} } }, env);
   const owner = `Basic ${btoa(`owner:${config.adminSecret}`)}`;
   const request = (method: string, path: string, { body, auth = `Bearer ${BEARER}` }: { body?: unknown; auth?: string } = {}) =>
-    module.default.fetch(new Request(`https://cloud-inbox.example/delegator${path}`, { method, redirect: 'manual',
+    module.default.fetch(new Request(`https://cloud-inbox.example/hopper${path}`, { method, redirect: 'manual',
       headers: { Authorization: auth }, body: body === undefined ? undefined : JSON.stringify(body) }), env) as Promise<Response>;
   return { request, owner, names };
 }
@@ -2247,7 +2247,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
     if (url === 'https://api.linear.app/oauth/revoke') { revoked = true; return new Response(null, { status: 200 }); }
     if (url === 'https://api.linear.app/oauth/token') {
       if (params.get('grant_type') === 'refresh_token') return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      assert.equal(params.get('redirect_uri'), 'https://cloud-inbox.example/delegator/callback');
+      assert.equal(params.get('redirect_uri'), 'https://cloud-inbox.example/hopper/callback');
       assert.equal(params.get('client_id'), config.app.clientId);
       return Response.json({ access_token: 'access-new', refresh_token: 'refresh-new', expires_in: 86400, scope: 'read write app:assignable' });
     }
@@ -2266,7 +2266,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
   const install = await request('GET', '/install', { auth: owner });
   assert.equal(install.status, 302);
   const authorize = new URL(install.headers.get('Location')!);
-  assert.equal(authorize.searchParams.get('redirect_uri'), 'https://cloud-inbox.example/delegator/callback');
+  assert.equal(authorize.searchParams.get('redirect_uri'), 'https://cloud-inbox.example/hopper/callback');
   assert.equal(authorize.searchParams.get('client_id'), config.app.clientId);
   const callback = await request('GET', `/callback?state=${authorize.searchParams.get('state')}&code=code-example`, { auth: '' });
   assert.equal(callback.status, 200);
@@ -2277,7 +2277,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
   assert.deepEqual(await (await request('GET', '/status', { auth: owner })).json(), { connected: false });
   assert.ok(calls.includes('https://api.linear.app/oauth/revoke'));
   // Every route reached the same, single Durable Object.
-  assert.deepEqual([...names], ['Delegator']);
+  assert.deepEqual([...names], ['Hopper']);
 });
 
 test('an install that finds Hopper already installed fails and says so', async () => {
@@ -2827,7 +2827,7 @@ test('saving the Models form with an added row stores it and returns to the summ
   const { section, saved, modelsForm } = sectionHarness();
   const res = await section('models', { method: 'POST', form: await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' }) });
   assert.equal(res.status, 303);
-  assert.equal(res.headers.get('Location'), '/delegator/?saved');
+  assert.equal(res.headers.get('Location'), '/hopper/?saved');
   assert.deepEqual((await saved())?.models, { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } });
   const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config, { settings: saved, users: async () => [] });
   assert.match(await summary.text(), /Saved\. Runners use these settings from their next claim\./);
@@ -2882,7 +2882,7 @@ test('a save over a newer version is refused as stale, keeping the edits; PUT /s
   const res = await section('models', { method: 'POST', form });
   assert.equal(res.status, 409);
   const html = await res.text();
-  assert.match(html, /Settings changed since you opened this form\. <a href="\/delegator\/settings\/models">Reload<\/a> to see them\./);
+  assert.match(html, /Settings changed since you opened this form\. <a href="\/hopper\/settings\/models">Reload<\/a> to see them\./);
   assert.match(html, /name="name1" value="Luna"/);
   assert.match(html, new RegExp(`name="version" value="${form.version}"`));
   assert.deepEqual(await saved(), changed);
@@ -2936,7 +2936,7 @@ test('values with HTML characters are escaped on every form, and only editable s
   assert.doesNotMatch(await posted.text(), /<script/);
   for (const id of ['levels', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
-  assert.deepEqual([...summary.matchAll(/href="\/delegator\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'who', 'repo']);
+  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'who', 'repo']);
 });
 
 test('settings saved before versions existed keep their body and read as version 1', async () => {
@@ -2957,7 +2957,7 @@ test('Who can delegate shows each allowed id by name and email, or as not in the
   assert.match(html, /<li>Example Person &lt;person@example\.com&gt;<\/li>/);
   assert.match(html, /<li>Gone Person &lt;gone@example\.com&gt;<\/li>/);
   assert.match(html, /<li><code>user-unknown<\/code>: not in the workspace<\/li>/);
-  assert.match(html, /href="\/delegator\/settings\/who">Edit/);
+  assert.match(html, /href="\/hopper\/settings\/who">Edit/);
 });
 
 test('the Who can delegate form has a checkbox per active member and keeps an allowed id that is not one', async () => {

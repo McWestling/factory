@@ -31,9 +31,9 @@ interface Env {
 /**
  * The one Durable Object's name. Not a valid machine name, so it never reaches the
  * storage of a per-machine object from before the shared queue; that storage is unused.
- * It keeps Hopper's old name: changing it would strand the live install and queue.
+ * Changing it starts an empty object: reconnect Linear and import the pool settings again.
  */
-const INBOX = 'Delegator';
+const INBOX = 'Hopper';
 
 const FAILURES: Record<Extract<InstallResult, { ok: false }>['reason'], string> = {
   state: 'Install failed: the link is invalid, used or expired. Start again from /install.',

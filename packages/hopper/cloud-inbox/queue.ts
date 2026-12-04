@@ -607,7 +607,7 @@ export class JobQueue {
       try {
         // Without a token, only public repos' PRs can be read.
         const response = await this.#fetch(`https://api.github.com/repos/${path[1]}/${path[2]}/pulls/${path[4]}`, {
-          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'factory-delegator',
+          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'factory-hopper',
             ...(this.#githubToken ? { Authorization: `Bearer ${this.#githubToken}` } : {}) },
           // Workers' fetch throws on `redirect: 'error'`; a redirect stays unverified as a non-2xx.
           signal: metadataSignal, redirect: 'manual',

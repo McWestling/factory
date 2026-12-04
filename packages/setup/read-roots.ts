@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { Result } from '../delegator/upkeep.ts';
+import type { Result } from '../hopper/upkeep.ts';
 import type { SetupDeps } from './setup.ts';
 
 export const events = (stdout: string): any[] => stdout.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));

@@ -3,24 +3,21 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.mcwestling.factory-delegator.runner</string>
+	<string>com.mcwestling.factory-hopper.menubar</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>{{NODE}}</string>
-		<string>{{RUNNER}}</string>
+		<string>{{APP}}/Contents/MacOS/FactoryHopperMenuBar</string>
 	</array>
-	<key>EnvironmentVariables</key>
-	<dict>
-		<key>PATH</key>
-		<string>{{PATH}}</string>
-	</dict>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<true/>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>StandardOutPath</key>
-	<string>{{LOG_DIR}}/runner.log</string>
+	<string>{{LOG_DIR}}/menubar.log</string>
 	<key>StandardErrorPath</key>
-	<string>{{LOG_DIR}}/runner-error.log</string>
+	<string>{{LOG_DIR}}/menubar.log</string>
 </dict>
 </plist>
