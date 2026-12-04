@@ -1,6 +1,6 @@
 export const LEVELS = ['light', 'standard', 'deep'] as const;
 export type Level = typeof LEVELS[number];
-export type DelegatorIssue = { repo: string; level: Level; model?: string };
+export type HopperIssue = { repo: string; level: Level; model?: string };
 export type Refusal = { field: 'level' | 'repo'; expected: string };
 
 export function readTag(description: string, key: string, valid: (value: string) => boolean = value => !!value): string | undefined {
@@ -11,7 +11,7 @@ export function readTag(description: string, key: string, valid: (value: string)
   }
 }
 
-export function parseIssue(description: string): DelegatorIssue | Refusal {
+export function parseIssue(description: string): HopperIssue | Refusal {
   const raw = readTag(description, 'level', value => LEVELS.some(name => value.toLowerCase() === name))?.toLowerCase();
   const level = LEVELS.find(name => name === raw);
   if (!level) return { field: 'level', expected: 'a [level=…] tag with light, standard or deep' };

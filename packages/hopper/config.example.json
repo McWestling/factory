@@ -1,5 +1,5 @@
 {
-  "inboxUrl": "https://<worker-name>.<account>.workers.dev/delegator",
+  "inboxUrl": "https://<worker-name>.<account>.workers.dev/hopper",
   "bearerSecret": "<this machine's bearer secret from Cloud Inbox setup>",
   "machine": "<this machine's name, its key in Cloud Inbox's MACHINES>"
 }

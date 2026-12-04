@@ -7,7 +7,7 @@ Factory is the thing that makes our things.  It turns ideas into finished softwa
 Factory has four parts:
 
 - **Skills:** written instructions you give a coding agent. They tell it how to turn your notes into tasks, plan a change, and build it for you to review.
-- **[Delegator](packages/delegator/README.md):** software for starting work in Orca on your computer from a task in Linear.
+- **[Hopper](packages/hopper/README.md):** software for starting work in Orca on your computer from a task in Linear.
 - **[Verifier](packages/verifier/README.md):** software that runs each product's checks, so a change has passed everything a machine can check before you look at it.
 - **Help screenshot generator** (`packages/screenshots/`): takes the screenshots in a project's Help articles with one command, seeding and starting the app from `.factory/screenshots.ts` and stopping it when done.
 
@@ -31,7 +31,7 @@ People who plan their work in Linear and want coding agents to do more of the bu
 ## Learn more
 
 - [Build your own](#build-your-own)
-- [Delegator architecture and Cloud Inbox setup](packages/delegator/README.md#where-it-runs)
+- [Hopper architecture and Cloud Inbox setup](packages/hopper/README.md#where-it-runs)
 - [McWestling's settings file, a worked example](docs/issue-tracker.md)
 - [How a product's public page is written](docs/public-page-contract.md)
 - [License](LICENSE)
@@ -69,16 +69,16 @@ Factory is built for McWestling, not as a product: there is no support, and anyt
    It installs the Factory skills and the supporting skills for each agent CLI it finds (Claude Code, Codex and Antigravity), or only the ones you name (`npm run setup -- claude codex antigravity`), and lets them read the folders holding your checkouts. Add `--verify` (`npm run setup -- --verify`) to also check each agent can reach Linear and see them.
 
 4. Run `/do-repo-setup` in each of your repos. It points the repo’s `AGENTS.md` at your fork’s tracker doc, moves its setup into `scripts/setup`, and offers to install the supporting skills, dev ports and your Tool Stack’s service commands ([example](skills/do-repo-setup/adding-a-repo.example.toml)).
-5. Optionally, [deploy your own Cloud Inbox](packages/delegator/README.md#set-up-your-cloud-inbox) to delegate work from Linear.
+5. Optionally, [deploy your own Cloud Inbox](packages/hopper/README.md#set-up-your-cloud-inbox) to delegate work from Linear.
 
-You need Git, Node.js 22.20+ with npm, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, and [Linear’s MCP server](https://linear.app/docs/mcp) connected to your agent. Python 3.11+ enables service setup; a POSIX shell and `nc` enable dev ports. [Orca](https://onorca.dev/download) is recommended for parallel agent workspaces. Delegator development requires Node.js 26.
+You need Git, Node.js 22.20+ with npm, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, and [Linear’s MCP server](https://linear.app/docs/mcp) connected to your agent. Python 3.11+ enables service setup; a POSIX shell and `nc` enable dev ports. [Orca](https://onorca.dev/download) is recommended for parallel agent workspaces. Hopper development requires Node.js 26.
 
 ## Software and where it runs
 
 | Component | Runtime | Setup |
 | --- | --- | --- |
-| Cloud Inbox | Your Cloudflare account: Worker plus per-machine Durable Object storage and alarms | [Deploy and configure it](packages/delegator/README.md#set-up-your-cloud-inbox). |
-| Runner | Your Mac, alongside Orca, as a LaunchAgent with a menu bar app | [Install and control it](packages/delegator/README.md#install-and-control-the-runner). |
+| Cloud Inbox | Your Cloudflare account: Worker plus per-machine Durable Object storage and alarms | [Deploy and configure it](packages/hopper/README.md#set-up-your-cloud-inbox). |
+| Runner | Your Mac, alongside Orca, as a LaunchAgent with a menu bar app | [Install and control it](packages/hopper/README.md#install-and-control-the-runner). |
 
 Linear sends delegations to Cloud Inbox. The Runner claims them over HTTPS and launches Orca on your machine. Cloud Inbox can queue work while that machine sleeps.
 
@@ -89,13 +89,13 @@ One command sets up or refreshes Factory on a Mac: `npm run setup`, from a clean
 - It checks Git, Node.js, the GitHub CLI and your agent CLIs before changing anything, and installs none of them.
 - It installs or refreshes every Factory skill from the checkout’s `origin`, and the supporting skills in each agent’s existing form: the plugin for a new Claude Code or Codex install, the skills CLI otherwise. For Antigravity it only reports which supporting skills `agy` can’t see, and installs none. Agents you didn’t choose are left alone.
 - At a terminal, it asks which folders the agents may read, so a session in one checkout can read your others. When Claude already grants the suggested root, it skips the question; use `npm run setup -- --read-roots` to choose again. It suggests the folder holding this checkout; you can remove it, or add others, such as where Orca keeps worktrees. Agents can then read every file under those folders, including repos you add later, but get no write or shell access. For Claude Code, it adds `Read(//folder/**)` rules to `~/.claude/settings.json`, writing through a symlink if the file is one. It leaves existing rules alone, and refuses to change a malformed file or one whose rules block those reads. Codex can already read them. Setup never edits Antigravity’s settings: when `agy` can’t read a folder, `--verify` fails and names the `read_file(<folder>)` rule to add to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, or says to run `agy` in auto mode. With `--verify`, a fresh session must also read a new file in each folder before setup passes.
-- At a terminal, it can optionally guide you through Cloud Inbox and install the Runner on this Mac; see [Install with setup](packages/delegator/README.md#install-with-setup). Once the Runner is installed, the same command safely refreshes it; see [what it checks](packages/delegator/README.md#update-after-merging-factory-changes).
+- At a terminal, it can optionally guide you through Cloud Inbox and install the Runner on this Mac; see [Install with setup](packages/hopper/README.md#install-with-setup). Once the Runner is installed, the same command safely refreshes it; see [what it checks](packages/hopper/README.md#update-after-merging-factory-changes).
 - With `--verify`, it starts each agent fresh to confirm Linear’s MCP `whoami` answers and every skill is discoverable. These live checks cost model usage, so setup skips them without the flag and says so; it then passes once the configuration is written. Antigravity’s check runs `agy` allowed only that one call, and skips the supporting skills.
 - With Antigravity chosen, it reminds you to set Antigravity’s permission choice in Orca to Auto or Full access, so delegated runs don’t stop to ask. Setup can’t read that setting.
 
-It exits non-zero until every step passes; at a terminal, it waits for each fix to a live check and checks again. Declining the Runner leaves it and Cloud Inbox untouched, and setup still passes. Setup relaunches the menu bar app after a successful Runner install or update. Once installed, the Runner also [updates itself](packages/delegator/README.md#the-runner-updates-itself) when Cloud Inbox moves to a newer contract version.
+It exits non-zero until every step passes; at a terminal, it waits for each fix to a live check and checks again. Declining the Runner leaves it and Cloud Inbox untouched, and setup still passes. Setup relaunches the menu bar app after a successful Runner install or update. Once installed, the Runner also [updates itself](packages/hopper/README.md#the-runner-updates-itself) when Cloud Inbox moves to a newer contract version.
 
 
 ## Contributing
 
-Contributions are accepted under this repo's [MIT license](LICENSE) (inbound=outbound). Run `scripts/setup` once in a new checkout; it installs what the checks in [`AGENTS.md`](AGENTS.md) need, and is safe to rerun. [Verifier](packages/verifier/README.md) and [Delegator](packages/delegator/README.md) development notes live in their package READMEs, and [`AGENTS.md`](AGENTS.md) says where things go.
+Contributions are accepted under this repo's [MIT license](LICENSE) (inbound=outbound). Run `scripts/setup` once in a new checkout; it installs what the checks in [`AGENTS.md`](AGENTS.md) need, and is safe to rerun. [Verifier](packages/verifier/README.md) and [Hopper](packages/hopper/README.md) development notes live in their package READMEs, and [`AGENTS.md`](AGENTS.md) says where things go.

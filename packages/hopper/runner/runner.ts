@@ -1,4 +1,4 @@
-// Factory Runner: claims one Cloud Inbox job at a time, checks it, starts the issue's
+// Hopper Runner: claims one Cloud Inbox job at a time, checks it, starts the issue's
 // agent in a new Orca worktree (or, for a closeout, do-closeout in the launch's existing one),
 // and reports the outcome back through Cloud Inbox.
 // It holds no Linear credential. Everything Cloud Inbox sends is untrusted input.
@@ -12,10 +12,10 @@ import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
-import { matchModel, parseIssue, readTag, type DelegatorIssue } from '../parse-issue.ts';
+import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type PoolSettings } from '../settings.ts';
 
-export const CONFIG_PATH = join(homedir(), '.config', 'factory-delegator', 'config.json');
+export const CONFIG_PATH = join(homedir(), '.config', 'factory-hopper', 'config.json');
 const POLL_MS = 15_000;
 /** Cloud Inbox's history window: a session not reclaimed by then never will be. */
 const LAUNCH_KEEP_MS = 30 * 24 * 60 * 60_000;
@@ -775,7 +775,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   const description = typeof task.description === 'string' ? task.description : '';
   const refine = !closeout && Array.isArray(task.labels) && task.labels.some((label) => typeof label === 'string' && label.startsWith('wayfinder:'));
   job.stage = stageOf({ closeout, refine });
-  let issue: DelegatorIssue;
+  let issue: HopperIssue;
   let branchName = task.branchName;
   if (closeout) {
     // Cloud Inbox made this session itself and verified the launch, so the delegate and creator don't apply.
@@ -1119,7 +1119,7 @@ async function tryUpdate(deps: Deps, inboxVersion: number): Promise<[outcome: st
   // Without this, a main that hasn't caught up would reinstall the same Runner every retry.
   let pulled = 0;
   try {
-    pulled = Number(/^export const CONTRACT_VERSION = (\d+);/m.exec(readFileSync(join(update.checkout, 'packages', 'delegator', 'contract.ts'), 'utf8'))?.[1]);
+    pulled = Number(/^export const CONTRACT_VERSION = (\d+);/m.exec(readFileSync(join(update.checkout, 'packages', 'hopper', 'contract.ts'), 'utf8'))?.[1]);
   } catch { /* Reported below. */ }
   if (!(pulled > CONTRACT_VERSION)) {
     return ['main-behind', `Update waiting: Cloud Inbox is on contract v${inboxVersion}, but main is still on v${pulled || '?'}.`];
@@ -1206,7 +1206,7 @@ if (import.meta.main) {
       checkout: readFileSync(checkoutFile, 'utf8').trim(),
       // Its own session, so it outlives this Runner when setup stops the LaunchAgent.
       start(setupScript, failed) {
-        const log = openSync(join(homedir(), 'Library', 'Logs', 'factory-delegator', 'update.log'), 'a');
+        const log = openSync(join(homedir(), 'Library', 'Logs', 'factory-hopper', 'update.log'), 'a');
         try {
           spawn(process.execPath, [setupScript, '--runner-only'], { detached: true, stdio: ['ignore', log, log] })
             .on('error', failed).on('exit', (code) => { if (code !== 0) failed(); }).unref();
@@ -1219,7 +1219,7 @@ if (import.meta.main) {
   if (mode === '--list-finished-worktrees' || mode === '--remove-finished-worktrees') {
     // The entry goes to the Runner's own log, where install.sh points the LaunchAgent; stdout is the result.
     const log = (fields: Record<string, string | number>) => {
-      try { appendFileSync(join(homedir(), 'Library', 'Logs', 'factory-delegator', 'runner.log'), `${JSON.stringify(fields)}\n`); } catch {}
+      try { appendFileSync(join(homedir(), 'Library', 'Logs', 'factory-hopper', 'runner.log'), `${JSON.stringify(fields)}\n`); } catch {}
     };
     // Exits once the write lands: a pipe on macOS is asynchronous, so exiting first could cut the JSON short.
     try {

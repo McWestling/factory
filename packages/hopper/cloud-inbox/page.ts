@@ -1,8 +1,9 @@
-// Cloud Inbox's owner page at /delegator/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
+// Cloud Inbox's owner page at /hopper/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
 // who finishes an AuthKit sign-in is an owner: WorkOS decides who, with self sign-up off.
 // Without WorkOS the page asks for the owner password. Uses only fetch and WebCrypto.
 
 import { parseSettings, SettingsError, type PoolSettings } from '../settings.ts';
+import type { LinearUser } from './queue.ts';
 import { cookie, hex, isAdmin, ownerSession, readToken, SESSION_COOKIE, signToken, timingSafeEqual, type Config } from './auth.ts';
 import { BASE_PATH, log, MAX_SETTINGS_BYTES, readBounded, text, type Inbox } from './routes.ts';
 
@@ -36,12 +37,12 @@ const failed = (reason: 'state' | 'denied' | 'exchange') => {
   log({ event: 'signin', outcome: reason });
   const why = { state: 'the link is invalid, used or expired', denied: 'WorkOS returned no code',
     exchange: 'WorkOS did not complete the sign-in' }[reason];
-  return text(400, `Sign-in failed: ${why}. Start again from /delegator/.`, { 'Set-Cookie': stateCookie('', 0) });
+  return text(400, `Sign-in failed: ${why}. Start again from /hopper/.`, { 'Set-Cookie': stateCookie('', 0) });
 };
 
 /** Handles `/` and `/auth/*` under the base path: the owner page and the WorkOS sign-in. */
 export async function handlePage(
-  request: Request, config: Config, inbox: Pick<Inbox, 'settings'>,
+  request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users'>,
   // Bounded, so a slow WorkOS can't hold the request open.
   fetchFn: typeof fetch = (input, init) => fetch(input, { signal: AbortSignal.timeout(10_000), ...init }),
   now = Date.now(),
@@ -102,16 +103,18 @@ async function gate(request: Request, config: Config, now: number): Promise<Resp
   return html(401, '<p>Enter the owner password to see the pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
 }
 
-async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings'>, now: number): Promise<Response> {
+async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users'>, now: number): Promise<Response> {
   const allowed = await gate(request, config, now);
   if (allowed instanceof Response) return allowed;
   const settings = await inbox.settings();
+  const users = settings ? await inbox.users() : undefined;
   const saved = new URL(request.url).searchParams.has('saved');
   return html(200, `<h2>Pool settings</h2>
 ${saved ? '<p role="status"><strong>Saved. Runners use these settings from their next claim.</strong></p>' : ''}
-${settings ? Object.entries(SECTIONS).map(([id, { title, keys, edit }]) => `<h3>${title}${edit
+${settings ? Object.entries(SECTIONS).map(([id, { title, keys, edit, needsUsers, summary }]) => `<h3>${title}${edit && (users || !needsUsers)
     ? ` <a href="${BASE_PATH}/settings/${id}">Edit</a>` : ''}</h3>
-<pre>${escape(JSON.stringify(Object.fromEntries(keys.filter((key) => key in settings).map((key) => [key, settings[key]])), null, 2))}</pre>`).join('\n')
+${summary ? summary(settings, users)
+    : `<pre>${escape(JSON.stringify(Object.fromEntries(keys.filter((key) => key in settings).map((key) => [key, settings[key]])), null, 2))}</pre>`}`).join('\n')
     : '<p>No pool settings saved yet. Run <code>npm run inbox -- settings import</code>.</p>'}
 ${allowed.signedIn ? `<form method="post" action="${BASE_PATH}/auth/signout"><button>Sign out</button></form>` : ''}`);
 }
@@ -125,10 +128,14 @@ type Section = {
   title: string;
   /** The setting keys it owns. A refusal naming one, or a key under one, belongs to this section. */
   keys: readonly (keyof PoolSettings)[];
+  /** Shows Linear's users. Without them it can't be edited, and its summary gets none. */
+  needsUsers?: true;
+  /** The summary's body, when not the keys as JSON. */
+  summary?: (settings: PoolSettings, users?: readonly LinearUser[]) => string;
   edit?: {
     fields: (settings: Partial<PoolSettings>) => [string, string][];
-    /** `invalid` is the refused key, when it's this section's. */
-    render: (form: URLSearchParams, invalid?: string) => string;
+    /** `invalid` is the refused key, when it's this section's. `users` is empty unless `needsUsers`. */
+    render: (form: URLSearchParams, invalid: string | undefined, users: readonly LinearUser[], saved: Partial<PoolSettings>) => string;
     read: (form: URLSearchParams) => Partial<PoolSettings>;
   };
 };
@@ -136,6 +143,14 @@ type Section = {
 const marked = (label: string, invalid: boolean) => invalid ? `<mark>${label}</mark>` : label;
 const input = (name: string, value: string, invalid: boolean, extra = '') =>
   `<input name="${name}" value="${escape(value)}"${invalid ? ' aria-invalid="true"' : ''}${extra}>`;
+
+const NO_NAMES = `<p role="alert">Couldn't load names from Linear.</p>`;
+const person = ({ name, email }: LinearUser) => `${escape(name)} &lt;${escape(email)}&gt;`;
+/** A user id by name and email, or marked as not in the workspace. */
+const named = (id: string, users: readonly LinearUser[]) => {
+  const user = users.find((u) => u.id === id);
+  return user ? person(user) : `<code>${escape(id)}</code>: not in the workspace`;
+};
 
 const MODEL_FIELDS = ['name', 'agent', 'model', 'effort'] as const;
 /** The Models form's rows, trimmed, leaving out blank ones. */
@@ -175,7 +190,27 @@ ${rows.map((row, i) => `<tr>${MODEL_FIELDS.map((field) => `<td>${input(`${field}
       },
     },
   },
-  who: { title: 'Who can delegate', keys: ['allowedCreatorIds'] },
+  who: {
+    title: 'Who can delegate',
+    keys: ['allowedCreatorIds'],
+    needsUsers: true,
+    summary: ({ allowedCreatorIds }, users) => `${users ? '' : NO_NAMES}<ul>
+${allowedCreatorIds.map((id) => `<li>${users ? named(id, users) : `<code>${escape(id)}</code>`}</li>`).join('\n')}
+</ul>`,
+    edit: {
+      fields: ({ allowedCreatorIds = [] }) => allowedCreatorIds.map((id) => ['allowed', id]),
+      render: (form, invalid, users, { allowedCreatorIds = [] }) => {
+        const checked = form.getAll('allowed');
+        // Every active member, then any other id allowed now or in the form, so it can be unchecked.
+        const ids = [...new Set([...users.filter((u) => u.active).map((u) => u.id), ...allowedCreatorIds, ...checked])];
+        return `<p>Delegations from anyone else are refused.</p>
+<fieldset><legend>${marked('Who can delegate', invalid !== undefined)}</legend>
+${ids.map((id) => `<p><label><input type="checkbox" name="allowed" value="${escape(id)}"${checked.includes(id) ? ' checked' : ''}> ${named(id, users)}</label></p>`).join('\n')}
+</fieldset>`;
+      },
+      read: (form) => ({ allowedCreatorIds: [...new Set(form.getAll('allowed'))] }),
+    },
+  },
   repo: {
     title: 'Skill and planning repo',
     keys: ['skill', 'refineRepo'],
@@ -198,7 +233,7 @@ const sectionOf = (key: string) =>
  * the current settings, from Cloud Inbox's own origin only, and only over the version it loaded.
  */
 export async function handleSectionPage(
-  request: Request, config: Config, inbox: Pick<Inbox, 'versionedSettings' | 'saveSettings'>, now = Date.now(),
+  request: Request, config: Config, inbox: Pick<Inbox, 'versionedSettings' | 'saveSettings' | 'users'>, now = Date.now(),
 ): Promise<Response> {
   const url = new URL(request.url);
   const [, , id = '', ...rest] = url.pathname.split('/');
@@ -208,6 +243,14 @@ export async function handleSectionPage(
   if (request.method !== 'GET' && request.method !== 'POST') return text(405, 'Method not allowed', { Allow: 'GET, POST' });
   const allowed = await gate(request, config, now);
   if (allowed instanceof Response) return allowed;
+  const users = section.needsUsers ? await inbox.users() : [];
+  if (!users) {
+    // Without names the form can't show who it allows, so it isn't offered or accepted.
+    log({ event: 'settings', section: id, outcome: 'no-users' });
+    return html(503, `<p><a href="${BASE_PATH}/">Pool settings</a></p>
+<h2>Edit ${title.toLowerCase()}</h2>
+${NO_NAMES}`);
+  }
   const current = await inbox.versionedSettings();
 
   const form = (status: number, fields: URLSearchParams, banner = '', invalid?: string) => html(status, `<p><a href="${BASE_PATH}/">Pool settings</a></p>
@@ -215,7 +258,7 @@ export async function handleSectionPage(
 ${banner}
 <form method="post" action="${BASE_PATH}/settings/${id}">
 <input type="hidden" name="version" value="${escape(fields.get('version') ?? '')}">
-${edit.render(fields, invalid)}
+${edit.render(fields, invalid, users, current.settings ?? {})}
 <p><button>Save ${title.toLowerCase()}</button> <a href="${BASE_PATH}/">Cancel</a></p>
 </form>`);
   if (request.method === 'GET') {

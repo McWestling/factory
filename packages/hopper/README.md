@@ -1,6 +1,6 @@
-# Delegator
+# Hopper
 
-Delegate a Linear issue to `Delegator`. Cloud Inbox queues the job until a Runner
+Delegate a Linear issue to `Hopper`. Cloud Inbox queues the job until a Runner
 on one of your machines claims it and starts a coding agent in Orca.
 
 ## Where it runs
@@ -25,7 +25,7 @@ Use Node.js 26, Orca and the Swift compiler on macOS. From the repo root, instal
 the Cloud Inbox tooling if you want setup to deploy an Inbox:
 
 ```sh
-npm --prefix packages/delegator ci --ignore-scripts
+npm --prefix packages/hopper ci --ignore-scripts
 npm run setup
 ```
 
@@ -43,7 +43,7 @@ finish an interrupted installation.
 Decline the Runner and setup offers to install the menu bar app alone. It asks
 for the Cloud Inbox URL and a [viewer secret](cloud-inbox/README.md#pool-status)
 from `npm run inbox -- viewer <name>`, with hidden input, and stores both in the
-macOS Keychain as the `com.mcwestling.factory-delegator.pool` item. The secret never
+macOS Keychain as the `com.mcwestling.factory-hopper.pool` item. The secret never
 touches a file or a log. The menu then shows the Pool section and no Runner controls.
 
 ### Update after merging Factory changes
@@ -59,7 +59,7 @@ Setup refreshes the menu bar app's LaunchAgent and restarts it through launchd a
 ### Move pool settings into Cloud Inbox
 
 A Runner that predates pool settings keeps them in its `config.json`. Move them
-in this order, from `packages/delegator`, so no Runner claims before the Inbox
+in this order, from `packages/hopper`, so no Runner claims before the Inbox
 holds them:
 
 1. `npm run inbox -- update` deploys the Inbox that stores them.
@@ -76,7 +76,7 @@ version pulls `main` in the checkout it was installed from and runs the same
 refresh, `npm run setup -- --runner-only`, which skips the agents and skills.
 It does so only with no claimed Job and a clean checkout on `main`, and tries
 again every ten minutes. Otherwise it keeps running and the menu says what it's
-waiting for. The refresh writes to `~/Library/Logs/factory-delegator/update.log`.
+waiting for. The refresh writes to `~/Library/Logs/factory-hopper/update.log`.
 
 A Runner on a newer version than Cloud Inbox keeps running, and the menu says
 Cloud Inbox needs a deploy. The Runner never deploys Cloud Inbox.
@@ -92,16 +92,16 @@ A Runner installed before this check doesn't know its checkout: run
 ## Run the Runner
 
 For manual configuration, copy [config.example.json](config.example.json) to
-`~/.config/factory-delegator/config.json`, fill every placeholder and set mode
+`~/.config/factory-hopper/config.json`, fill every placeholder and set mode
 `600`. The config contains:
 
 | Key | Meaning |
 | --- | --- |
-| `inboxUrl` | Deployed Cloud Inbox URL, including `/delegator`. |
+| `inboxUrl` | Deployed Cloud Inbox URL, including `/hopper`. |
 | `bearerSecret` | This machine's secret from Cloud Inbox's `MACHINES`. |
 | `machine` | Machine name used in Runner error messages. |
 
-From `packages/delegator`, run the configured Runner in the foreground:
+From `packages/hopper`, run the configured Runner in the foreground:
 
 ```sh
 npm run runner
@@ -138,7 +138,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
 | `fableCheck` | Optional `{ "model": "<models key>" }`. Refine launches without a matched pin use that model instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refine launches](../../docs/issue-format.md#refine-launches). |
 
-From `packages/delegator`, with the Inbox checkpoint on this Mac:
+From `packages/hopper`, with the Inbox checkpoint on this Mac:
 
 ```sh
 npm run inbox -- settings import [file]
@@ -146,7 +146,7 @@ npm run inbox -- settings show
 ```
 
 `settings import` reads those keys from a JSON file, by default
-`~/.config/factory-delegator/config.json`, and uploads them with the owner password.
+`~/.config/factory-hopper/config.json`, and uploads them with the owner password.
 Every Runner uses them from its next claim, without a restart. Until settings are
 saved, claims answer `no-settings`, jobs keep waiting and the menu bar shows the
 Runner as failed.
@@ -177,10 +177,10 @@ run `do-closeout` by hand if it's still needed. A failed launch isn't requeued.
 From the repo root, with the config ready and `node`, `orca` and `swiftc` on PATH:
 
 ```sh
-sh packages/delegator/runner/launchd/install.sh
+sh packages/hopper/runner/launchd/install.sh
 ```
 
-This installs the app at `~/Applications/Factory Runner.app` and separate per-user
+This installs the app at `~/Applications/Factory Hopper.app` and separate per-user
 LaunchAgents for the Runner and menu bar app. The menu bar LaunchAgent runs the
 app executable directly and restarts it after any unexpected exit, while
 **Quit menu bar app** exits cleanly and leaves it closed. Reinstalling restarts
@@ -188,7 +188,7 @@ the menu bar app through launchd so the new build is loaded. To install only
 the app, add `--app-only`, then choose **Install Runner** in its menu once the
 config is ready. The installer also accepts `--install-runner` (app already
 installed), `--uninstall-runner`, or `--uninstall` to remove both. Logs
-(`runner.log` and `menubar.log`) are in `~/Library/Logs/factory-delegator/`.
+(`runner.log` and `menubar.log`) are in `~/Library/Logs/factory-hopper/`.
 
 The **Runner** switch stops new claims while allowing current work and PR checks
 to finish. Its setting survives restarts. Turning it on starts the Runner if needed.
@@ -229,8 +229,8 @@ From the Runner's menu, one click clears the worktrees of finished issues, after
 showing you the list. From a shell:
 
 ```sh
-node packages/delegator/runner/runner.ts --list-finished-worktrees
-node packages/delegator/runner/runner.ts --remove-finished-worktrees
+node packages/hopper/runner/runner.ts --list-finished-worktrees
+node packages/hopper/runner/runner.ts --remove-finished-worktrees
 ```
 
 The list mode changes nothing. It prints the candidates as JSON, each with its
@@ -291,7 +291,7 @@ removing it resumes them. Keep `watching.json` private: it contains claim author
 
 ## Test locally
 
-Use Node.js 26. From `packages/delegator`:
+Use Node.js 26. From `packages/hopper`:
 
 ```sh
 npm ci --ignore-scripts

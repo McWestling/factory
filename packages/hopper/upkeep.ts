@@ -18,7 +18,7 @@ export type UpkeepDeps = {
   print: (line: string) => void;
 };
 
-const LABEL = 'com.mcwestling.factory-delegator.runner';
+const LABEL = 'com.mcwestling.factory-hopper.runner';
 // Everything the installer bundles from source, checked byte for byte after staging.
 export const BUNDLED = ['job.ts', 'parse-issue.ts', 'settings.ts', 'contract.ts', 'runner/runner.ts', 'runner/launchd/install.sh',
   'runner/launchd/runner.plist', 'menubar/menubar.plist'];
@@ -43,17 +43,17 @@ export const runnerPid = (deps: UpkeepDeps) => deps.exec('launchctl', ['print', 
 /** Rebuilds an installed Runner app, swapping it in only once the Runner is proven idle. */
 export async function updateRunner(deps: UpkeepDeps): Promise<Result> {
   try { return await runner(deps); } catch (error) {
-    return { ok: false, line: `runner: failed (${(error as Error).message}). Check ~/Applications for the Factory Runner app.` };
+    return { ok: false, line: `runner: failed (${(error as Error).message}). Check ~/Applications for the Factory Hopper app.` };
   } finally {
     const drain = join(deps.stateDir, 'drain.json');
-    for (const path of [drain, `${drain}.ack`, `${drain}.tmp`, join(deps.home, 'Applications', 'Factory Runner.app.staged')]) {
+    for (const path of [drain, `${drain}.ack`, `${drain}.tmp`, join(deps.home, 'Applications', 'Factory Hopper.app.staged')]) {
       rmSync(path, { recursive: true, force: true });
     }
   }
 }
 
 async function runner(deps: UpkeepDeps): Promise<Result> {
-  const app = join(deps.home, 'Applications', 'Factory Runner.app');
+  const app = join(deps.home, 'Applications', 'Factory Hopper.app');
   const staged = `${app}.staged`, previous = `${app}.previous`, failed = `${app}.failed`;
   const plist = join(deps.home, 'Library', 'LaunchAgents', `${LABEL}.plist`);
   const drain = join(deps.stateDir, 'drain.json');
@@ -61,7 +61,7 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
   const fail = (reason: string): Result => ({ ok: false, line: `runner: ${reason}` });
   // A crash mid-swap leaves only the previous bundle; put it back first.
   if (!existsSync(app) && existsSync(previous)) renameSync(previous, app);
-  if (!existsSync(app)) return { ok: true, line: 'runner: skipped. No Factory Runner app is installed.' };
+  if (!existsSync(app)) return { ok: true, line: 'runner: skipped. No Factory Hopper app is installed.' };
 
   const wait = async (seconds: number, done: () => Promise<boolean>) => {
     for (let i = 0; i < seconds; i++) { if (await done()) return true; await deps.sleep(1000); }
@@ -79,7 +79,7 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
   };
 
   const running = await runnerPid(deps);
-  if (running === 0) return fail('refused. The Runner agent is loaded but not running. Check ~/Library/Logs/factory-delegator, then rerun.');
+  if (running === 0) return fail('refused. The Runner agent is loaded but not running. Check ~/Library/Logs/factory-hopper, then rerun.');
   /** Why a stopped Runner can't be refreshed now, or null when it's still stopped with readable state. */
   const stoppedRefusal = async () => {
     if (await runnerPid(deps) !== null) return fail('refused. The stopped Runner was started while setup was building. Nothing was replaced; rerun when it\'s idle.');
@@ -87,7 +87,7 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
     if (outside) return fail(`refused. A Runner process (pid ${outside}) is running outside launchd. Stop it, then rerun.`);
     // Saved watches resume after a restart, but only if the new Runner can read them.
     try { readWatches({ watches: join(deps.stateDir, 'watching.json') }); } catch {
-      return fail('refused. The stopped Runner\'s saved watches are unreadable. Nothing was changed; check ~/Library/Logs/factory-delegator, then rerun.');
+      return fail('refused. The stopped Runner\'s saved watches are unreadable. Nothing was changed; check ~/Library/Logs/factory-hopper, then rerun.');
     }
     return null;
   };
@@ -95,13 +95,13 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
 
   rmSync(staged, { recursive: true, force: true });
   try {
-    await deps.exec('sh', [join(deps.root, 'packages/delegator/runner/launchd/install.sh'), '--build-app', staged], 600_000);
+    await deps.exec('sh', [join(deps.root, 'packages/hopper/runner/launchd/install.sh'), '--build-app', staged], 600_000);
     for (const file of BUNDLED) {
-      if (!readFileSync(join(staged, 'Contents/Resources', file)).equals(readFileSync(join(deps.root, 'packages/delegator', file)))) {
+      if (!readFileSync(join(staged, 'Contents/Resources', file)).equals(readFileSync(join(deps.root, 'packages/hopper', file)))) {
         throw new Error(file);
       }
     }
-    if (!(statSync(join(staged, 'Contents/MacOS/FactoryRunnerMenuBar')).mode & 0o111)) throw new Error('menu app');
+    if (!(statSync(join(staged, 'Contents/MacOS/FactoryHopperMenuBar')).mode & 0o111)) throw new Error('menu app');
   } catch (error) {
     return fail(`failed. The staged build didn't complete (${lastLine(error)}). The installed Runner is unchanged.`);
   }
@@ -142,7 +142,7 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
     rmSync(drain, { force: true });
     const back = running ? await start(Date.now()) : 0;
     return fail(`failed. Couldn't swap in the new bundle (${(error as Error).message}); the previous one is in place${
-      !running ? '' : back ? ` and restarted (pid ${back})` : ' but didn\'t restart; check ~/Library/Logs/factory-delegator'}.`);
+      !running ? '' : back ? ` and restarted (pid ${back})` : ' but didn\'t restart; check ~/Library/Logs/factory-hopper'}.`);
   }
   rmSync(drain, { force: true });
   if (!running) {
@@ -156,13 +156,13 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
   }
   try { await deps.exec('launchctl', ['bootout', service], 60_000); } catch {}
   if (!await wait(10, async () => await runnerPid(deps) === null)) {
-    return fail(`failed. The new Runner didn't confirm it started, and it couldn't be stopped, so both bundles were left in place: the new one at ${app}, the previous one at ${previous}. To roll back, run \`launchctl bootout ${service}\` until \`launchctl print ${service}\` fails, move the new bundle aside, rename the previous one to ${app}, then turn the Runner On in the Factory Runner menu. Don't rerun setup first; it replaces the previous bundle.`);
+    return fail(`failed. The new Runner didn't confirm it started, and it couldn't be stopped, so both bundles were left in place: the new one at ${app}, the previous one at ${previous}. To roll back, run \`launchctl bootout ${service}\` until \`launchctl print ${service}\` fails, move the new bundle aside, rename the previous one to ${app}, then turn the Runner On in the Factory Hopper menu. Don't rerun setup first; it replaces the previous bundle.`);
   }
   rmSync(failed, { recursive: true, force: true });
   renameSync(app, failed);
   renameSync(previous, app);
   const restored = await start(Date.now());
-  return fail(`failed. The new Runner didn't start, so the previous bundle was restored${restored ? ` and restarted (pid ${restored})` : ', but it didn\'t start either; check ~/Library/Logs/factory-delegator'}. The failed bundle is at ${failed}.`);
+  return fail(`failed. The new Runner didn't start, so the previous bundle was restored${restored ? ` and restarted (pid ${restored})` : ', but it didn\'t start either; check ~/Library/Logs/factory-hopper'}. The failed bundle is at ${failed}.`);
 }
 
 /** Runs `fn` while holding the setup lock, so two setups never update the same machine at once. */

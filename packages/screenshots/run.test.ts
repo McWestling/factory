@@ -548,15 +548,12 @@ test('reports a clear error and stops the app when Playwright is not installed i
 test('stops a stubborn grandchild that ignores SIGTERM within stopTimeoutMs even after its shell leader exits', async () => {
   const root = mkdtempSync(join(tmpdir(), 'shot-stubborn-'));
   const port = await freePort();
-  const pidFile = join(root, 'grandchild.pid');
   const seedScript = join(root, 'seed.mjs');
   const serverScript = join(root, 'stubborn.mjs');
 
   writeFileSync(seedScript, '');
   writeFileSync(serverScript, `
-    import { writeFileSync } from 'node:fs';
     import { createServer } from 'node:http';
-    writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     process.on('SIGTERM', () => { /* ignore SIGTERM like a stuck dev server */ });
     createServer((_req, res) => res.writeHead(200).end('ok')).listen(${port}, '127.0.0.1');
   `);
@@ -589,7 +586,6 @@ test('stops a stubborn grandchild that ignores SIGTERM within stopTimeoutMs even
 
   assert.equal(result.ok, true);
   assert.ok(elapsed < 4_000, `expected stubborn grandchild to be SIGKILLed promptly, took ${elapsed}ms`);
-  const pid = Number(readFileSync(pidFile, 'utf8'));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  // The port closing proves the grandchild died; a pid check can see a not-yet-reaped zombie on Linux.
   await assert.rejects(fetch(`http://127.0.0.1:${port}/health`));
 });

@@ -19,7 +19,7 @@ node_modules/
 .wrangler/
 
 # Cloud Inbox operator checkpoint and generated Wrangler config
-packages/delegator/.cloud-inbox.local.*
+packages/hopper/.cloud-inbox.local.*
 
 # Python bytecode
 __pycache__/

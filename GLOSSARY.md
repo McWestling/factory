@@ -1,8 +1,8 @@
 # Factory
 
-The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Delegator, Verifier and the Help screenshot generator.
+The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Hopper, Verifier and the Help screenshot generator.
 
-## Delegator
+## Hopper
 
 **Chart ticket**:
 The one `wayfinder:grilling` ticket `do-triage` puts in every stub map, titled `Chart <map name>`. Delegating it charts the map. Shape: `skills/do-refine/maps.md`.
@@ -13,20 +13,20 @@ The identifier Cloud Inbox issues with each claim attempt; the Runner must send 
 _Avoid_: lease id, job id
 
 **Cloud Inbox**:
-Delegator's always-on hosted service, a Cloudflare Worker: it installs the one `Delegator` Linear app, alone holds Linear credentials, takes Linear's webhooks and keeps one shared queue that any machine's Runner can claim from.
+Hopper's always-on hosted service, a Cloudflare Worker: it installs the one `Hopper` Linear app, alone holds Linear credentials, takes Linear's webhooks and keeps one shared queue that any machine's Runner can claim from.
 _Avoid_: relay, proxy, server
 
 **Contract version**:
-The number in `packages/delegator/contract.ts` for what the Runner and Cloud Inbox say to each other. Cloud Inbox sends its number with every answer. A Runner on a lower number updates itself; one on a higher number says Cloud Inbox needs a deploy.
+The number in `packages/hopper/contract.ts` for what the Runner and Cloud Inbox say to each other. Cloud Inbox sends its number with every answer. A Runner on a lower number updates itself; one on a higher number says Cloud Inbox needs a deploy.
 _Avoid_: API version, protocol version
 
 **Delegated run**:
 An agent session the Runner launched, with nobody watching it; a refine launch is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open.
 _Avoid_: unattended run
 
-**Delegator**:
-The system that starts work on a machine from a Linear delegation: Cloud Inbox, the Runner, and the code they share. Formerly Dispatch. The generic verb "dispatch" and the Dispatch target labels are separate and keep their names.
-_Avoid_: Dispatch, Factory Dispatch
+**Hopper**:
+The part of Factory that starts work on a machine from a Linear delegation: Cloud Inbox, the Runner, and the code they share.
+_Avoid_: Delegator
 
 **Job**:
 The `{issueId, sessionId}` payload Cloud Inbox queues for whichever machine's Runner claims it first; the Runner reads the issue through Cloud Inbox at pickup.
@@ -45,7 +45,7 @@ The 10 minutes a claimed job stays with the Runner that claimed it; when it expi
 _Avoid_: lock, timeout
 
 **Machine**:
-The computer that runs jobs, named by its key in Cloud Inbox's `MACHINES` secret, which maps it to its own bearer secret. Every machine shares the one `Delegator` app and queue. Its Runner is the process on it.
+The computer that runs jobs, named by its key in Cloud Inbox's `MACHINES` secret, which maps it to its own bearer secret. Every machine shares the one `Hopper` app and queue. Its Runner is the process on it.
 _Avoid_: host
 
 **Owner session**:
@@ -61,7 +61,7 @@ The Runner's launch for a delegated issue with a `wayfinder:` label: `do-refine`
 _Avoid_: decision launch
 
 **Runner**:
-The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/delegator/runner/`.
+The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/hopper/runner/`.
 _Avoid_: daemon, local client
 
 **Stage**:
@@ -71,8 +71,8 @@ _Avoid_: phase, step
 ## Verifier
 
 **Verifier**:
-Factory's capability for running the checks a repo declares. It is separate from Delegator. Its canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
-_Avoid_: Verify, Factory Verify, Delegator checks
+Factory's capability for running the checks a repo declares. It is separate from Hopper. Its canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
+_Avoid_: Verify, Factory Verify, Hopper checks
 
 **Verifier contract**:
 A repo's `.factory/verifier.toml`: the one file that declares every check the repo runs.

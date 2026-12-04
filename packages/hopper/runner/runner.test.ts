@@ -19,7 +19,7 @@ import type { PoolSettings } from '../settings.ts';
 
 const example = new URL('../config.example.json', import.meta.url);
 const config: RunnerConfig = {
-  inboxUrl: 'https://inbox.example/delegator',
+  inboxUrl: 'https://inbox.example/hopper',
   bearerSecret: 'bearer-example',
   machine: 'Example Mac',
 };
@@ -121,7 +121,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   let loseThought = 0;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    url.pathname = url.pathname.replace('/delegator', '');
+    url.pathname = url.pathname.replace('/hopper', '');
     ops.push(url.pathname.split('/').pop()!);
     if (url.pathname.endsWith('/updates') && loseThought-- > 0) throw new TypeError('fetch failed');
     // Lost before it reaches Cloud Inbox.
@@ -165,7 +165,7 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
   const stateDir = mkdtempSync(join(tmpdir(), 'runner-watch-'));
   const deps: Deps = {
     async fetch(input, init) {
-      const path = new URL(String(input)).pathname.replace('/delegator', '');
+      const path = new URL(String(input)).pathname.replace('/hopper', '');
       if (path === '/pool/snapshot') snapshots.push(JSON.parse(String(init?.body)));
       else requests.push(`${init?.method} ${path}`);
       if (path.endsWith('/updates')) {
@@ -1033,8 +1033,8 @@ test('a claim whose pool settings would be unsafe in argv is refused before anyt
 
 const valid = { ...config };
 function writeConfig(dir: string, value: unknown, mode = 0o600) {
-  const path = join(dir, '.config', 'factory-delegator', 'config.json');
-  mkdirSync(join(dir, '.config', 'factory-delegator'), { recursive: true });
+  const path = join(dir, '.config', 'factory-hopper', 'config.json');
+  mkdirSync(join(dir, '.config', 'factory-hopper'), { recursive: true });
   writeFileSync(path, JSON.stringify(value));
   chmodSync(path, mode);
   return path;
@@ -1063,7 +1063,7 @@ test('pool settings left in config.json are ignored, and the start log names the
 
 const badConfigs: [string, unknown][] = [
   ['an http inbox', { ...valid, inboxUrl: 'http://inbox.example' }],
-  ['an inbox URL with a query', { ...valid, inboxUrl: 'https://inbox.example/delegator?x=1' }],
+  ['an inbox URL with a query', { ...valid, inboxUrl: 'https://inbox.example/hopper?x=1' }],
   ['no secret', { ...valid, bearerSecret: '' }],
   ['no machine', { ...valid, machine: undefined }],
 ];
@@ -1116,8 +1116,8 @@ const notice = (f: Awaited<ReturnType<typeof fakes>>) => JSON.parse(readFileSync
 /** A Factory checkout on contract `version`, and a git that answers for it and records each call. */
 function checkout(f: Awaited<ReturnType<typeof fakes>>, version: number, git: { branch?: string; dirty?: string; pull?: Error; pulling?: () => void | Promise<void> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'runner-checkout-'));
-  mkdirSync(join(root, 'packages', 'delegator'), { recursive: true });
-  writeFileSync(join(root, 'packages', 'delegator', 'contract.ts'), `export const CONTRACT_VERSION = ${version};\n`);
+  mkdirSync(join(root, 'packages', 'hopper'), { recursive: true });
+  writeFileSync(join(root, 'packages', 'hopper', 'contract.ts'), `export const CONTRACT_VERSION = ${version};\n`);
   const calls: string[] = [];
   const started: string[] = [];
   const setup = { failed: () => {} };
@@ -2198,7 +2198,7 @@ function worktreeFakes(rows: unknown[], states: Record<string, string>, options:
     async fetch(input, init) {
       if (options.inbox === 'down') throw new TypeError('fetch failed');
       const url = new URL(String(input));
-      url.pathname = url.pathname.replace('/delegator', '');
+      url.pathname = url.pathname.replace('/hopper', '');
       return handleRunner(new Request(url, init), inboxConfig, inbox as never);
     },
     async exec(file, args) {

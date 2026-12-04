@@ -62,15 +62,15 @@ async function wranglerConfig(file: string, state: State) {
  */
 async function askGithubToken(file: string, state: State, io: SetupIO, run: SetupIO['command']) {
   const owner = state.githubOwner
-    ?? (await io.ask('githubOwner', 'GitHub user or org that owns the private repos Delegator works in (Enter to skip)')).trim();
+    ?? (await io.ask('githubOwner', 'GitHub user or org that owns the private repos Hopper works in (Enter to skip)')).trim();
   if (owner) {
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new Error('Use a GitHub user or org name. Rerun setup.');
     state.githubOwner = owner;
     await save(file, state);
     // GitHub can't preselect repository access, so the operator chooses it.
     const url = new URL('https://github.com/settings/personal-access-tokens/new');
-    url.search = new URLSearchParams({ name: 'Delegator PR check',
-      description: 'Lets Cloud Inbox read pull requests in private repos for Delegator.',
+    url.search = new URLSearchParams({ name: 'Hopper PR check',
+      description: 'Lets Cloud Inbox read pull requests in private repos for Hopper.',
       target_name: owner, expires_in: 'none', pull_requests: 'read' }).toString();
     io.say('Create the GitHub token on this prefilled page: under Repository access, choose All repositories, check that Pull requests is still Read-only, then generate it.');
     io.say(url.href);
@@ -118,10 +118,10 @@ export async function setup(file: string, io: SetupIO): Promise<void> {
     if (!state.registrationUrl) {
       const url = new URL('https://linear.app/settings/api/applications/new');
       url.search = new URLSearchParams({ distribution: 'private', 'developer.name': 'Factory operator',
-        'oauth.client_name': 'Delegator', 'oauth.client_uri': `${state.origin}/delegator`,
-        'oauth.redirect_uris': `${state.origin}/delegator/callback`,
+        'oauth.client_name': 'Hopper', 'oauth.client_uri': `${state.origin}/hopper`,
+        'oauth.redirect_uris': `${state.origin}/hopper/callback`,
         'oauth.grant_types': 'authorization_code', 'webhook.enabled': 'true',
-        'webhook.url': `${state.origin}/delegator/webhook`, 'webhook.resourceTypes': 'AgentSessionEvent' }).toString();
+        'webhook.url': `${state.origin}/hopper/webhook`, 'webhook.resourceTypes': 'AgentSessionEvent' }).toString();
       // Linear reads a repeated parameter as a list; closeout jobs need Attachment events, and
       // a second delegation of an issue arrives only as an Inbox notification.
       url.searchParams.append('webhook.resourceTypes', 'Attachment');
@@ -153,7 +153,7 @@ export async function setup(file: string, io: SetupIO): Promise<void> {
     await save(file, state);
   }
   if (!state.githubAsked) await askGithubToken(file, state, io, run);
-  io.say(`Setup URL: ${state.origin}/delegator/install`);
+  io.say(`Setup URL: ${state.origin}/hopper/install`);
   io.say('Run npm run inbox -- connect to authorize, then npm run inbox -- status to check access.');
   io.say('Owner authentication is saved in the private checkpoint. Back it up securely.');
 }
@@ -196,7 +196,7 @@ export async function workos(file: string, io: SetupIO): Promise<void> {
   if (!clientId.startsWith('client_')) throw new Error('That is not a WorkOS Client ID; it starts with client_. Rerun workos.');
   const flags = await wranglerConfig(file, state);
   await io.command(['secret', 'bulk', ...flags], JSON.stringify({ WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: clientId }));
-  io.say(`Stored. Sign in at ${state.origin}/delegator/ once WorkOS lists ${state.origin}/delegator/auth/callback as a redirect URI.`);
+  io.say(`Stored. Sign in at ${state.origin}/hopper/ once WorkOS lists ${state.origin}/hopper/auth/callback as a redirect URI.`);
 }
 
 /**
@@ -217,7 +217,7 @@ export async function viewer(file: string, name: string, io: SetupIO): Promise<v
   await save(file, state);
   await setup(file, io);
   io.say(`Viewer ${name}: ${secret}`);
-  io.say('This is the only time it is shown. It reads GET /delegator/pool and nothing else.');
+  io.say('This is the only time it is shown. It reads GET /hopper/pool and nothing else.');
 }
 
 /**
@@ -225,7 +225,7 @@ export async function viewer(file: string, name: string, io: SetupIO): Promise<v
  * with the owner password; `settings show` prints what Cloud Inbox holds.
  */
 export async function poolSettings(file: string, args: string[], say: (message: string) => void, request: typeof fetch = fetch): Promise<void> {
-  const [action, source = join(homedir(), '.config/factory-delegator/config.json')] = args;
+  const [action, source = join(homedir(), '.config/factory-hopper/config.json')] = args;
   if (action !== 'import' && action !== 'show') throw new Error('Use settings import [file] or settings show.');
   let body: string | undefined;
   if (action === 'import') {
@@ -237,7 +237,7 @@ export async function poolSettings(file: string, args: string[], say: (message: 
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');
-  const response = await request(`${state.origin}/delegator/settings`, {
+  const response = await request(`${state.origin}/hopper/settings`, {
     method: body ? 'PUT' : 'GET', body, signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Basic ${Buffer.from(`owner:${config.adminSecret}`).toString('base64')}`, 'Content-Type': 'application/json' },
   });
@@ -310,7 +310,7 @@ async function main() {
     return;
   }
   const route = action === 'connect' || action === 'reconnect' ? 'install' : action;
-  const response = await fetch(`${state.origin}/delegator/${route}`, {
+  const response = await fetch(`${state.origin}/hopper/${route}`, {
     method: action === 'disconnect' ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Basic ${Buffer.from(`owner:${config.adminSecret}`).toString('base64')}` },
   });

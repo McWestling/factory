@@ -40,7 +40,7 @@ export const MESSAGES = {
     `Queued for ${app}. It starts when a machine picks it up, which can take a while if every machine is busy or asleep.`,
   replaced: 'Replaced by a newer delegation.',
   stopped: 'Stopped watching. The agent in Orca keeps running; stop it there if needed.',
-  replies: "Delegator doesn't read replies; steer the agent in Orca.",
+  replies: "Hopper doesn't read replies; steer the agent in Orca.",
   expired: 'No machine picked up this closeout within 30 days, so it was dropped.',
   unreadable: "Can't read the PR; check the GitHub token.",
 };
@@ -69,6 +69,8 @@ const ISSUE_UPDATE = 'mutation ($issue: String!, $input: IssueUpdateInput!) { is
 const STATES = `query ($filter: IssueFilter!) {
   issues(filter: $filter, first: 250, includeArchived: true) { nodes { identifier state { type } } } }`;
 const STATES_PAGE = 250;
+// ponytail: one page of 250, deactivated users included; page through `users` if a workspace outgrows it.
+const USERS = 'query { users(first: 250, includeDisabled: true) { nodes { id name email active } } }';
 const CREATE_SESSION = `mutation ($issue: String!) {
   agentSessionCreateOnIssue(input: { issueId: $issue }) { success agentSession { id } } }`;
 
@@ -125,6 +127,8 @@ type RowType = UpdateType | 'launch' | 'release' | 'closeout' | 'delegation';
 export type Refusal = 'not-claimed' | 'ended' | 'no-pr' | 'linear';
 /** What a Runner last reported, as it writes its local `status.json`. Cloud Inbox doesn't read it. */
 export type Snapshot = Record<string, unknown>;
+/** A Linear workspace member, as the owner page names them. */
+export type LinearUser = { id: string; name: string; email: string; active: boolean };
 export type Pool = {
   queueDepth: number;
   machines: { name: string; online: boolean; lastSeenAt: string | null; snapshot: Snapshot | null }[];
@@ -358,7 +362,7 @@ export class JobQueue {
     this.#sql.exec("INSERT INTO jobs (id, issue_id, state, updated_at, creator) VALUES (?, ?, 'queued', ?, ?)",
       sessionId, issueId, now, creator);
     this.#settle(now);
-    this.#enqueue(sessionId, 'thought', MESSAGES.queued(appName ?? 'Delegator'), now, true);
+    this.#enqueue(sessionId, 'thought', MESSAGES.queued(appName ?? 'Hopper'), now, true);
   }
 
   /**
@@ -603,7 +607,7 @@ export class JobQueue {
       try {
         // Without a token, only public repos' PRs can be read.
         const response = await this.#fetch(`https://api.github.com/repos/${path[1]}/${path[2]}/pulls/${path[4]}`, {
-          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'factory-delegator',
+          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'factory-hopper',
             ...(this.#githubToken ? { Authorization: `Bearer ${this.#githubToken}` } : {}) },
           // Workers' fetch throws on `redirect: 'error'`; a redirect stays unverified as a non-2xx.
           signal: metadataSignal, redirect: 'manual',
@@ -651,6 +655,11 @@ export class JobQueue {
       }
     }
     return states;
+  }
+
+  /** The workspace's users, deactivated ones included. Undefined if Linear failed. */
+  async users(): Promise<LinearUser[] | undefined> {
+    return (await this.#read<{ users?: { nodes?: LinearUser[] } }>(USERS, {}))?.users?.nodes;
   }
 
   /** Links the first verified launch pull request on the session as "Pull request". */

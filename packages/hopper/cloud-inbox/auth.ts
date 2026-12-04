@@ -1,4 +1,4 @@
-// Cloud Inbox config and the Delegator app's Linear OAuth install. Runs in the Worker and
+// Cloud Inbox config and the Hopper app's Linear OAuth install. Runs in the Worker and
 // under Node for tests, so it uses only fetch and WebCrypto.
 
 const AUTHORIZE_URL = 'https://linear.app/oauth/authorize';
@@ -10,7 +10,7 @@ const REFRESH_MARGIN_MS = 60 * 60_000;
 const MACHINE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const MIN_SECRET_LENGTH = 32;
 
-/** The one Linear OAuth app, `Delegator`, that every machine shares. */
+/** The one Linear OAuth app, `Hopper`, that every machine shares. */
 export type AppConfig = {
   clientId: string;
   clientSecret: string;
@@ -209,7 +209,7 @@ export type InstallResult =
   | { ok: true; appUserId: string }
   | { ok: false; reason: 'state' | 'reinstall' | 'superseded' | 'exchange' | 'org' };
 
-/** The Delegator app's one install and token, kept in Cloud Inbox's Durable Object storage. */
+/** The Hopper app's one install and token, kept in Cloud Inbox's Durable Object storage. */
 export class AppAuth {
   #storage: Storage;
   #client: Pick<AppConfig, 'clientId' | 'clientSecret'>;
@@ -303,7 +303,7 @@ export class AppAuth {
     return { ok: true, appUserId: viewer.id };
   }
 
-  /** The app user Delegator was installed as, or undefined before the install. */
+  /** The app user Hopper was installed as, or undefined before the install. */
   async installation(): Promise<AppUser | undefined> {
     if (await this.#storage.get('disconnecting')) return undefined;
     const token = await this.#storage.get<StoredToken>('token');
@@ -371,11 +371,11 @@ export class AppAuth {
 
   /** Returns the cached access token, refreshing it when under an hour remains. */
   async getAccessToken(): Promise<string> {
-    if (await this.#storage.get('disconnecting')) throw new Error('Delegator is disconnected; retry disconnect before reconnecting');
+    if (await this.#storage.get('disconnecting')) throw new Error('Hopper is disconnected; retry disconnect before reconnecting');
     const token = await this.#storage.get<StoredToken>('token');
-    if (!token) throw new Error('Delegator is not installed');
+    if (!token) throw new Error('Hopper is not installed');
     if (!cloudInboxScopes(token.scopes) || token.orgId !== this.#orgId || token.clientId !== this.#client.clientId) {
-      throw new Error('Delegator must be reinstalled: its token has other or unverified permissions or belongs to another org or client');
+      throw new Error('Hopper must be reinstalled: its token has other or unverified permissions or belongs to another org or client');
     }
     if (token.expiresAt - this.#now() > REFRESH_MARGIN_MS) return token.accessToken;
     // One refresh at a time: Linear rotates the refresh token.
