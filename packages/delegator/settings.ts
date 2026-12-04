@@ -12,8 +12,10 @@ export type PoolSettings = {
   skill: string;
   /** The planning repo (`owner/name`) every refine launch runs in. */
   refineRepo?: string;
+  /** Refine launches use `model` (the Fable entry) instead of `levels.deep` while Fable has usage left. Other keys pass through. */
+  fableCheck?: Readonly<{ model: string } & Record<string, unknown>>;
 };
-export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo'] as const;
+export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck'] as const;
 
 // Flag-like or shell-like values never reach argv, even though there's no shell.
 const ARG = /^[\w.:]+[\w.:-]*$/;
@@ -31,13 +33,13 @@ export class SettingsError extends Error {
   }
 }
 
-/** Checks pool settings, throwing a `SettingsError` with the bad key (never a value), and returns only the five keys. */
+/** Checks pool settings, throwing a `SettingsError` with the bad key (never a value), and returns only the known keys. */
 export function parseSettings(raw: unknown): PoolSettings {
   if (!isObject(raw)) throw new SettingsError('settings must be a JSON object');
   const fail = (key: string, expected: string): never => {
     throw new SettingsError(`setting \`${key}\` must be ${expected}`, key);
   };
-  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo } = raw;
+  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck } = raw;
   if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
     fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
   }
@@ -58,11 +60,17 @@ export function parseSettings(raw: unknown): PoolSettings {
   }
   if (typeof skill !== 'string' || !/^[a-z0-9-]+$/.test(skill)) fail('skill', 'a name matching ^[a-z0-9-]+$');
   if (refineRepo !== undefined && (typeof refineRepo !== 'string' || !REPO.test(refineRepo))) fail('refineRepo', 'an owner/name repo');
+  if (fableCheck !== undefined) {
+    if (!isObject(fableCheck)) fail('fableCheck', 'an object with `model` set to a configured model name');
+    const { model } = fableCheck as Record<string, unknown>;
+    if (typeof model !== 'string' || !Object.hasOwn(models as object, model)) fail('fableCheck.model', 'a configured model name');
+  }
   return {
     allowedCreatorIds: allowedCreatorIds as string[],
     models: models as Record<string, ModelSettings>,
     levels: Object.fromEntries(LEVELS.map((level) => [level, (levels as Record<string, string>)[level]])) as Record<Level, string>,
     skill: skill as string,
     ...(refineRepo === undefined ? {} : { refineRepo: refineRepo as string }),
+    ...(fableCheck === undefined ? {} : { fableCheck: fableCheck as { model: string } }),
   };
 }

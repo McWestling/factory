@@ -52,13 +52,16 @@ The skill is not part of the issue format. An issue with a `wayfinder:` label la
 
 The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that refine launches run in. Leave it out to refuse decision tickets.
 
+The optional `fableCheck` pool setting is an object whose required `model` names the Fable entry in `models`, such as `{ "model": "Claude Fable 5.2" }`. With it, refine launches use that model while Fable has usage left; see [Refine launches](#refine-launches). Cloud Inbox refuses a `fableCheck` whose `model` isn't a `models` key. Other keys inside it are kept for later checks.
+
 ## Refine launches
 
 A delegated issue with any label whose name starts with `wayfinder:` is a decision ticket, and the Runner gives it a refine launch:
 
 - It skips the `[level=]` and `[repo=]` tags. A `[model=]` pin still applies.
 - It runs in the `refineRepo` checkout, matched in Orca like a repo tag. Without `refineRepo`, the Runner refuses with a message saying to set it.
-- It uses the model that `levels.deep` names.
+- It uses the model that `levels.deep` names, unless `fableCheck` is set and no `[model=]` pin matched. Then the Runner reads Claude usage with `orca account list --json` and uses `fableCheck.model` unless Fable is out of usage: the `session` (five-hour), `weekly` or `fableWeekly` window is at or above 90%. Out of usage, it uses `levels.deep` and its started thought ends `Fable out of usage (<window> <percent>%).`; `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
+- A usage reading is unreadable when the command fails, its `status` isn't `ok`, a window is missing, or its `updatedAt` is over an hour old. An unreadable reading counts as usage left: the launch uses `fableCheck.model`, its thought ends `Fable usage unreadable.`, and `runner.log` records `fableCheckReason: "unreadable"`.
 - It prompts `<prefix>do-refine <issue id>` with the attended line `Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.`, and skips Orca setup.
 - Once launched, it replies `Refining in Orca on <machine>; continue there.` and isn't watched for a PR.
 

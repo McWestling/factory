@@ -277,6 +277,41 @@ function settings(pool: PoolSettings, model: string) {
   return { agent, id, effort };
 }
 
+/** Fable is out of usage when any Claude window reaches this percent. */
+const FABLE_CAP = 90;
+/** A usage reading older than this is unreadable. */
+const USAGE_MAX_AGE_MS = 60 * 60_000;
+
+/**
+ * Claude's used percent per window from `orca account list --json`, or `unreadable` when the command fails,
+ * Orca's reading isn't `ok`, a window is missing or it's over an hour old. The shape is undocumented, so read defensively.
+ */
+export async function readClaudeUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Record<'session' | 'weekly' | 'fableWeekly', number> | 'unreadable'> {
+  try {
+    const reply = JSON.parse((await deps.exec('orca', ['account', 'list', '--json'], 30_000)).stdout);
+    const claude = reply?.ok === true ? reply.result?.rateLimits?.claude : undefined;
+    const age = (deps.now ?? Date.now)() - claude?.updatedAt;
+    if (claude?.status !== 'ok' || !(age <= USAGE_MAX_AGE_MS)) return 'unreadable';
+    const percent = (window: string): number => {
+      const used = claude[window]?.usedPercent;
+      if (typeof used !== 'number' || !Number.isFinite(used)) throw new Error('missing window');
+      return used;
+    };
+    return { session: percent('session'), weekly: percent('weekly'), fableWeekly: percent('fableWeekly') };
+  } catch {
+    return 'unreadable';
+  }
+}
+
+export type FableUsage = { state: 'ok' | 'unreadable' } | { state: 'out'; window: string; percent: number };
+/** Whether Fable has usage left: `out` names the first window at or over the cap. */
+export async function fableUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<FableUsage> {
+  const used = await readClaudeUsage(deps);
+  if (used === 'unreadable') return { state: 'unreadable' };
+  const out = Object.entries(used).find(([, percent]) => percent >= FABLE_CAP);
+  return out ? { state: 'out', window: out[0], percent: out[1] } : { state: 'ok' };
+}
+
 /** The exact argv for `orca worktree create`, per docs/issue-format.md. */
 export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, refine = false) {
   const { agent, id, effort } = settings(pool, model);
@@ -357,6 +392,8 @@ type Launch = {
   refine?: boolean;
   /** A closeout launch: like refine, it responds at launch and is never watched. */
   closeout?: boolean;
+  /** A sentence the started thought ends with, like why Fable was skipped. */
+  note?: string;
 };
 type Launches = Record<string, Launch>;
 
@@ -372,6 +409,7 @@ function readLaunches(deps: Deps): Launches {
         && isText(entry.model) && typeof entry.launched === 'boolean' && typeof entry.thoughtPosted === 'boolean'
         && (entry.refine === undefined || typeof entry.refine === 'boolean')
         && (entry.closeout === undefined || typeof entry.closeout === 'boolean')
+        && (entry.note === undefined || typeof entry.note === 'string')
     )) throw new Error('invalid launch record');
     return launches as Launches;
   } catch (error) {
@@ -610,7 +648,7 @@ const closing = (config: RunnerConfig) => `${STAGES.closeout} Closing out in Orc
 async function reportLaunch(config: RunnerConfig, api: ReturnType<typeof inbox>, deps: Deps, claim: Claim, log: (outcome: string) => void, launch: Launch) {
   const launched = launch.closeout ? 'closeout-launched' : 'launched';
   if (!launch.thoughtPosted) {
-    const posted = await api.update(claim, 'thought', `${stage(launch)} Started ${launch.model} in Orca on \`${launch.branch}\`${launch.closeout ? ' for closeout' : ''}.`)
+    const posted = await api.update(claim, 'thought', `${stage(launch)} Started ${launch.model} in Orca on \`${launch.branch}\`${launch.closeout ? ' for closeout' : ''}.${launch.note ? ` ${launch.note}` : ''}`)
       .then(() => true, () => false);
     if (!posted) {
       // Keep the claim recoverable until its thought can be queued too.
@@ -702,7 +740,7 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claimed
 async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: { stage?: Stage }): Promise<string> {
   const api = inbox(config, deps);
   const pool = claim.settings;
-  const log = (outcome: string) => deps.log({ event: 'job', session: claim.sessionId, outcome });
+  const log = (outcome: string, fields: Record<string, string> = {}) => deps.log({ event: 'job', session: claim.sessionId, outcome, ...fields });
   let closeout = false;
   const refuse = async (outcome: string, message: string, type: 'error' | 'response' = 'error') => {
     if (closeout) outcome = `closeout-${outcome}`;
@@ -779,7 +817,25 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
 
   const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(pool.models));
-  const model = matched ?? pool.levels[issue.level];
+  let model = matched ?? pool.levels[issue.level];
+  // A refine launch without a matched pin uses the Fable entry while Fable has usage left.
+  // Read before `orca open`: an Orca that isn't up yet reads as unreadable, which still launches Fable.
+  let note: string | undefined;
+  const fableLog: Record<string, string> = {};
+  if (refine && pool.fableCheck && matched === undefined) {
+    const usage = await fableUsage(deps);
+    if (usage.state === 'out') {
+      const reason = `${usage.window} ${Math.round(usage.percent)}%`;
+      note = `Fable out of usage (${reason}).`;
+      Object.assign(fableLog, { fableCheck: 'out-of-usage', fableCheckReason: reason });
+    } else {
+      model = pool.fableCheck.model;
+      if (usage.state === 'unreadable') {
+        note = 'Fable usage unreadable.';
+        fableLog.fableCheckReason = 'unreadable';
+      } else fableLog.fableCheck = 'ok';
+    }
+  }
   if (issue.model !== undefined && matched === undefined) {
     await api.update(claim, 'thought', `Couldn't match model pin \`${issue.model}\`; using level \`${issue.level}\` with ${model}.`);
   }
@@ -827,7 +883,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
 
   const launch: Launch = { at: (deps.now ?? Date.now)(), repo: repoPath, branch: branchName, model, launched: false, thoughtPosted: false,
-    ...(closeout ? { closeout } : { githubRepo: issue.repo }), ...(refine ? { refine } : {}) };
+    ...(closeout ? { closeout } : { githubRepo: issue.repo }), ...(refine ? { refine } : {}), ...(note ? { note } : {}) };
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
@@ -856,7 +912,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
 
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
-  log(closeout ? 'closeout-launched' : 'launched');
+  log(closeout ? 'closeout-launched' : 'launched', fableLog);
   const outcome = await reportLaunch(config, api, deps, claim, log, launch);
   // Cosmetic, after the report: a failed rename is only logged, and a recovered launch keeps whatever name it has.
   const selector = closeout ? `path:${worktree as string}` : reply.worktree;
