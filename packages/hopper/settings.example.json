@@ -1,6 +1,7 @@
 {
   "allowedCreatorIds": ["<Linear user id allowed to delegate>"],
   "models": {
+    "Claude Fable 5.2": { "agent": "claude", "model": "<model id>", "effort": "medium" },
     "Claude Opus 5.5 medium": { "agent": "claude", "model": "<model id>", "effort": "medium" },
     "Claude Opus 5.5 low": { "agent": "claude", "model": "<model id>", "effort": "low" },
     "GPT-6.1 Sol": { "agent": "codex", "model": "<model id>", "effort": "medium" }
@@ -11,5 +12,6 @@
     "deep": "Claude Opus 5.5 medium"
   },
   "skill": "do-implement",
-  "refineRepo": "<owner>/<planning-repo>"
+  "refineRepo": "<owner>/<planning-repo>",
+  "fableCheck": { "model": "Claude Fable 5.2" }
 }

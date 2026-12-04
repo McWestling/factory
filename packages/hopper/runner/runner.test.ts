@@ -541,6 +541,101 @@ test('a refine launch still honours a model pin', async () => {
   assert.ok(args.includes(`--prompt=/do-refine ABC-123\n${attended}`));
 });
 
+const fablePool: PoolSettings = { ...refinePool, fableCheck: { model: 'Claude Opus 5.5' } };
+const usage = (claude: Record<string, unknown> = {}) => JSON.stringify({ ok: true, result: { rateLimits: { claude: {
+  session: { usedPercent: 10 }, weekly: { usedPercent: 20 }, fableWeekly: { usedPercent: 89.9 },
+  updatedAt: Date.now(), status: 'ok', error: null, ...claude } } } });
+/** A refine job with `fableCheck` saved, Orca answering `account list` with `reading`, and every log line kept. */
+async function fableFakes(reading: string | Error, task = refineTask, settings: PoolSettings = fablePool) {
+  const f = await fakes(task);
+  await f.inbox.queue.saveSettings(settings);
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => logs.push(fields);
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => {
+    if (args[0] !== 'account') return exec(file, args, timeout);
+    f.argv.push(args);
+    if (reading instanceof Error) throw reading;
+    return { stdout: reading };
+  };
+  const run = async () => handleJob(config, f.deps, { ...await f.claim(), settings });
+  const model = () => { const args = f.argv.at(-1)!; return args[args.indexOf('--model') + 1]; };
+  const read = () => f.argv.some((args) => args[0] === 'account');
+  const launched = () => logs.find((fields) => fields.outcome === 'launched')!;
+  return { ...f, logs, run, model, read, launched };
+}
+
+test('without fableCheck, a refine launch uses levels.deep and never reads usage', async () => {
+  const f = await fableFakes(usage(), refineTask, refinePool);
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.read(), false);
+  assert.equal(f.launched().fableCheck, undefined);
+});
+
+test('with fableCheck and every window under 90%, a refine launch uses the Fable model', async () => {
+  const f = await fableFakes(usage());
+  assert.equal(await f.run(), 'launched');
+  assert.deepEqual(f.argv.find((args) => args[0] === 'account'), ['account', 'list', '--json']);
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.updates[0]![1], '🗺️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.');
+  assert.equal(f.launched().fableCheck, 'ok');
+});
+
+for (const window of ['session', 'weekly', 'fableWeekly']) {
+  test(`a refine launch with ${window} at 90% or more falls back to levels.deep and says why`, async () => {
+    const f = await fableFakes(usage({ [window]: { usedPercent: window === 'fableWeekly' ? 97 : 90 } }));
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), 'gpt-6-luna');
+    const percent = window === 'fableWeekly' ? 97 : 90;
+    assert.equal(f.updates[0]![1],
+      `🗺️ Started GPT-6 Luna in Orca on \`someone/abc-123-do-the-thing\`. Fable out of usage (${window} ${percent}%).`);
+    assert.equal(f.launched().fableCheck, 'out-of-usage');
+    assert.equal(f.launched().fableCheckReason, `${window} ${percent}%`);
+  });
+}
+
+for (const [label, reading] of [
+  ['a failed command', orcaError('runtime_unavailable')],
+  ['a status other than ok', usage({ status: 'error' })],
+  ['a missing window', usage({ weekly: null })],
+  ['a non-numeric percent', usage({ session: { usedPercent: '95' } })],
+  ['an updatedAt over an hour old', usage({ updatedAt: Date.now() - 61 * 60_000 })],
+  ['no claude reading', JSON.stringify({ ok: true, result: { rateLimits: {} } })],
+  ['output that is not JSON', 'not json'],
+] as const) {
+  test(`${label} counts as usage left: the refine launch uses the Fable model and says usage was unreadable`, async () => {
+    const f = await fableFakes(reading);
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), 'claude-opus-5-5');
+    assert.match(f.updates[0]![1], /\. Fable usage unreadable\.$/);
+    assert.equal(f.launched().fableCheckReason, 'unreadable');
+  });
+}
+
+test('a refine launch with a matched model pin uses the pin and reads no usage', async () => {
+  const f = await fableFakes(usage({ fableWeekly: { usedPercent: 99 } }), { ...refineTask, description: '[model=GPT-6 Luna]' });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.read(), false);
+});
+
+test('a deep implementation issue still launches levels.deep with fableCheck set', async () => {
+  const f = await fableFakes(usage(), { ...goodTask, description: '[repo=owner/repo] [level=deep]' });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.read(), false);
+});
+
+test('a launch whose thought was lost keeps its Fable note for the retry', async () => {
+  const f = await fableFakes(usage({ session: { usedPercent: 95 } }));
+  f.inbox.loseThought();
+  await f.run();
+  const saved = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
+  assert.equal(saved.thoughtPosted, false);
+  assert.equal(saved.note, 'Fable out of usage (session 95%).');
+});
+
 test('a refine launch without refineRepo set is refused, naming the key', async () => {
   const f = await refineFakes();
   assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...refinePool, refineRepo: undefined } }), 'refused-refineRepo');

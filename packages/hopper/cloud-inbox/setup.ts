@@ -231,7 +231,7 @@ export async function poolSettings(file: string, args: string[], say: (message: 
   if (action === 'import') {
     let raw: unknown;
     try { raw = JSON.parse(await readFile(source, 'utf8')); } catch { throw new Error(`Cannot read ${source} as JSON.`); }
-    // Checked here too, so a bad file names its key before anything is sent; it keeps only the five keys.
+    // Checked here too, so a bad file names its key before anything is sent; it keeps only the known keys.
     body = JSON.stringify(parseSettings(raw));
   }
   const state = await load(file);

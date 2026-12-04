@@ -56,7 +56,7 @@ deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
 `npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
 from a JSON file, by default `~/.config/factory-hopper/config.json`, reading only
-their five keys; `npm run inbox -- settings show` prints the saved ones. The owner page
+their six keys; `npm run inbox -- settings show` prints the saved ones. The owner page
 edits them too; see [Edit settings on the page](#edit-settings-on-the-page).
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
 do not remove Cloudflare resources or Linear app registrations.

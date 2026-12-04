@@ -12,9 +12,10 @@ const valid: PoolSettings = {
   levels: { light: 'GPT-6 Luna', standard: 'Claude Opus 5.5', deep: 'Claude Opus 5.5' },
   skill: 'do-implement',
   refineRepo: 'owner/repo',
+  fableCheck: { model: 'Claude Opus 5.5' },
 };
 
-test('valid settings come back with only the five keys, and the skill defaults to do-implement', () => {
+test('valid settings come back with only the known keys, and the skill defaults to do-implement', () => {
   assert.deepEqual(parseSettings({ ...valid, inboxUrl: 'https://inbox.example' }), valid);
   assert.equal(parseSettings({ ...valid, skill: undefined }).skill, 'do-implement');
 });
@@ -40,6 +41,9 @@ const bad: [string, unknown, string][] = [
   ['a level naming an inherited property', { ...valid, levels: { ...valid.levels, light: 'toString' } }, 'levels.light'],
   ['a bad skill', { ...valid, skill: 'Do Implement' }, 'skill'],
   ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }, 'refineRepo'],
+  ['a fableCheck that is not an object', { ...valid, fableCheck: 'Claude Opus 5.5' }, 'fableCheck'],
+  ['a fableCheck without a model', { ...valid, fableCheck: {} }, 'fableCheck.model'],
+  ['a fableCheck naming an unknown model', { ...valid, fableCheck: { model: 'unknown-model' } }, 'fableCheck.model'],
 ];
 for (const [label, value, key] of bad) {
   test(`settings with ${label} are refused, naming \`${key}\` and no value`, () => {
@@ -47,6 +51,12 @@ for (const [label, value, key] of bad) {
       error.message.startsWith(`setting \`${key}\` must be`) && !/danger|unknown-model|Do Implement|not a repo/.test(error.message));
   });
 }
+
+test('fableCheck is optional and keeps unknown keys inside it, for checks added later', () => {
+  assert.equal(parseSettings({ ...valid, fableCheck: undefined }).fableCheck, undefined);
+  const fableCheck = { model: 'Claude Opus 5.5', judge: 'GPT-6 Luna' };
+  assert.deepEqual(parseSettings({ ...valid, fableCheck }).fableCheck, fableCheck);
+});
 
 test('settings that are not an object are refused', () => {
   for (const value of [null, [], 'text']) assert.throws(() => parseSettings(value), /settings must be a JSON object/);

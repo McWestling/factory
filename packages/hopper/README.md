@@ -136,6 +136,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `levels` | A configured model name for each of `light`, `standard` and `deep`. |
 | `skill` | Skill to launch; defaults to `do-implement`. |
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
+| `fableCheck` | Optional `{ "model": "<models key>" }`. Refine launches without a matched pin use that model instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refine launches](../../docs/issue-format.md#refine-launches). |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
 
