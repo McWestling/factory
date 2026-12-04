@@ -1,6 +1,6 @@
 # Issue format
 
-Hopper reads inline tags from an implementation issue's description. Decision tickets skip the tags; see [Refine launches](#refine-launches). For `level`, the first valid value wins; for `repo`, the first value matching the repo pattern wins; for `model`, the first non-empty value wins. Invalid or empty values are skipped, anywhere in the description, including inside code spans. Linear's escaped bracket form, such as `\[level=standard\]`, means the same thing.
+Hopper reads inline tags from an implementation issue's description. Decision tickets skip the tags; see [Refinement jobs](#refinement-jobs). For `level`, the first valid value wins; for `repo`, the first value matching the repo pattern wins; for `model`, the first non-empty value wins. Invalid or empty values are skipped, anywhere in the description, including inside code spans. Linear's escaped bracket form, such as `\[level=standard\]`, means the same thing.
 
 ## Repo tag
 
@@ -48,16 +48,19 @@ Luna always launches with at least `high` effort, including when pinned: missing
 
 All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/hopper/settings.example.json` for a complete example.
 
-The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Hopper prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
+The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refinement jobs](#refinement-jobs)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Hopper prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
 
-The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that refine launches run in. Leave it out to refuse decision tickets.
+The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that Refinement jobs run in. While it's unset, decision tickets wait in the queue.
 
-## Refine launches
+Two optional pool settings switch job kinds on and off: `closeouts` and `refinement`, each `true` or `false` and on when missing. While one is off, Cloud Inbox hands out none of that kind; its jobs wait in the queue with Linear's "Queued" thought and run once it's back on.
 
-A delegated issue with any label whose name starts with `wayfinder:` is a decision ticket, and the Runner gives it a refine launch:
+## Refinement jobs
+
+A delegated issue with any label whose name starts with `wayfinder:` is a decision ticket, and Cloud Inbox queues it as a Refinement job. It waits in the queue while the `refinement` pool setting is off or `refineRepo` is unset. The Runner launches it like this:
 
 - It skips the `[level=]` and `[repo=]` tags. A `[model=]` pin still applies.
-- It runs in the `refineRepo` checkout, matched in Orca like a repo tag. Without `refineRepo`, the Runner refuses with a message saying to set it.
+- It runs in the `refineRepo` checkout, matched in Orca like a repo tag.
+- If Cloud Inbox couldn't read the labels in time, it queued a plain delegation; the Runner still spots the label, and refuses while the `refinement` setting is off or `refineRepo` is unset.
 - It uses the model that `levels.deep` names.
 - It prompts `<prefix>do-refine <issue id>` with the attended line `Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.`, and skips Orca setup.
 - Once launched, it replies `Refining in Orca on <machine>; continue there.` and isn't watched for a PR.
@@ -70,7 +73,6 @@ Each refusal names the field and what was expected:
 
 - `level`: expected a `[level=…]` tag with light, standard or deep.
 - `repo`: expected a `[repo=owner/name]` tag matching `^[\w.-]+/[\w.-]+$`.
-- `refineRepo`: a refine launch while the pool settings have no `refineRepo`.
 - At pickup, the Runner requires exactly one matching GitHub checkout from `orca repo list --json`; missing or ambiguous registrations refuse dispatch.
 
 Runtime and launch failures are handled separately by the Runner.
@@ -83,7 +85,7 @@ the repo tag case-insensitively to `gitRemoteIdentity.canonicalKey` on a Git rep
 repos are eligible for allowed creators; no separate repo config or restart is needed.
 Unreadable listings and missing or duplicate matches refuse before worktree creation.
 
-The Runner resolves the model pin or level mapping and configured skill, then launches the Linear branch with Orca. A refine launch swaps in `do-refine`, the attended line and `--setup skip`:
+The Runner resolves the model pin or level mapping and configured skill, then launches the Linear branch with Orca. A Refinement job swaps in `do-refine`, the attended line and `--setup skip`:
 
 ```text
 orca worktree create --name <last segment of the branch> --repo path:<local checkout> --branch <Linear gitBranchName> --agent <agent> --model <model> [--effort <effort>] "--prompt=<agent-specific prefix><skill> <issue id>\nDelegated run: nobody is watching this session." --setup run|skip --linear-issue <issue id> --json

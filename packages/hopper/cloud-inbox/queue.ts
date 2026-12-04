@@ -4,7 +4,7 @@
 
 import { ENDED_STATUSES, LIVE_STATUSES, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { Claim, LaunchEvidence } from '../job.ts';
-import type { PoolSettings } from '../settings.ts';
+import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
 import { log } from './routes.ts';
 
@@ -25,6 +25,8 @@ const POST_TIMEOUT_MS = 10_000;
 export const DELEGATION_WAIT_MS = 5_000;
 /** How long after a delegation notification a `created` with no human creator can be Cloud Inbox's own. */
 const OWN_SESSION_MS = 10 * 60_000;
+/** How long a `created` webhook waits for the issue's labels, well inside Linear's 5-second deadline. */
+const LABELS_DEADLINE_MS = 2_000;
 // Leave room for Linear reads and linking within the Runner's 30-second deadline.
 const METADATA_TIMEOUT_MS = 5_000;
 const RETRY_MAX_MS = 60 * 60_000;
@@ -62,6 +64,7 @@ const LAUNCH = `query ($issue: String!, $session: String!) {
   agentSession(id: $session) { creator { id } }
   issueLabels(filter: { name: { eq: "${DISPATCH_LABEL}" } }) { nodes { id team { id } parent { id } } } }`;
 const DELEGATE = 'query ($issue: String!) { issue(id: $issue) { delegate { id } } }';
+const LABELS = 'query ($issue: String!) { issue(id: $issue) { labels { nodes { name } } } }';
 // ponytail: the newest 50 changes; a delegation buried under more than that reads as unknown, so its session is opened.
 const DELEGATED_AT = 'query ($issue: String!) { issue(id: $issue) { history(first: 50) { nodes { updatedAt fromDelegate { id } toDelegate { id } } } } }';
 const ISSUE_UPDATE = 'mutation ($issue: String!, $input: IssueUpdateInput!) { issueUpdate(id: $issue, input: $input) { success } }';
@@ -244,6 +247,10 @@ export class JobQueue {
 
   /** The saved pool settings and their version, which is 0 before the owner saves any. */
   async versionedSettings(): Promise<{ settings: PoolSettings | null; version: number }> {
+    return this.#savedSettings();
+  }
+
+  #savedSettings(): { settings: PoolSettings | null; version: number } {
     const [row] = this.#sql.exec('SELECT body, version FROM settings WHERE id = 1').toArray();
     return row ? { settings: JSON.parse(String(row.body)), version: Number(row.version) } : { settings: null, version: 0 };
   }
@@ -276,7 +283,7 @@ export class JobQueue {
       .map((row) => [String(row.name), row]));
     // A closeout waits for its own machine, not the pool, so it isn't counted.
     const [waiting] = this.#sql.exec(`SELECT COUNT(DISTINCT issue_id) AS n FROM jobs
-      WHERE kind = 'delegation' AND (state = 'queued' OR (state = 'claimed' AND lease_until <= ?))`, now).toArray();
+      WHERE kind != 'closeout' AND (state = 'queued' OR (state = 'claimed' AND lease_until <= ?))`, now).toArray();
     return {
       queueDepth: Number(waiting?.n ?? 0),
       machines: names.map((name) => {
@@ -291,7 +298,8 @@ export class JobQueue {
   /** Acts on a webhook whose signature, timestamp and org the Worker already checked. */
   async webhook(event: AgentEvent | MergeEvent | DelegatedEvent): Promise<WebhookResult> {
     if (event.action === 'merged') return this.#merged(event);
-    const app = await this.#auth.installation();
+    const [app, kind] = await Promise.all([this.#auth.installation(),
+      event.action === 'created' && event.issueId ? this.#kindOf(event.issueId) : 'delegation' as const]);
     if (!app || app.appUserId !== event.appUserId) return 'app-user';
     // No await from here on, so each change and the activities it needs are atomic.
     const now = this.#now();
@@ -317,7 +325,7 @@ export class JobQueue {
     }
 
     if (!event.issueId) return 'no-issue';
-    if (this.#ownSession(event, app)) return 'own-session';
+    if (this.#ownSession(event, app, kind)) return 'own-session';
     const fresh = this.#sql.exec(
       'INSERT INTO seen (session_id, at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING session_id',
       event.sessionId, now).toArray();
@@ -334,7 +342,7 @@ export class JobQueue {
     // this webhook arrived.
     this.#supersede(event.sessionId, event.issueId, now, event.createdAt);
     if (ended) return 'ended';
-    this.#queueDelegation(event.sessionId, event.issueId, null, app.appName, now);
+    this.#queueDelegation(event.sessionId, event.issueId, null, app.appName, now, kind);
     this.#wake();
     return 'queued';
   }
@@ -357,10 +365,30 @@ export class JobQueue {
     this.#sql.exec("DELETE FROM outbox WHERE type = 'delegation' AND json_extract(body, '$.issue') = ?", issueId);
   }
 
+  /**
+   * The kind of job a delegation of the issue queues: `refinement` when it has a `wayfinder:` label.
+   * A failed or late read queues a plain delegation, so the webhook still answers within Linear's deadline.
+   */
+  async #kindOf(issueId: string): Promise<'delegation' | 'refinement'> {
+    let stop = () => {};
+    const late = new Promise<undefined>((resolve) => {
+      const timer = setTimeout(resolve, LABELS_DEADLINE_MS);
+      stop = () => clearTimeout(timer);
+    });
+    const read = this.#read<{ issue?: { labels?: { nodes?: { name?: string }[] } } }>(LABELS, { issue: issueId });
+    try {
+      const labels = (await Promise.race([read, late]))?.issue?.labels?.nodes ?? [];
+      return labels.some((label) => label.name?.startsWith('wayfinder:')) ? 'refinement' : 'delegation';
+    } finally {
+      stop();
+    }
+  }
+
   /** Queues the delegation job with its queued thought, replacing the issue's older waiting jobs. */
-  #queueDelegation(sessionId: string, issueId: string, creator: string | null, appName: string | undefined, now: number) {
-    this.#sql.exec("INSERT INTO jobs (id, issue_id, state, updated_at, creator) VALUES (?, ?, 'queued', ?, ?)",
-      sessionId, issueId, now, creator);
+  #queueDelegation(sessionId: string, issueId: string, creator: string | null, appName: string | undefined, now: number,
+    kind: 'delegation' | 'refinement') {
+    this.#sql.exec("INSERT INTO jobs (id, issue_id, state, updated_at, creator, kind) VALUES (?, ?, 'queued', ?, ?, ?)",
+      sessionId, issueId, now, creator, kind);
     this.#settle(now);
     this.#enqueue(sessionId, 'thought', MESSAGES.queued(appName ?? 'Hopper'), now, true);
   }
@@ -409,7 +437,7 @@ export class JobQueue {
    * closeout, a recent delegation notification or one still waiting. Linear may send it before, or without, the create's
    * response, so a closeout or delegation still waiting on that create adopts the session.
    */
-  #ownSession(event: AgentEvent, app: { appUserId: string; appName?: string }): boolean {
+  #ownSession(event: AgentEvent, app: { appUserId: string; appName?: string }, kind: 'delegation' | 'refinement'): boolean {
     if (event.creatorId && event.creatorId !== app.appUserId) return false;
     const issueId = event.issueId!;
     const now = this.#now();
@@ -436,7 +464,7 @@ export class JobQueue {
       seen();
       const { creator } = JSON.parse(String(pending.body)) as Delegation;
       this.#supersede(event.sessionId, issueId, now, event.createdAt);
-      this.#queueDelegation(event.sessionId, issueId, creator, app.appName, now);
+      this.#queueDelegation(event.sessionId, issueId, creator, app.appName, now, kind);
     }
     this.#wake();
     return true;
@@ -444,11 +472,15 @@ export class JobQueue {
 
   /**
    * Claims the oldest waiting job of `kinds` new or last held by `machine`, with a fresh
-   * lease, or returns undefined. Only a Runner that asks for closeout jobs gets them.
+   * lease, or returns undefined. Only a Runner that asks for closeout or Refinement jobs gets
+   * them, and only while the pool settings' switches allow them; withheld jobs keep waiting.
    */
-  async claim(machine: string, kinds: readonly JobKind[] = ['delegation']): Promise<Claim | undefined> {
+  async claim(machine: string, asked: readonly JobKind[] = ['delegation']): Promise<Claim | undefined> {
     const now = this.#now();
     if (this.#settle(now)) this.#wake();
+    const { settings } = this.#savedSettings();
+    const kinds = asked.filter((kind) => kindAllowed(settings, kind));
+    if (!kinds.length) return undefined;
     const claimId = crypto.randomUUID();
     const [row] = this.#sql.exec(
       `UPDATE jobs SET state = 'claimed', lease_until = ?, updated_at = ?, claim_id = ?, machine = ?
@@ -875,6 +907,7 @@ export class JobQueue {
     };
     if (!app || issue.delegate?.id !== app.appUserId) return done('not-delegated');
     if (!waiting() || await this.#hasSession(token, issueId, app.appUserId)) return done('covered');
+    const kind = await this.#kindOf(issueId);
     const data = await this.#linear<{ agentSessionCreateOnIssue?: { success?: boolean; agentSession?: Id } }>(
       token, CREATE_SESSION, { issue: issueId });
     const session = data.agentSessionCreateOnIssue?.agentSession?.id;
@@ -888,7 +921,7 @@ export class JobQueue {
       return done('replaced', session);
     }
     this.#supersede(session, issueId, now);
-    this.#queueDelegation(session, issueId, creator, app.appName, now);
+    this.#queueDelegation(session, issueId, creator, app.appName, now, kind);
     return done('queued', session);
   }
 

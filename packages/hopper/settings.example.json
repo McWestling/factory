@@ -11,5 +11,7 @@
     "deep": "Claude Opus 5.5 medium"
   },
   "skill": "do-implement",
-  "refineRepo": "<owner>/<planning-repo>"
+  "refineRepo": "<owner>/<planning-repo>",
+  "closeouts": true,
+  "refinement": true
 }

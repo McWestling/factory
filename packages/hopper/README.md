@@ -135,7 +135,9 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
 | `levels` | A configured model name for each of `light`, `standard` and `deep`. |
 | `skill` | Skill to launch; defaults to `do-implement`. |
-| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
+| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
+| `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue. |
+| `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
 
@@ -157,6 +159,11 @@ in Linear. See the [issue format](../../docs/issue-format.md).
 
 Closeouts use the standard level and Refinement the deep one. To change models,
 edit the file and run `settings import` again.
+
+Cloud Inbox applies the two switches when a Runner claims: a switched-off kind's jobs
+keep Linear's "Queued" thought and run once it's back on. A job already claimed or
+launched carries on. To roll out the switches, deploy Cloud Inbox, then update the
+Runner; until it updates, a Runner doesn't claim Refinement jobs, so decision tickets wait.
 
 ### Automated closeout
 

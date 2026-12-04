@@ -14,9 +14,15 @@ const valid: PoolSettings = {
   refineRepo: 'owner/repo',
 };
 
-test('valid settings come back with only the five keys, and the skill defaults to do-implement', () => {
+test('valid settings come back with only the known keys, and the skill defaults to do-implement', () => {
   assert.deepEqual(parseSettings({ ...valid, inboxUrl: 'https://inbox.example' }), valid);
   assert.equal(parseSettings({ ...valid, skill: undefined }).skill, 'do-implement');
+});
+
+test('the Closeouts and Refinement switches are kept as saved, and missing means on', () => {
+  assert.deepEqual(parseSettings({ ...valid, closeouts: false, refinement: true }), { ...valid, closeouts: false, refinement: true });
+  const parsed = parseSettings(valid);
+  assert.ok(!('closeouts' in parsed) && !('refinement' in parsed));
 });
 
 test('the example is valid once its placeholders are filled, with one model at two efforts, and has every key', () => {
@@ -40,6 +46,8 @@ const bad: [string, unknown, string][] = [
   ['a level naming an inherited property', { ...valid, levels: { ...valid.levels, light: 'toString' } }, 'levels.light'],
   ['a bad skill', { ...valid, skill: 'Do Implement' }, 'skill'],
   ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }, 'refineRepo'],
+  ['a non-boolean closeouts', { ...valid, closeouts: 'off' }, 'closeouts'],
+  ['a non-boolean refinement', { ...valid, refinement: 0 }, 'refinement'],
 ];
 for (const [label, value, key] of bad) {
   test(`settings with ${label} are refused, naming \`${key}\` and no value`, () => {

@@ -21,7 +21,7 @@ The number in `packages/hopper/contract.ts` for what the Runner and Cloud Inbox 
 _Avoid_: API version, protocol version
 
 **Delegated run**:
-An agent session the Runner launched, with nobody watching it; a refine launch is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open.
+An agent session the Runner launched, with nobody watching it; a Refinement job is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open.
 _Avoid_: unattended run
 
 **Hopper**:
@@ -33,7 +33,7 @@ The `{issueId, sessionId}` payload Cloud Inbox queues for whichever machine's Ru
 _Avoid_: task, dispatch payload
 
 **Job kind**:
-`delegation`, the default, for a job Linear's delegation started; or `closeout`, for a job Cloud Inbox queues itself when a PR the Runner launched merges, on a new agent session and pinned to the machine that launched it. A Runner claims a closeout job only by asking for that kind.
+`delegation`, the default, for a job Linear's delegation started; `refinement`, for a delegation of an issue with a `wayfinder:` label (a **Refinement job**); or `closeout`, for a job Cloud Inbox queues itself when a PR the Runner launched merges, on a new agent session and pinned to the machine that launched it. A Runner claims a closeout or Refinement job only by asking for that kind, and only while the pool settings' switches allow it.
 _Avoid_: job type
 
 **Job state**:
@@ -53,12 +53,12 @@ The signed cookie Cloud Inbox sets when someone finishes the optional WorkOS sig
 _Avoid_: login, admin session
 
 **Pool settings**:
-The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill` and `refineRepo`. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
+The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill`, `refineRepo`, and the `closeouts` and `refinement` switches. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
 _Avoid_: Runner config, model routing
 
-**Refine launch**:
-The Runner's launch for a delegated issue with a `wayfinder:` label: `do-refine` in the `refineRepo` checkout, prompted as an attended run that a person joins in Orca. It replies at launch and isn't watched for a PR.
-_Avoid_: decision launch
+**Refinement job**:
+A delegated issue with a `wayfinder:` label, which the Runner launches as `do-refine` in the `refineRepo` checkout, prompted as an attended run that a person joins in Orca. It replies at launch and isn't watched for a PR. It waits in the queue while the `refinement` pool setting is off or `refineRepo` is unset.
+_Avoid_: refine launch, decision launch
 
 **Runner**:
 The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/hopper/runner/`.
