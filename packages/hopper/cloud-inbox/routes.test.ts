@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { AppAuth, type Config, type Storage } from './auth.ts';
-import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
+import { DELEGATION_WAIT_MS, JobQueue, LABELS, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
 import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
 import { handlePage, handleSectionPage } from './page.ts';
 import { CONTRACT_VERSION } from '../contract.ts';
@@ -82,7 +82,7 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
   const fetchFn: typeof fetch = async (input, init) => {
     if (String(input) === 'https://api.linear.app/graphql') {
       const { query, variables } = JSON.parse(String(init?.body));
-      if (query.includes('labels') && !query.includes('delegate')) return linear.labels(query, variables);
+      if (query === LABELS) return linear.labels(query, variables);
     }
     const pause = held;
     held = undefined;
@@ -3116,4 +3116,27 @@ test('a claimed refinement job is unaffected by Refinement turning off', async (
   await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning', refinement: false });
   assert.equal((await h.runner('POST', `/jobs/session-1/launched?claimId=${claimId}`)).status, 204);
   assert.deepEqual(h.rows().jobs.map((job) => job.state), ['launched']);
+});
+
+test('a Refinement job whose label went before launch gets its closeout when its PR merges', async (t) => {
+  const h = setup();
+  decisionTicket(h);
+  await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
+  await h.created('session-1');
+  const res = await h.runner('POST', '/jobs/claim?kinds=refinement');
+  const { claimId } = await res.json() as { claimId: string };
+  assert.equal((await h.runner('POST', `/jobs/session-1/launched?claimId=${claimId}`, BEARER, LAUNCH)).status, 204);
+  await h.flush();
+  const lines = webhookLog(t);
+  await h.deliver(mergedPayload());
+  assert.deepEqual(lines().map((line) => line.outcome), ['queued']);
+});
+
+test('a claim carries the settings it was filtered with', async () => {
+  const h = setup();
+  decisionTicket(h);
+  await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
+  await h.created('session-1');
+  const job = await h.inbox().claim('example-machine', ['refinement']);
+  assert.equal(job?.settings.refineRepo, 'owner/planning');
 });

@@ -797,7 +797,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     return refuse('creator-refused', NOT_ALLOWED);
   } else if (refine) {
     // Decision tickets carry no level or repo tag: they run in the planning repo with the deep model.
-    // Cloud Inbox withholds Refinement jobs while these settings forbid them; one arrives only when its label read failed.
+    // Cloud Inbox withholds Refinement jobs while these settings forbid them; one arrives here when, for example, its label read failed.
     if (pool.refinement === false || !pool.refineRepo) {
       return refuse('refused-refinement', 'Refinement is off in the pool settings; delegate again to retry.');
     }

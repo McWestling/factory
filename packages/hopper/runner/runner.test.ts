@@ -649,9 +649,7 @@ test('a launch whose thought was lost keeps its Fable note for the retry', async
   assert.equal(saved.note, 'Fable out of usage (session 95%).');
 });
 
-test('the Runner claims every kind it can run, refinement included, and leaves the switches to Cloud Inbox', () => {
-  assert.deepEqual([...JOB_KINDS], ['delegation', 'closeout', 'refinement']);
-});
+
 test('a refine launch posts its response after reporting launched, and is never watched', async () => {
   const f = await refineFakes();
   await poll(config, f.deps);

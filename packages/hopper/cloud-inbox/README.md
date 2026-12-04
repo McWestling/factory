@@ -224,7 +224,8 @@ A claim names the kinds it takes, and absent or unknown kinds mean `delegation`,
 Runners never see the newer kinds. On top of that, the pool settings withhold a kind:
 no `closeout` job while `closeouts` is `false`, and no `refinement` job while
 `refinement` is `false` or `refineRepo` is unset. Withheld jobs keep waiting and are
-handed out once the setting allows them; a job already claimed or launched is unaffected.
+handed out once the setting allows them, though a closeout still expires after 30 days;
+a job already claimed or launched is unaffected.
 
 ### Closeout jobs
 

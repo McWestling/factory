@@ -308,7 +308,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     }
     const job = await inbox.claim(machine, asked.length ? [...new Set(asked)] : undefined);
     log({ event: 'claim', machine, outcome: job ? 'claimed' : 'empty', ...(job && { session: job.sessionId }) });
-    return job ? Response.json({ ...job, settings }) : new Response(null, { status: 204 });
+    return job ? Response.json(job) : new Response(null, { status: 204 });
   }
   const operation = `${method} ${op}`;
   const known = ['GET task', 'GET watch', 'POST updates', 'POST pull-request', 'POST launched', 'POST failed'];

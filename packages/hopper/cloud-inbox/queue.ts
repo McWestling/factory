@@ -2,7 +2,7 @@
 // Cloud Inbox posts, kept in Cloud Inbox's Durable Object. Runs under Node for tests, so SQL goes through `Sql`,
 // which both Cloudflare's SqlStorage and a node:sqlite adapter satisfy.
 
-import { ENDED_STATUSES, LIVE_STATUSES, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { Claim, LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
@@ -64,7 +64,7 @@ const LAUNCH = `query ($issue: String!, $session: String!) {
   agentSession(id: $session) { creator { id } }
   issueLabels(filter: { name: { eq: "${DISPATCH_LABEL}" } }) { nodes { id team { id } parent { id } } } }`;
 const DELEGATE = 'query ($issue: String!) { issue(id: $issue) { delegate { id } } }';
-const LABELS = 'query ($issue: String!) { issue(id: $issue) { labels { nodes { name } } } }';
+export const LABELS = 'query ($issue: String!) { issue(id: $issue) { labels { nodes { name } } } }';
 // ponytail: the newest 50 changes; a delegation buried under more than that reads as unknown, so its session is opened.
 const DELEGATED_AT = 'query ($issue: String!) { issue(id: $issue) { history(first: 50) { nodes { updatedAt fromDelegate { id } toDelegate { id } } } } }';
 const ISSUE_UPDATE = 'mutation ($issue: String!, $input: IssueUpdateInput!) { issueUpdate(id: $issue, input: $input) { success } }';
@@ -417,7 +417,7 @@ export class JobQueue {
   #merged(event: MergeEvent): WebhookResult {
     const now = this.#now();
     const [launch] = this.#sql.exec(`SELECT id, machine, launch_repo, launch_branch FROM jobs
-      WHERE issue_id = ? AND state = 'launched' AND kind = 'delegation' AND id NOT IN (SELECT session_id FROM superseded)
+      WHERE issue_id = ? AND state = 'launched' AND kind != 'closeout' AND id NOT IN (SELECT session_id FROM superseded)
       ORDER BY rowid DESC LIMIT 1`, event.issueId).toArray();
     // A refine launch has no evidence, so it never matches.
     if (!launch?.launch_repo || String(launch.launch_repo).toLowerCase() !== event.repo.toLowerCase()
@@ -474,13 +474,14 @@ export class JobQueue {
    * Claims the oldest waiting job of `kinds` new or last held by `machine`, with a fresh
    * lease, or returns undefined. Only a Runner that asks for closeout or Refinement jobs gets
    * them, and only while the pool settings' switches allow them; withheld jobs keep waiting.
+   * The job carries the settings it was filtered with. With none saved, nothing is handed out.
    */
-  async claim(machine: string, asked: readonly JobKind[] = ['delegation']): Promise<Claim | undefined> {
+  async claim(machine: string, asked: readonly JobKind[] = ['delegation']): Promise<ClaimedJob | undefined> {
     const now = this.#now();
     if (this.#settle(now)) this.#wake();
     const { settings } = this.#savedSettings();
     const kinds = asked.filter((kind) => kindAllowed(settings, kind));
-    if (!kinds.length) return undefined;
+    if (!settings || !kinds.length) return undefined;
     const claimId = crypto.randomUUID();
     const [row] = this.#sql.exec(
       `UPDATE jobs SET state = 'claimed', lease_until = ?, updated_at = ?, claim_id = ?, machine = ?
@@ -492,7 +493,7 @@ export class JobQueue {
     // The Runner owns the session now, so its queued thought is obsolete. One already in
     // flight is never retried: a failure updates a row that is gone.
     this.#sql.exec('DELETE FROM outbox WHERE session_id = ? AND queued = 1', String(row.id));
-    return { issueId: String(row.issue_id), sessionId: String(row.id), claimId };
+    return { issueId: String(row.issue_id), sessionId: String(row.id), claimId, settings };
   }
 
   /**
