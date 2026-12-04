@@ -52,6 +52,8 @@ The skill is not part of the issue format. An issue with a `wayfinder:` label la
 
 The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that Refinement jobs run in. While it's unset, decision tickets wait in the queue.
 
+The optional `fableCheck` pool setting is an object whose required `model` names the Fable entry in `models`, such as `{ "model": "Claude Fable 5.2" }`. With it, Refinement jobs use that model while Fable has usage left; see [Refinement jobs](#refinement-jobs). Cloud Inbox refuses a `fableCheck` whose `model` isn't a `models` key. Other keys inside it are kept for later checks.
+
 Two optional pool settings switch job kinds on and off: `closeouts` and `refinement`, each `true` or `false` and on when missing. While one is off, Cloud Inbox hands out none of that kind; its jobs wait in the queue with Linear's "Queued" thought and run once it's back on.
 
 ## Refinement jobs
@@ -61,7 +63,8 @@ A delegated issue with any label whose name starts with `wayfinder:` is a decisi
 - It skips the `[level=]` and `[repo=]` tags. A `[model=]` pin still applies.
 - It runs in the `refineRepo` checkout, matched in Orca like a repo tag.
 - If Cloud Inbox couldn't read the labels in time, it queued a plain delegation; the Runner still spots the label, and refuses while the `refinement` setting is off or `refineRepo` is unset.
-- It uses the model that `levels.deep` names.
+- It uses the model that `levels.deep` names, unless `fableCheck` is set and no `[model=]` pin matched. Then the Runner reads Claude usage with `orca account list --json` and uses `fableCheck.model` unless Fable is out of usage: the `session` (five-hour), `weekly` or `fableWeekly` window is at or above 90%. Out of usage, it uses `levels.deep` and its started thought ends `Fable out of usage (<window> <percent>%).`; `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
+- A usage reading is unreadable when the command fails, its `status` isn't `ok`, a window is missing, or its `updatedAt` is over an hour old. An unreadable reading counts as usage left: the launch uses `fableCheck.model`, its thought ends `Fable usage unreadable.`, and `runner.log` records `fableCheckReason: "unreadable"`.
 - It prompts `<prefix>do-refine <issue id>` with the attended line `Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.`, and skips Orca setup.
 - Once launched, it replies `Refining in Orca on <machine>; continue there.` and isn't watched for a PR.
 
