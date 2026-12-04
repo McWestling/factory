@@ -162,8 +162,8 @@ edit the file and run `settings import` again.
 
 Cloud Inbox applies the two switches when a Runner claims: a switched-off kind's jobs
 keep Linear's "Queued" thought and run once it's back on. A job already claimed or
-launched carries on. To roll out the switches, deploy Cloud Inbox, then update the
-Runner; until it updates, a Runner doesn't claim Refinement jobs, so decision tickets wait.
+launched carries on. A Runner older than the switches doesn't claim Refinement jobs,
+so decision tickets wait until it updates itself after the deploy.
 
 ### Automated closeout
 
