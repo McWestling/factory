@@ -6,7 +6,7 @@
 	<string>com.mcwestling.factory-hopper.menubar</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>{{APP}}/Contents/MacOS/FactoryRunnerMenuBar</string>
+		<string>{{APP}}/Contents/MacOS/FactoryHopperMenuBar</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

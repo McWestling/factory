@@ -101,7 +101,7 @@ async function runner(deps: UpkeepDeps): Promise<Result> {
         throw new Error(file);
       }
     }
-    if (!(statSync(join(staged, 'Contents/MacOS/FactoryRunnerMenuBar')).mode & 0o111)) throw new Error('menu app');
+    if (!(statSync(join(staged, 'Contents/MacOS/FactoryHopperMenuBar')).mode & 0o111)) throw new Error('menu app');
   } catch (error) {
     return fail(`failed. The staged build didn't complete (${lastLine(error)}). The installed Runner is unchanged.`);
   }

@@ -586,7 +586,7 @@ test('declining the Runner changes nothing for it, and setup still completes', a
   const mac = machine();
   answer(mac, ['n']);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
-  assert.match(mac.m.questions[0]!.question, /Install the Factory Runner/);
+  assert.match(mac.m.questions[0]!.question, /Install the Hopper Runner/);
   assert.match(runnerLine(mac.m.output)!, /^runner: not installed/);
   noRunnerChanges(mac);
 });
@@ -1127,7 +1127,7 @@ function stagedBuild(mac: ReturnType<typeof machine>, file: string, args: string
     writeFileSync(source, 'fixture');
     writeFileSync(target, 'fixture');
   }
-  const binary = join(args[2]!, 'Contents/MacOS/FactoryRunnerMenuBar');
+  const binary = join(args[2]!, 'Contents/MacOS/FactoryHopperMenuBar');
   mkdirSync(join(binary, '..'), { recursive: true });
   writeFileSync(binary, '', { mode: 0o755 });
   return { stdout: '' };

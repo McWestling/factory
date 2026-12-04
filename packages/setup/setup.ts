@@ -62,7 +62,7 @@ async function prerequisites(deps: SetupDeps, agents: string[], app: boolean): P
     // A viewer-only app has neither a Runner agent nor a config, so only its Swift rebuild needs checking.
     const runner = ['Library/LaunchAgents/com.mcwestling.factory-hopper.runner.plist', '.config/factory-hopper/config.json']
       .some((path) => existsSync(join(deps.home, path)));
-    if (runner && !atLeast(deps.nodeVersion, 26)) problems.push(`The Factory Runner needs Node 26 to rebuild; this is Node ${deps.nodeVersion}.`);
+    if (runner && !atLeast(deps.nodeVersion, 26)) problems.push(`The Hopper Runner needs Node 26 to rebuild; this is Node ${deps.nodeVersion}.`);
     if (!await has('swiftc', ['--version'])) problems.push('The Factory Hopper app needs swiftc to rebuild. Run: xcode-select --install');
   }
   return problems;
@@ -367,7 +367,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
   // A first install that didn't prove itself connected is finished without asking again.
   if (existsSync(pending)) deps.print('runner: finishing the install an earlier setup started.');
   else if (!ask) return stop(true, 'Run npm run setup at a terminal to install it.');
-  else if (!/^y/i.test((await ask('Install the Factory Runner, so this Mac takes work delegated in Linear? [y/N] ')).trim())) return offerViewer(deps, ask);
+  else if (!/^y/i.test((await ask('Install the Hopper Runner, so this Mac takes work delegated in Linear? [y/N] ')).trim())) return offerViewer(deps, ask);
   const has = (file: string, args: string[]) => deps.exec(file, args, 30_000).then(() => true, () => false);
   const missing = [
     !atLeast(deps.nodeVersion, 26) && `The Runner needs Node 26; this is Node ${deps.nodeVersion}.`,

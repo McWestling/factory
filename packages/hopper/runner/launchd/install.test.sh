@@ -20,7 +20,7 @@ grep -q '<key>KeepAlive</key>' "$plist"
 grep -q "$tmp/home/Library/Logs/factory-hopper/runner.log" "$plist"
 
 # Menu bar LaunchAgent runs the executable directly, restarts on non-zero exit, and logs to menubar.log.
-menu_bin="$tmp/home/Applications/Factory Hopper.app/Contents/MacOS/FactoryRunnerMenuBar"
+menu_bin="$tmp/home/Applications/Factory Hopper.app/Contents/MacOS/FactoryHopperMenuBar"
 menu_log="$tmp/home/Library/Logs/factory-hopper/menubar.log"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$menu_plist")" = "$menu_bin" ]
 if /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' "$menu_plist" >/dev/null 2>&1; then
@@ -44,7 +44,7 @@ plutil -lint "$menu_plist"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :StandardErrorPath' "$menu_plist")" = "$menu_log" ]
 app="$tmp/home/Applications/Factory Hopper.app"
 plutil -lint "$app/Contents/Info.plist"
-[ -x "$app/Contents/MacOS/FactoryRunnerMenuBar" ]
+[ -x "$app/Contents/MacOS/FactoryHopperMenuBar" ]
 [ -f "$app/Contents/Resources/runner/launchd/install.sh" ]
 
 runner="$app/Contents/Resources/runner/runner.ts"
@@ -76,7 +76,7 @@ HOME="$tmp/home" PATH="$tmp/bin:$PATH" sh "$root/packages/hopper/runner/launchd/
 for file in runner/runner.ts runner/launchd/install.sh runner/launchd/runner.plist menubar/menubar.plist job.ts parse-issue.ts settings.ts contract.ts; do
   cmp "$staged/Contents/Resources/$file" "$root/packages/hopper/$file"
 done
-[ -x "$staged/Contents/MacOS/FactoryRunnerMenuBar" ]
+[ -x "$staged/Contents/MacOS/FactoryHopperMenuBar" ]
 cmp "$plist" "$tmp/before.plist"
 
 # The build stamps its time in UTC, which the menu shows as "Build: <time>".

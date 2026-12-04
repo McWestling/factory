@@ -1,4 +1,4 @@
-// Factory Runner: claims one Cloud Inbox job at a time, checks it, starts the issue's
+// Hopper Runner: claims one Cloud Inbox job at a time, checks it, starts the issue's
 // agent in a new Orca worktree (or, for a closeout, do-closeout in the launch's existing one),
 // and reports the outcome back through Cloud Inbox.
 // It holds no Linear credential. Everything Cloud Inbox sends is untrusted input.

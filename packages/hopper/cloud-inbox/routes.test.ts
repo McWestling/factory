@@ -2277,7 +2277,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
   assert.deepEqual(await (await request('GET', '/status', { auth: owner })).json(), { connected: false });
   assert.ok(calls.includes('https://api.linear.app/oauth/revoke'));
   // Every route reached the same, single Durable Object.
-  assert.deepEqual([...names], ['Delegator']);
+  assert.deepEqual([...names], ['Hopper']);
 });
 
 test('an install that finds Hopper already installed fails and says so', async () => {

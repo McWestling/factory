@@ -314,7 +314,7 @@ private enum AppCommands {
 }
 
 @main
-struct FactoryRunnerMenuBarApp: App {
+struct FactoryHopperMenuBarApp: App {
     @StateObject private var runner = RunnerModel()
     @StateObject private var pool = PoolModel()
 

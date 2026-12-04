@@ -24,8 +24,8 @@ function machine({ runner = 'running' as 'running' | 'stopped' | 'none' } = {}) 
         ? readFileSync(join(root, 'packages/hopper', file)) : version);
     }
     mkdirSync(join(dir, 'Contents/MacOS'), { recursive: true });
-    writeFileSync(join(dir, 'Contents/MacOS/FactoryRunnerMenuBar', ''), version);
-    chmodSync(join(dir, 'Contents/MacOS/FactoryRunnerMenuBar'), 0o755);
+    writeFileSync(join(dir, 'Contents/MacOS/FactoryHopperMenuBar', ''), version);
+    chmodSync(join(dir, 'Contents/MacOS/FactoryHopperMenuBar'), 0o755);
   };
   if (runner !== 'none') {
     bundle(app, 'old');
