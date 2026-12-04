@@ -62,15 +62,15 @@ async function wranglerConfig(file: string, state: State) {
  */
 async function askGithubToken(file: string, state: State, io: SetupIO, run: SetupIO['command']) {
   const owner = state.githubOwner
-    ?? (await io.ask('githubOwner', 'GitHub user or org that owns the private repos Delegator works in (Enter to skip)')).trim();
+    ?? (await io.ask('githubOwner', 'GitHub user or org that owns the private repos Hopper works in (Enter to skip)')).trim();
   if (owner) {
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new Error('Use a GitHub user or org name. Rerun setup.');
     state.githubOwner = owner;
     await save(file, state);
     // GitHub can't preselect repository access, so the operator chooses it.
     const url = new URL('https://github.com/settings/personal-access-tokens/new');
-    url.search = new URLSearchParams({ name: 'Delegator PR check',
-      description: 'Lets Cloud Inbox read pull requests in private repos for Delegator.',
+    url.search = new URLSearchParams({ name: 'Hopper PR check',
+      description: 'Lets Cloud Inbox read pull requests in private repos for Hopper.',
       target_name: owner, expires_in: 'none', pull_requests: 'read' }).toString();
     io.say('Create the GitHub token on this prefilled page: under Repository access, choose All repositories, check that Pull requests is still Read-only, then generate it.');
     io.say(url.href);
@@ -118,7 +118,7 @@ export async function setup(file: string, io: SetupIO): Promise<void> {
     if (!state.registrationUrl) {
       const url = new URL('https://linear.app/settings/api/applications/new');
       url.search = new URLSearchParams({ distribution: 'private', 'developer.name': 'Factory operator',
-        'oauth.client_name': 'Delegator', 'oauth.client_uri': `${state.origin}/delegator`,
+        'oauth.client_name': 'Hopper', 'oauth.client_uri': `${state.origin}/delegator`,
         'oauth.redirect_uris': `${state.origin}/delegator/callback`,
         'oauth.grant_types': 'authorization_code', 'webhook.enabled': 'true',
         'webhook.url': `${state.origin}/delegator/webhook`, 'webhook.resourceTypes': 'AgentSessionEvent' }).toString();

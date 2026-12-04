@@ -1,5 +1,5 @@
 // The Cloud Inbox Worker: routes /install, /callback, /status and /disconnect to the one
-// Durable Object, which holds the Delegator app's Linear install, token, shared job
+// Durable Object, which holds the Hopper app's Linear install, token, shared job
 // queue, pool status and pool settings. /webhook, the Runner API, /issues/states, /pool and /settings are handled in routes.ts;
 // the owner page at /, its section forms under /settings/<section> and its WorkOS sign-in under /auth/ in page.ts.
 
@@ -31,12 +31,13 @@ interface Env {
 /**
  * The one Durable Object's name. Not a valid machine name, so it never reaches the
  * storage of a per-machine object from before the shared queue; that storage is unused.
+ * It keeps Hopper's old name: changing it would strand the live install and queue.
  */
 const INBOX = 'Delegator';
 
 const FAILURES: Record<Extract<InstallResult, { ok: false }>['reason'], string> = {
   state: 'Install failed: the link is invalid, used or expired. Start again from /install.',
-  reinstall: 'Install failed: Delegator is already installed. Reinstall with the admin secret.',
+  reinstall: 'Install failed: Hopper is already installed. Reinstall with the admin secret.',
   superseded: 'Install failed: another install finished first. Start again from /install.',
   exchange: 'Install failed: Linear did not complete the token exchange.',
   org: 'Install failed: the app was installed in the wrong workspace.',
@@ -111,12 +112,12 @@ export default {
     }
     const result = await stub.completeInstall(state, code, redirectUri);
     log({ event: 'install', outcome: result.ok ? 'installed' : result.reason });
-    return result.ok ? text(200, 'Installed Delegator. Cloud Inbox holds the Linear credentials.') : text(400, FAILURES[result.reason]);
+    return result.ok ? text(200, 'Installed Hopper. Cloud Inbox holds the Linear credentials.') : text(400, FAILURES[result.reason]);
   },
 } satisfies ExportedHandler<Env>;
 
 /**
- * The one Durable Object, holding the Delegator app's token and the shared queue. The
+ * The one Durable Object, holding the Hopper app's token and the shared queue. The
  * only place the token is refreshed. Its class keeps the name from per-machine days, so
  * no Wrangler migration is needed.
  */

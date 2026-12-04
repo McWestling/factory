@@ -270,13 +270,13 @@ const arrow = (d: string, [x, y]: number[], dir: "r" | "d" | "l" | "u") => {
 };
 const parts: [string, string, boolean][] = [
   ["Linear", "holds the tasks", false],
-  ["Delegator", "starts the work", true],
+  ["Hopper", "starts the work", true],
   ["Orca", "agents at work", false],
   ["Verifier", "runs the checks", true],
   ["GitHub", "code and previews", false],
 ];
 const skills: [string, string, boolean] = ["Skills", "the instructions", true];
-const mapLabel = "What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.";
+const mapLabel = "What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Hopper, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Hopper and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.";
 const note = (x: number, y: number, s: string, size: number, anchor = "middle") => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 // The wide map is a loop read clockwise, drawn at the width a page shows it, so its text keeps its size. We are a stop on it.
 const big = (cx: number, cy: number, p: [string, string, boolean]) => plate(cx, cy - 29, ...p, 150, 58, 16);

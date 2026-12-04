@@ -40,7 +40,7 @@ export const MESSAGES = {
     `Queued for ${app}. It starts when a machine picks it up, which can take a while if every machine is busy or asleep.`,
   replaced: 'Replaced by a newer delegation.',
   stopped: 'Stopped watching. The agent in Orca keeps running; stop it there if needed.',
-  replies: "Delegator doesn't read replies; steer the agent in Orca.",
+  replies: "Hopper doesn't read replies; steer the agent in Orca.",
   expired: 'No machine picked up this closeout within 30 days, so it was dropped.',
   unreadable: "Can't read the PR; check the GitHub token.",
 };
@@ -362,7 +362,7 @@ export class JobQueue {
     this.#sql.exec("INSERT INTO jobs (id, issue_id, state, updated_at, creator) VALUES (?, ?, 'queued', ?, ?)",
       sessionId, issueId, now, creator);
     this.#settle(now);
-    this.#enqueue(sessionId, 'thought', MESSAGES.queued(appName ?? 'Delegator'), now, true);
+    this.#enqueue(sessionId, 'thought', MESSAGES.queued(appName ?? 'Hopper'), now, true);
   }
 
   /**

@@ -12,7 +12,7 @@ import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
-import { matchModel, parseIssue, readTag, type DelegatorIssue } from '../parse-issue.ts';
+import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type PoolSettings } from '../settings.ts';
 
 export const CONFIG_PATH = join(homedir(), '.config', 'factory-delegator', 'config.json');
@@ -737,7 +737,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   const description = typeof task.description === 'string' ? task.description : '';
   const refine = !closeout && Array.isArray(task.labels) && task.labels.some((label) => typeof label === 'string' && label.startsWith('wayfinder:'));
   job.stage = stageOf({ closeout, refine });
-  let issue: DelegatorIssue;
+  let issue: HopperIssue;
   let branchName = task.branchName;
   if (closeout) {
     // Cloud Inbox made this session itself and verified the launch, so the delegate and creator don't apply.
