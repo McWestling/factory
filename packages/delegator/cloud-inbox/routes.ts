@@ -35,7 +35,7 @@ export function underBasePath(request: Request): Request | null {
 }
 
 /** The shared queue, as the Durable Object exposes it. */
-export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'versionedSettings' | 'saveSettings'>;
+export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'versionedSettings' | 'saveSettings' | 'users'>;
 
 // Logs ids and outcomes only: never bodies, headers, tokens or state.
 export const log = (fields: Record<string, string>) => console.log(JSON.stringify(fields));

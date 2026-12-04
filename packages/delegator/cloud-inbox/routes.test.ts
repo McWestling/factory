@@ -215,11 +215,17 @@ function fakeWorld() {
       { id: 'label-claude', name: 'Claude', team: null, parent: { id: 'group-dispatch' } },
       { id: 'label-factory', name: 'Factory', team: null, parent: null },
     ],
+    users: [
+      { id: 'user-example', name: 'Example Person', email: 'person@example.com', active: true },
+      { id: 'user-other', name: 'Other Person', email: 'other@example.com', active: true },
+      { id: 'user-gone', name: 'Gone Person', email: 'gone@example.com', active: false },
+    ],
   };
 }
 type World = ReturnType<typeof fakeWorld>;
 
 function answer(world: World, query: string, variables: Record<string, any>) {
+  if (query.includes('users(')) return { users: { nodes: world.users } };
   if (query.includes('issues(')) {
     // Linear's filter: an `or` of a team key with that team's issue numbers.
     const wanted = new Set<string>(variables.filter.or.flatMap(({ team, number }: any) =>
@@ -870,8 +876,9 @@ test('the page shows the saved settings with values escaped, and says when none 
   assert.match(res.headers.get('Content-Security-Policy')!, /default-src 'none'/);
   const html = await res.text();
   assert.doesNotMatch(html, /<script/);
-  assert.match(html, /&lt;script&gt;alert\(\\&quot;x\\&quot;\)&lt;\/script&gt;&amp;/);
-  const none = await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, { settings: async () => null });
+  assert.match(html, /<code>&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;&amp;<\/code>: not in the workspace/);
+  const none = await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config,
+    { settings: async () => null, users: async () => { throw new Error('not asked without settings'); } });
   assert.match(await none.text(), /No pool settings saved yet/);
 });
 
@@ -2779,7 +2786,7 @@ test('session webhook logs include valid createdAt when present, omitting absent
 /** Drives `/settings/<section>` as the owner from Cloud Inbox's own origin, unless told otherwise. */
 function sectionHarness() {
   const h = setup();
-  const section = (id: string, { method = 'GET', form = {} as Record<string, string>, origin = ORIGIN as string | null, authorization = OWNER, cfg = config, cookie = '' } = {}) =>
+  const section = (id: string, { method = 'GET', form = {} as Record<string, string> | URLSearchParams, origin = ORIGIN as string | null, authorization = OWNER, cfg = config, cookie = '' } = {}) =>
     handleSectionPage(new Request(`${ORIGIN}/settings/${id}`, {
       method,
       headers: { ...(origin && { Origin: origin }), ...(authorization && { Authorization: authorization }), ...(cookie && { Cookie: cookie }),
@@ -2803,7 +2810,7 @@ test('saving the Models form with an added row stores it and returns to the summ
   assert.equal(res.status, 303);
   assert.equal(res.headers.get('Location'), '/delegator/?saved');
   assert.deepEqual((await saved())?.models, { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } });
-  const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config, { settings: saved });
+  const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config, { settings: saved, users: async () => [] });
   assert.match(await summary.text(), /Saved\. Runners use these settings from their next claim\./);
 });
 
@@ -2899,8 +2906,8 @@ test('a post from another origin or none, or without the owner, changes nothing'
 test('values with HTML characters are escaped on every form, and only editable sections have one', async () => {
   const { section, inbox } = sectionHarness();
   const evil = '"><script>x</script>';
-  await inbox().saveSettings({ ...SETTINGS, skill: evil, refineRepo: evil, models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
-  for (const id of ['models', 'repo']) {
+  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: [evil], skill: evil, refineRepo: evil, models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
+  for (const id of ['models', 'who', 'repo']) {
     const html = await (await section(id)).text();
     assert.doesNotMatch(html, /<script/, id);
     assert.match(html, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/, id);
@@ -2908,9 +2915,9 @@ test('values with HTML characters are escaped on every form, and only editable s
   const posted = await section('repo', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), skill: evil, refineRepo: evil } });
   assert.equal(posted.status, 400);
   assert.doesNotMatch(await posted.text(), /<script/);
-  for (const id of ['levels', 'who', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
+  for (const id of ['levels', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
-  assert.deepEqual([...summary.matchAll(/href="\/delegator\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'repo']);
+  assert.deepEqual([...summary.matchAll(/href="\/delegator\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'who', 'repo']);
 });
 
 test('settings saved before versions existed keep their body and read as version 1', async () => {
@@ -2922,4 +2929,66 @@ test('settings saved before versions existed keep their body and read as version
   assert.equal(await inbox().saveSettings(SETTINGS, 0), false);
   assert.equal(await inbox().saveSettings(SETTINGS, 1), true);
   assert.equal((await inbox().versionedSettings()).version, 2);
+});
+
+test('Who can delegate shows each allowed id by name and email, or as not in the workspace', async () => {
+  const { inbox } = sectionHarness();
+  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: ['user-example', 'user-gone', 'user-unknown'] });
+  const html = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  assert.match(html, /<li>Example Person &lt;person@example\.com&gt;<\/li>/);
+  assert.match(html, /<li>Gone Person &lt;gone@example\.com&gt;<\/li>/);
+  assert.match(html, /<li><code>user-unknown<\/code>: not in the workspace<\/li>/);
+  assert.match(html, /href="\/delegator\/settings\/who">Edit/);
+});
+
+test('the Who can delegate form has a checkbox per active member and keeps an allowed id that is not one', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: ['user-example', 'user-gone'] });
+  const html = await (await section('who')).text();
+  assert.match(html, /<input type="checkbox" name="allowed" value="user-example" checked> Example Person &lt;person@example\.com&gt;/);
+  assert.match(html, /<input type="checkbox" name="allowed" value="user-other"> Other Person &lt;other@example\.com&gt;/);
+  assert.match(html, /<input type="checkbox" name="allowed" value="user-gone" checked> Gone Person &lt;gone@example\.com&gt;/);
+  const version = String((await inbox().versionedSettings()).version);
+  const res = await section('who', { method: 'POST', form: new URLSearchParams([['version', version], ['allowed', 'user-other'], ['allowed', 'user-gone']]) });
+  assert.equal(res.status, 303);
+  assert.deepEqual((await saved())?.allowedCreatorIds, ['user-other', 'user-gone']);
+});
+
+test('unchecking everyone in Who can delegate is refused with the validator message', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  const res = await section('who', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version) } });
+  assert.equal(res.status, 400);
+  const html = await res.text();
+  assert.match(html, /Not saved\. setting `allowedCreatorIds` must be a nonempty list of Linear user ids\. Nothing changed/);
+  // The saved id still shows, unchecked, so it can be checked again.
+  assert.match(html, /<input type="checkbox" name="allowed" value="user-example"> Example Person/);
+  assert.deepEqual(await saved(), SETTINGS);
+});
+
+test("with Linear unreadable, Who can delegate shows ids and a notice, has no form, and a post changes nothing", async () => {
+  const { section, saved, inbox, linear } = sectionHarness();
+  linear.answer = (query, variables) => { if (query.includes('users(')) throw new Error('down'); return answer(linear.world, query, variables); };
+  const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  assert.match(summary, /Couldn't load names from Linear\./);
+  assert.match(summary, /<li><code>user-example<\/code><\/li>/);
+  assert.doesNotMatch(summary, /settings\/who/);
+  const form = await section('who');
+  assert.equal(form.status, 503);
+  const html = await form.text();
+  assert.match(html, /Couldn't load names from Linear\./);
+  assert.doesNotMatch(html, /<form/);
+  const posted = await section('who', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), allowed: 'user-other' } });
+  assert.equal(posted.status, 503);
+  assert.deepEqual(await saved(), SETTINGS);
+});
+
+test('names and emails from Linear are escaped on the summary and the form', async () => {
+  const { section, inbox, linear } = sectionHarness();
+  linear.world.users[0] = { id: 'user-example', name: '<script>x</script>', email: '"><b>@example.com', active: true };
+  const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  const html = await (await section('who')).text();
+  for (const page of [summary, html]) {
+    assert.doesNotMatch(page, /<script|<b>/);
+    assert.match(page, /&lt;script&gt;x&lt;\/script&gt; &lt;&quot;&gt;&lt;b&gt;@example\.com&gt;/);
+  }
 });

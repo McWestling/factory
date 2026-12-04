@@ -69,6 +69,8 @@ const ISSUE_UPDATE = 'mutation ($issue: String!, $input: IssueUpdateInput!) { is
 const STATES = `query ($filter: IssueFilter!) {
   issues(filter: $filter, first: 250, includeArchived: true) { nodes { identifier state { type } } } }`;
 const STATES_PAGE = 250;
+// ponytail: one page of 250, deactivated users included; page through `users` if a workspace outgrows it.
+const USERS = 'query { users(first: 250, includeDisabled: true) { nodes { id name email active } } }';
 const CREATE_SESSION = `mutation ($issue: String!) {
   agentSessionCreateOnIssue(input: { issueId: $issue }) { success agentSession { id } } }`;
 
@@ -125,6 +127,8 @@ type RowType = UpdateType | 'launch' | 'release' | 'closeout' | 'delegation';
 export type Refusal = 'not-claimed' | 'ended' | 'no-pr' | 'linear';
 /** What a Runner last reported, as it writes its local `status.json`. Cloud Inbox doesn't read it. */
 export type Snapshot = Record<string, unknown>;
+/** A Linear workspace member, as the owner page names them. */
+export type LinearUser = { id: string; name: string; email: string; active: boolean };
 export type Pool = {
   queueDepth: number;
   machines: { name: string; online: boolean; lastSeenAt: string | null; snapshot: Snapshot | null }[];
@@ -651,6 +655,11 @@ export class JobQueue {
       }
     }
     return states;
+  }
+
+  /** The workspace's users, deactivated ones included. Undefined if Linear failed. */
+  async users(): Promise<LinearUser[] | undefined> {
+    return (await this.#read<{ users?: { nodes?: LinearUser[] } }>(USERS, {}))?.users?.nodes;
   }
 
   /** Links the first verified launch pull request on the session as "Pull request". */
