@@ -70,6 +70,7 @@ export default {
       settings: () => stub.settings(),
       versionedSettings: () => stub.versionedSettings(),
       saveSettings: (settings, expected) => stub.saveSettings(settings, expected),
+      users: () => stub.users(),
     };
     if (url.pathname === '/webhook' && request.method === 'POST') return handleWebhook(request, config, inbox);
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
@@ -176,4 +177,6 @@ export class Machine extends DurableObject<Env> {
   versionedSettings() { return this.#jobs.versionedSettings(); }
 
   saveSettings(settings: PoolSettings, expected?: number) { return this.#jobs.saveSettings(settings, expected); }
+
+  users() { return this.#jobs.users(); }
 }
