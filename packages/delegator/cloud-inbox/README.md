@@ -1,8 +1,8 @@
 # Cloud Inbox
 
-Cloud Inbox is Delegator's hosted service: one Cloudflare Worker, one
+Cloud Inbox is Hopper's hosted service: one Cloudflare Worker, one
 SQLite-backed Durable Object, one Linear app installation and a shared job queue.
-The [Delegator guide](../README.md) covers Runner setup, recovery and security.
+The [Hopper guide](../README.md) covers Runner setup, recovery and security.
 
 ## Deploy and connect
 

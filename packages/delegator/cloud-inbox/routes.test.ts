@@ -35,7 +35,7 @@ const SETTINGS: PoolSettings = {
 };
 const OWNER = `Basic ${btoa(`owner:${config.adminSecret}`)}`;
 
-/** Delegator installed as `app-user-example`, with node:sqlite standing in for the Durable Object's SQL. */
+/** Hopper installed as `app-user-example`, with node:sqlite standing in for the Durable Object's SQL. */
 function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: string, settings: PoolSettings | null = SETTINGS) {
   const db = new DatabaseSync(':memory:');
   prepare?.(db, 1_800_000_000_000);
@@ -55,7 +55,7 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
   const clock = { now: 1_800_000_000_000 };
   data.set('token', {
     accessToken: 'access-example', refreshToken: 'refresh-example', expiresAt: clock.now + 365 * 86_400_000,
-    appUserId: 'app-user-example', appName: 'Delegator', orgId: ORG, clientId: 'client-example', scopes: ['read', 'write', 'app:assignable'],
+    appUserId: 'app-user-example', appName: 'Hopper', orgId: ORG, clientId: 'client-example', scopes: ['read', 'write', 'app:assignable'],
   });
   // Fakes Linear. `posts` records each activity Linear accepted, in order. `failNext`
   // fails that many activity requests; `refreshFails` fails token refreshes; `hold()`
@@ -304,7 +304,7 @@ test('a created webhook queues the job and posts the queued thought', async () =
   assert.deepEqual(rows().jobs, [{ id: 'session-1', issue_id: 'issue-1', state: 'queued' }]);
   assert.deepEqual(posts, [{
     auth: 'Bearer access-example', sessionId: 'session-1', type: 'thought',
-    body: 'Queued for Delegator. It starts when a machine picks it up, which can take a while if every machine is busy or asleep.',
+    body: 'Queued for Hopper. It starts when a machine picks it up, which can take a while if every machine is busy or asleep.',
   }]);
 });
 
@@ -645,7 +645,7 @@ test('a second delegation of the same issue replaces the queued job', async () =
   assert.deepEqual(rows().jobs.map((j) => j.id), ['session-2', 'session-3']);
   assert.deepEqual(posts.slice(1, 3).map(({ sessionId, type, body }) => ({ sessionId, type, body })), [
     { sessionId: 'session-1', type: 'response', body: 'Replaced by a newer delegation.' },
-    { sessionId: 'session-2', type: 'thought', body: MESSAGES.queued('Delegator') },
+    { sessionId: 'session-2', type: 'thought', body: MESSAGES.queued('Hopper') },
   ]);
   assert.deepEqual(await claim(), { issueId: 'issue-1', sessionId: 'session-2' });
 });
@@ -665,7 +665,7 @@ test('any other prompt gets the replies thought and leaves the queue alone', asy
   assert.equal((await deliver(fixture('prompted'))).status, 200);
   assert.deepEqual(posts.at(-1), {
     auth: 'Bearer access-example', sessionId: 'session-1', type: 'thought',
-    body: "Delegator doesn't read replies; steer the agent in Orca.",
+    body: "Hopper doesn't read replies; steer the agent in Orca.",
   });
   assert.equal(rows().jobs.length, 1);
 });
@@ -1056,7 +1056,7 @@ test('unknown runner routes are 404 once authenticated', async () => {
   assert.equal((await runner('POST', '/jobs/session-1/other')).status, 404);
 });
 
-const QUEUED = MESSAGES.queued('Delegator');
+const QUEUED = MESSAGES.queued('Hopper');
 const sent = (posts: { sessionId: string; type: string; body: string }[]) =>
   posts.map(({ sessionId, type, body }) => [sessionId, type, body]);
 
@@ -2253,7 +2253,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
     }
     assert.equal(url, 'https://api.linear.app/graphql');
     if (revoked) return new Response(null, { status: 401 });
-    return Response.json({ data: { viewer: { id: 'app-user-example', name: 'Delegator', organization: { id: ORG } } } });
+    return Response.json({ data: { viewer: { id: 'app-user-example', name: 'Hopper', organization: { id: ORG } } } });
   });
 
   for (const route of ['install/example-machine', 'callback/example-machine', 'status/example-machine']) {
@@ -2270,7 +2270,7 @@ test('the Worker has one install, callback, status and disconnect, with no machi
   assert.equal(authorize.searchParams.get('client_id'), config.app.clientId);
   const callback = await request('GET', `/callback?state=${authorize.searchParams.get('state')}&code=code-example`, { auth: '' });
   assert.equal(callback.status, 200);
-  assert.equal(await callback.text(), 'Installed Delegator. Cloud Inbox holds the Linear credentials.');
+  assert.equal(await callback.text(), 'Installed Hopper. Cloud Inbox holds the Linear credentials.');
 
   assert.deepEqual(await (await request('GET', '/status', { auth: owner })).json(), { connected: true });
   assert.equal((await request('POST', '/disconnect', { auth: owner })).status, 200);
@@ -2278,6 +2278,25 @@ test('the Worker has one install, callback, status and disconnect, with no machi
   assert.ok(calls.includes('https://api.linear.app/oauth/revoke'));
   // Every route reached the same, single Durable Object.
   assert.deepEqual([...names], ['Delegator']);
+});
+
+test('an install that finds Hopper already installed fails and says so', async () => {
+  const h = setup();
+  const token = h.data.get('token');
+  h.data.delete('token');
+  const { request, owner } = await worker(h);
+  const state = new URL((await request('GET', '/install', { auth: owner })).headers.get('Location')!).searchParams.get('state');
+  h.data.set('token', token);
+  const callback = await request('GET', `/callback?state=${state}&code=code-example`, { auth: '' });
+  assert.equal(callback.status, 400);
+  assert.equal(await callback.text(), 'Install failed: Hopper is already installed. Reinstall with the admin secret.');
+});
+
+test('the queued thought names Hopper when the install has no app name', async () => {
+  const h = setup();
+  delete (h.data.get('token') as { appName?: string }).appName;
+  await h.created('session-1');
+  assert.equal(h.posts[0]?.body, MESSAGES.queued('Hopper'));
 });
 
 test('two machines claim from one queue: each job goes to one claim, and only its machine can use it', async () => {
@@ -2422,7 +2441,7 @@ test('a delegation notification with no created event opens one session and queu
   await h.flush();
   assert.equal(sessionsCreated(h), 1);
   assert.deepEqual(h.rows().jobs, [{ id: 'session-created-1', issue_id: 'issue-1', state: 'queued' }]);
-  assert.deepEqual(sent(h.posts), [['session-created-1', 'thought', MESSAGES.queued('Delegator')]]);
+  assert.deepEqual(sent(h.posts), [['session-created-1', 'thought', MESSAGES.queued('Hopper')]]);
   assert.deepEqual(h.rows().outbox, []);
 });
 
@@ -2446,7 +2465,7 @@ test('a first delegation, notification then created event, queues one job and op
   await h.flush();
   assert.equal(sessionsCreated(h), 0);
   assert.deepEqual(h.rows().jobs, [{ id: 'session-1', issue_id: 'issue-1', state: 'queued' }]);
-  assert.deepEqual(sent(h.posts), [['session-1', 'thought', MESSAGES.queued('Delegator')]]);
+  assert.deepEqual(sent(h.posts), [['session-1', 'thought', MESSAGES.queued('Hopper')]]);
   assert.deepEqual(h.rows().outbox, []);
 });
 
@@ -2484,7 +2503,7 @@ test("Linear's created echo arriving before the session create returns adopts th
   await h.flush();
   assert.equal(sessionsCreated(h), 1);
   assert.deepEqual(h.rows().jobs, [{ id: 'session-created-1', issue_id: 'issue-1', state: 'queued' }]);
-  assert.deepEqual(sent(h.posts), [['session-created-1', 'thought', MESSAGES.queued('Delegator')]]);
+  assert.deepEqual(sent(h.posts), [['session-created-1', 'thought', MESSAGES.queued('Hopper')]]);
   assert.deepEqual(h.rows().outbox, []);
   assert.equal((await taskOf(h)).creatorId, 'user-example');
 });

@@ -77,7 +77,7 @@ Every stub map holds one **chart ticket**: a decision ticket whose job is to get
 - **Body:**
 
   ```markdown
-  Delegate this ticket to Delegator to chart [<map name>](<map URL>) with `do-refine`.
+  Delegate this ticket to Hopper to chart [<map name>](<map URL>) with `do-refine`.
 
   ## Question
 

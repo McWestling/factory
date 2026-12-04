@@ -47,7 +47,7 @@ test('setup resumes an interrupted registration and reruns without changing cred
     assert.equal(manifest.searchParams.get('distribution'), 'private');
     assert.deepEqual(manifest.searchParams.getAll('webhook.resourceTypes'), ['AgentSessionEvent', 'Attachment', 'AppUserNotification']);
     assert.equal(manifest.searchParams.get('webhook.enabled'), 'true');
-    assert.equal(manifest.searchParams.get('oauth.client_name'), 'Delegator');
+    assert.equal(manifest.searchParams.get('oauth.client_name'), 'Hopper');
     assert.equal(manifest.searchParams.get('oauth.redirect_uris'), 'https://factory-cloud-inbox.example.workers.dev/delegator/callback');
     const toml = await readFile(`${file}.toml`, 'utf8');
     assert.match(toml, /^\[observability\]\nenabled = true\nredact_query_string = true$/m);
@@ -157,8 +157,8 @@ for (const owner of ['', 'example-org']) {
         assert.equal(github.length, 1);
         const page = new URL(github[0]!);
         assert.equal(page.origin + page.pathname, 'https://github.com/settings/personal-access-tokens/new');
-        assert.deepEqual(Object.fromEntries(page.searchParams), { name: 'Delegator PR check',
-          description: 'Lets Cloud Inbox read pull requests in private repos for Delegator.',
+        assert.deepEqual(Object.fromEntries(page.searchParams), { name: 'Hopper PR check',
+          description: 'Lets Cloud Inbox read pull requests in private repos for Hopper.',
           target_name: 'example-org', expires_in: 'none', pull_requests: 'read' });
         assert.ok(hidden.includes('githubToken'));
         assert.deepEqual(puts, [[['secret', 'put', 'GITHUB_TOKEN'], 'github-token-example']]);

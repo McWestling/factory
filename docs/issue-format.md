@@ -1,10 +1,10 @@
 # Issue format
 
-Factory Delegator reads inline tags from an implementation issue's description. Decision tickets skip the tags; see [Refine launches](#refine-launches). For `level`, the first valid value wins; for `repo`, the first value matching the repo pattern wins; for `model`, the first non-empty value wins. Invalid or empty values are skipped, anywhere in the description, including inside code spans. Linear's escaped bracket form, such as `\[level=standard\]`, means the same thing.
+Hopper reads inline tags from an implementation issue's description. Decision tickets skip the tags; see [Refine launches](#refine-launches). For `level`, the first valid value wins; for `repo`, the first value matching the repo pattern wins; for `model`, the first non-empty value wins. Invalid or empty values are skipped, anywhere in the description, including inside code spans. Linear's escaped bracket form, such as `\[level=standard\]`, means the same thing.
 
 ## Repo tag
 
-Every implementation issue must include `[repo=owner/name]` in its Agent brief. The value must match `^[\w.-]+/[\w.-]+$` and name exactly one GitHub repo registered in Orca on the machine. Delegator reads this tag directly and does not fall back to Product → initiative routing.
+Every implementation issue must include `[repo=owner/name]` in its Agent brief. The value must match `^[\w.-]+/[\w.-]+$` and name exactly one GitHub repo registered in Orca on the machine. Hopper reads this tag directly and does not fall back to Product → initiative routing.
 
 ## Level and optional pins
 
@@ -48,7 +48,7 @@ Luna always launches with at least `high` effort, including when pinned: missing
 
 All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/delegator/settings.example.json` for a complete example.
 
-The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Delegator prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
+The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refine launches](#refine-launches)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Hopper prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
 
 The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that refine launches run in. Leave it out to refuse decision tickets.
 

@@ -1,6 +1,6 @@
-# Delegator
+# Hopper
 
-Delegate a Linear issue to `Delegator`. Cloud Inbox queues the job until a Runner
+Delegate a Linear issue to `Hopper`. Cloud Inbox queues the job until a Runner
 on one of your machines claims it and starts a coding agent in Orca.
 
 ## Where it runs

@@ -7,7 +7,7 @@ Factory is the thing that makes our things.  It turns ideas into finished softwa
 Factory has four parts:
 
 - **Skills:** written instructions you give a coding agent. They tell it how to turn your notes into tasks, plan a change, and build it for you to review.
-- **[Delegator](packages/delegator/README.md):** software for starting work in Orca on your computer from a task in Linear.
+- **[Hopper](packages/delegator/README.md):** software for starting work in Orca on your computer from a task in Linear.
 - **[Verifier](packages/verifier/README.md):** software that runs each product's checks, so a change has passed everything a machine can check before you look at it.
 - **Help screenshot generator** (`packages/screenshots/`): takes the screenshots in a project's Help articles with one command, seeding and starting the app from `.factory/screenshots.ts` and stopping it when done.
 
@@ -31,7 +31,7 @@ People who plan their work in Linear and want coding agents to do more of the bu
 ## Learn more
 
 - [Build your own](#build-your-own)
-- [Delegator architecture and Cloud Inbox setup](packages/delegator/README.md#where-it-runs)
+- [Hopper architecture and Cloud Inbox setup](packages/delegator/README.md#where-it-runs)
 - [McWestling's settings file, a worked example](docs/issue-tracker.md)
 - [How a product's public page is written](docs/public-page-contract.md)
 - [License](LICENSE)
@@ -71,7 +71,7 @@ Factory is built for McWestling, not as a product: there is no support, and anyt
 4. Run `/do-repo-setup` in each of your repos. It points the repo’s `AGENTS.md` at your fork’s tracker doc, moves its setup into `scripts/setup`, and offers to install the supporting skills, dev ports and your Tool Stack’s service commands ([example](skills/do-repo-setup/adding-a-repo.example.toml)).
 5. Optionally, [deploy your own Cloud Inbox](packages/delegator/README.md#set-up-your-cloud-inbox) to delegate work from Linear.
 
-You need Git, Node.js 22.20+ with npm, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, and [Linear’s MCP server](https://linear.app/docs/mcp) connected to your agent. Python 3.11+ enables service setup; a POSIX shell and `nc` enable dev ports. [Orca](https://onorca.dev/download) is recommended for parallel agent workspaces. Delegator development requires Node.js 26.
+You need Git, Node.js 22.20+ with npm, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, and [Linear’s MCP server](https://linear.app/docs/mcp) connected to your agent. Python 3.11+ enables service setup; a POSIX shell and `nc` enable dev ports. [Orca](https://onorca.dev/download) is recommended for parallel agent workspaces. Hopper development requires Node.js 26.
 
 ## Software and where it runs
 
@@ -98,4 +98,4 @@ It exits non-zero until every step passes; at a terminal, it waits for each fix 
 
 ## Contributing
 
-Contributions are accepted under this repo's [MIT license](LICENSE) (inbound=outbound). Run `scripts/setup` once in a new checkout; it installs what the checks in [`AGENTS.md`](AGENTS.md) need, and is safe to rerun. [Verifier](packages/verifier/README.md) and [Delegator](packages/delegator/README.md) development notes live in their package READMEs, and [`AGENTS.md`](AGENTS.md) says where things go.
+Contributions are accepted under this repo's [MIT license](LICENSE) (inbound=outbound). Run `scripts/setup` once in a new checkout; it installs what the checks in [`AGENTS.md`](AGENTS.md) need, and is safe to rerun. [Verifier](packages/verifier/README.md) and [Hopper](packages/delegator/README.md) development notes live in their package READMEs, and [`AGENTS.md`](AGENTS.md) says where things go.

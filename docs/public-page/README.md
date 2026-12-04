@@ -3,7 +3,7 @@ name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-03
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
@@ -135,14 +135,14 @@ We built three pieces to connect tools we already use.
 <figure>
 <picture>
 <source media="(max-width: 40rem)" srcset="images/map-tall.svg">
-<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Delegator, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Delegator and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.">
+<img src="images/map-wide.svg" width="600" alt="What the Factory is made of, as a loop: a human puts an idea into Linear, and a task there goes to Hopper, which starts coding agents in Orca. The agents follow the Factory's skills. Verifier runs the checks, and the change goes up to GitHub as a pull request. A human beside a lit lamp reviews and merges it there. The Factory's own parts, Skills, Hopper and Verifier, are filled shapes marked with McWestling's castle; the tools are outlines marked with their own logos.">
 </picture>
 </figure>
 
 **What we built**
 
 - [Skills](https://github.com/mcwestling/factory#skills) give an agent written instructions for each step. You can use them on their own.
-- [Delegator](https://github.com/mcwestling/factory/tree/main/packages/delegator#readme) starts an agent in its own Orca workspace when a Linear task is ready. A hosted service keeps the queue of tasks, and a small macOS app on the machine that runs Orca takes the next one.
+- [Hopper](https://github.com/mcwestling/factory/tree/main/packages/delegator#readme) starts an agent in its own Orca workspace when a Linear task is ready. A hosted service keeps the queue of tasks, and a small macOS app on the machine that runs Orca takes the next one.
 - [Verifier](https://github.com/mcwestling/factory/tree/main/packages/verifier#readme) runs the product's checks.
 
 **What we use**
