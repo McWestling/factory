@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
 
-private let runnerLabel = "com.mcwestling.factory-delegator.runner"
-private let menuBarLabel = "com.mcwestling.factory-delegator.menubar"
+private let runnerLabel = "com.mcwestling.factory-hopper.runner"
+private let menuBarLabel = "com.mcwestling.factory-hopper.menubar"
 /// The Keychain item setup stores for a Mac without a Runner: the viewer secret, with the Cloud Inbox URL as its comment.
-private let poolService = "com.mcwestling.factory-delegator.pool"
-private let configFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/factory-delegator/config.json")
-private let logDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/factory-delegator")
+private let poolService = "com.mcwestling.factory-hopper.pool"
+private let configFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/factory-hopper/config.json")
+private let logDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/factory-hopper")
 
 @MainActor
 private final class RunnerModel: ObservableObject {

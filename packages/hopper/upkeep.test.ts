@@ -7,21 +7,21 @@ import { acknowledgeDrain, poll, watchJobs, type Deps, type RunnerConfig } from 
 import { BUNDLED, updateRunner, withLock, type UpkeepDeps } from './upkeep.ts';
 
 const root = resolve(import.meta.dirname, '../..');
-const LABEL = 'com.mcwestling.factory-delegator.runner';
+const LABEL = 'com.mcwestling.factory-hopper.runner';
 
 /** A disposable machine: real files under a temp home, with the installer and launchd faked. */
 function machine({ runner = 'running' as 'running' | 'stopped' | 'none' } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'upkeep-'));
   const stateDir = join(home, '.local/state/factory');
-  const app = join(home, 'Applications/Factory Runner.app');
+  const app = join(home, 'Applications/Factory Hopper.app');
   const plist = join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
-  const config = join(home, '.config/factory-delegator/config.json');
+  const config = join(home, '.config/factory-hopper/config.json');
   mkdirSync(stateDir, { recursive: true });
   const bundle = (dir: string, version: string) => {
     for (const file of BUNDLED) {
       mkdirSync(dirname(join(dir, 'Contents/Resources', file)), { recursive: true });
       writeFileSync(join(dir, 'Contents/Resources', file), version === 'source'
-        ? readFileSync(join(root, 'packages/delegator', file)) : version);
+        ? readFileSync(join(root, 'packages/hopper', file)) : version);
     }
     mkdirSync(join(dir, 'Contents/MacOS'), { recursive: true });
     writeFileSync(join(dir, 'Contents/MacOS/FactoryRunnerMenuBar', ''), version);
@@ -119,7 +119,7 @@ test('a claim in flight behind an idle heartbeat blocks the swap until the Runne
   assert.equal(await machineB.run(), 0);
   assert.ok(sleeps >= 3, 'waited for the claim to finish');
   assert.deepEqual(machineB.launchctl(), [`launchctl bootout gui/501/${LABEL}`, `launchctl bootstrap gui/501 ${machineB.plist}`]);
-  assert.equal(machineB.bundled(), readFileSync(join(root, 'packages/delegator/runner/runner.ts'), 'utf8'));
+  assert.equal(machineB.bundled(), readFileSync(join(root, 'packages/hopper/runner/runner.ts'), 'utf8'));
   assert.match(machineB.m.output.join('\n'), new RegExp(`runner: refreshed and restarted \\(pid ${process.pid} → 4242\\)`));
   await late.claiming;
 });
@@ -161,7 +161,7 @@ test('saved watches don\'t block an update, and the new Runner resumes them', as
 test('a machine without the Runner app is left without one', async () => {
   const machineA = machine({ runner: 'none' });
   assert.equal(await machineA.run(), 0);
-  assert.deepEqual(machineA.m.output, ['runner: skipped. No Factory Runner app is installed.']);
+  assert.deepEqual(machineA.m.output, ['runner: skipped. No Factory Hopper app is installed.']);
   assert.deepEqual(machineA.m.calls.filter((call) => !call.startsWith('launchctl print')), []);
   assert.equal(existsSync(machineA.app), false);
 });
@@ -197,7 +197,7 @@ test('a new Runner that does not start is replaced by the restored previous bund
 test('stopped, paused and login-disabled choices, config and state survive a refresh', async () => {
   const machineA = machine({ runner: 'stopped' });
   writeFileSync(join(machineA.stateDir, 'paused'), '');
-  writeFileSync(join(machineA.home, '.config/factory-delegator/launches.json'), '{"s":1}');
+  writeFileSync(join(machineA.home, '.config/factory-hopper/launches.json'), '{"s":1}');
   const before = readFileSync(machineA.config);
   assert.equal(await machineA.run(), 0);
   assert.match(machineA.m.output[0]!, /^runner: refreshed and left stopped\./);
@@ -205,7 +205,7 @@ test('stopped, paused and login-disabled choices, config and state survive a ref
   assert.equal(machineA.m.pid, null);
   assert.ok(existsSync(join(machineA.stateDir, 'paused')));
   assert.deepEqual(readFileSync(machineA.config), before);
-  assert.equal(readFileSync(join(machineA.home, '.config/factory-delegator/launches.json'), 'utf8'), '{"s":1}');
+  assert.equal(readFileSync(join(machineA.home, '.config/factory-hopper/launches.json'), 'utf8'), '{"s":1}');
   assert.ok(machineA.m.calls.includes(`/usr/bin/node ${machineA.app}.staged/Contents/Resources/runner/runner.ts --check-config`));
   assert.equal(machineA.m.output.join('\n').includes('secret-value'), false);
 
@@ -306,7 +306,7 @@ test('a new Runner that never reports and cannot be stopped leaves both bundles 
   };
   assert.equal(await machineA.run(), 1);
   assert.match(machineA.m.output[0]!, /^runner: failed\. The new Runner didn't confirm it started, and it couldn't be stopped, so both bundles were left in place[\s\S]*launchctl bootout gui\/501\//);
-  assert.equal(machineA.bundled(), readFileSync(join(root, 'packages/delegator/runner/runner.ts'), 'utf8'), 'the new bundle stays installed');
+  assert.equal(machineA.bundled(), readFileSync(join(root, 'packages/hopper/runner/runner.ts'), 'utf8'), 'the new bundle stays installed');
   assert.match(readFileSync(`${machineA.app}.previous/Contents/Resources/runner/runner.ts`, 'utf8'), /old/);
   assert.equal(existsSync(`${machineA.app}.failed`), false);
   assert.equal(machineA.m.pid, 4242, 'the service is still running');
@@ -315,8 +315,8 @@ test('a new Runner that never reports and cannot be stopped leaves both bundles 
 
 test('the bundled files are all the Runner needs to load, and the installer copies each of them', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bundle-'));
-  for (const file of BUNDLED) cpSync(join(root, 'packages/delegator', file), join(dir, file));
+  for (const file of BUNDLED) cpSync(join(root, 'packages/hopper', file), join(dir, file));
   await import(join(dir, 'runner/runner.ts'));
-  const install = readFileSync(join(root, 'packages/delegator/runner/launchd/install.sh'), 'utf8');
+  const install = readFileSync(join(root, 'packages/hopper/runner/launchd/install.sh'), 'utf8');
   for (const file of BUNDLED.filter((file) => !file.includes('/'))) assert.match(install, new RegExp(`\\$package_dir/${file}`));
 });

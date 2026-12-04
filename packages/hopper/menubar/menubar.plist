@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.mcwestling.factory-delegator.menubar</string>
+	<string>com.mcwestling.factory-hopper.menubar</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>{{APP}}/Contents/MacOS/FactoryRunnerMenuBar</string>

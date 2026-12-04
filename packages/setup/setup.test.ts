@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadConfig } from '../delegator/runner/runner.ts';
-import { BUNDLED } from '../delegator/upkeep.ts';
+import { loadConfig } from '../hopper/runner/runner.ts';
+import { BUNDLED } from '../hopper/upkeep.ts';
 import { agyVerdict, claudeVerdict, cliArgs, codexVerdict, setup, viewerUrl, type SetupDeps } from './setup.ts';
 import { readRule } from './read-roots.ts';
 
@@ -76,10 +76,10 @@ const codexReads = (paths: string[]) => codexRun({ items: [{ type: 'command_exec
 /** A disposable Mac: a fixture fork checkout and a temp home, with every CLI faked. */
 /** Writes an installed Runner app bundle whose runner supports safe draining. */
 const installApp = (home: string) => {
-  mkdirSync(join(home, 'Applications/Factory Runner.app/Contents/Resources/runner'), { recursive: true });
-  writeFileSync(join(home, 'Applications/Factory Runner.app/Contents/Resources/runner/runner.ts'), 'const DRAIN_PROTOCOL = 1;\n');
+  mkdirSync(join(home, 'Applications/Factory Hopper.app/Contents/Resources/runner'), { recursive: true });
+  writeFileSync(join(home, 'Applications/Factory Hopper.app/Contents/Resources/runner/runner.ts'), 'const DRAIN_PROTOCOL = 1;\n');
 };
-const PLIST = 'Library/LaunchAgents/com.mcwestling.factory-delegator.runner.plist';
+const PLIST = 'Library/LaunchAgents/com.mcwestling.factory-hopper.runner.plist';
 const PENDING = '.local/state/factory/runner-install-pending';
 
 function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify = true } = {}) {
@@ -93,8 +93,8 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
   const lock = join(home, '.agents/.skill-lock.json');
   mkdirSync(join(home, '.agents'), { recursive: true });
   writeFileSync(lock, JSON.stringify({ skills: { 'someone-elses': { source: 'other/repo', skillFolderHash: 'keep' } } }));
-  mkdirSync(join(root, 'packages/delegator/node_modules/wrangler'), { recursive: true });
-  writeFileSync(join(root, 'packages/delegator/config.example.json'), readFileSync(join(import.meta.dirname, '../delegator/config.example.json')));
+  mkdirSync(join(root, 'packages/hopper/node_modules/wrangler'), { recursive: true });
+  writeFileSync(join(root, 'packages/hopper/config.example.json'), readFileSync(join(import.meta.dirname, '../hopper/config.example.json')));
   mkdirSync(join(home, '.gemini/config'), { recursive: true });
   writeFileSync(join(home, '.gemini/config/mcp_config.json'), JSON.stringify({ mcpServers: { linear: { serverUrl: 'https://mcp.linear.app/mcp' } } }));
   const m = {
@@ -157,11 +157,11 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
       }
       if (file === 'swiftc' || call === 'git --version') return { stdout: 'ok' };
       if (call === 'orca --version') { if (!m.orca) throw fail('orca: command not found'); return { stdout: '1.4.0' }; }
-      if (file === 'sh' && args.length === 1 && args[0] === join(root, 'packages/delegator/runner/launchd/install.sh')) {
+      if (file === 'sh' && args.length === 1 && args[0] === join(root, 'packages/hopper/runner/launchd/install.sh')) {
         // The installer's steps in order, failing where installFails says: build_app (whose folders exist before
         // swiftc runs), render_runner, then bootstrapping the Runner and the menu bar app.
         m.installs++;
-        mkdirSync(join(home, 'Applications/Factory Runner.app/Contents/MacOS'), { recursive: true });
+        mkdirSync(join(home, 'Applications/Factory Hopper.app/Contents/MacOS'), { recursive: true });
         if (m.installFails === 'compile') throw fail('swiftc failed');
         installApp(home);
         if (m.installFails === 'render') throw fail('orca is not on PATH');
@@ -173,18 +173,18 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
         m.menuLoaded = true;
         return { stdout: '' };
       }
-      if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --app-only`) {
-        mkdirSync(join(home, 'Applications/Factory Runner.app/Contents/MacOS'), { recursive: true });
+      if (call === `sh ${join(root, 'packages/hopper/runner/launchd/install.sh')} --app-only`) {
+        mkdirSync(join(home, 'Applications/Factory Hopper.app/Contents/MacOS'), { recursive: true });
         installApp(home);
         m.menuLoaded = true;
         return { stdout: '' };
       }
-      if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --enable-app-login`) {
+      if (call === `sh ${join(root, 'packages/hopper/runner/launchd/install.sh')} --enable-app-login`) {
         if (m.menuFails) throw fail('Bootstrap failed: 5: Input/output error');
         m.menuLoaded = true;
         return { stdout: '' };
       }
-      if (call === `sh ${join(root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`) {
+      if (call === `sh ${join(root, 'packages/hopper/runner/launchd/install.sh')} --reload-app`) {
         if (m.menuFails) throw fail('Bootstrap failed: 5: Input/output error');
         m.menuLoaded = true;
         return { stdout: '' };
@@ -252,10 +252,10 @@ const BEARER = 'bearer-secret-value';
 const DEPLOYED = { accountId: 'acct', name: 'factory-cloud-inbox', machine: 'mac', origin: 'https://factory-cloud-inbox.someone.workers.dev' };
 const INBOX_CONFIG = { orgId: 'org-id', adminSecret: 'admin-secret-value',
   machines: { mac: { clientId: 'client-id', clientSecret: 'client-secret-value', webhookSecret: 'webhook-secret-value', bearerSecret: BEARER } } };
-const checkpoint = (root: string) => join(root, 'packages/delegator/.cloud-inbox.local.json');
+const checkpoint = (root: string) => join(root, 'packages/hopper/.cloud-inbox.local.json');
 const readCheckpoint = (root: string) => existsSync(checkpoint(root)) ? JSON.parse(readFileSync(checkpoint(root), 'utf8')) : {};
 const writeCheckpoint = (root: string, state: object) => writeFileSync(checkpoint(root), JSON.stringify(state), { mode: 0o600 });
-const runnerConfig = (home: string) => join(home, '.config/factory-delegator/config.json');
+const runnerConfig = (home: string) => join(home, '.config/factory-hopper/config.json');
 
 /** Answers the terminal's questions in order, recording each one; runs out with an empty answer. */
 function answer(mac: ReturnType<typeof machine>, answers: string[]) {
@@ -595,12 +595,12 @@ const VIEWER = 'v'.repeat(64);
 
 test('declining the Runner can install the menu bar app alone, with the viewer secret read hidden and kept in the Keychain', async () => {
   const mac = machine();
-  answer(mac, ['n', 'y', `${DEPLOYED.origin}/delegator`, VIEWER]);
+  answer(mac, ['n', 'y', `${DEPLOYED.origin}/hopper`, VIEWER]);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.match(mac.m.questions[1]!.question, /menu bar app alone/);
   assert.deepEqual(mac.m.questions.filter(({ secret }) => secret).map(({ question }) => /viewer secret/i.test(question)), [true]);
-  assert.deepEqual(mac.m.keychain, { url: `${DEPLOYED.origin}/delegator`, secret: VIEWER });
-  assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --app-only`), 'installs the app alone');
+  assert.deepEqual(mac.m.keychain, { url: `${DEPLOYED.origin}/hopper`, secret: VIEWER });
+  assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/hopper/runner/launchd/install.sh')} --app-only`), 'installs the app alone');
   assert.ok(!existsSync(runnerConfig(mac.home)), 'no Runner config');
   assert.ok(!existsSync(join(mac.home, PLIST)), 'no Runner agent');
   assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
@@ -611,7 +611,7 @@ test('declining the Runner can install the menu bar app alone, with the viewer s
 test('a viewer-only app updates on a later run without the Runner\'s Node 26', async () => {
   const mac = machine();
   mac.m.deps.nodeVersion = '22.20.0';
-  answer(mac, ['n', 'y', `${DEPLOYED.origin}/delegator`, VIEWER]);
+  answer(mac, ['n', 'y', `${DEPLOYED.origin}/hopper`, VIEWER]);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   mac.m.output.length = 0;
   mac.m.questions.length = 0;
@@ -620,7 +620,7 @@ test('a viewer-only app updates on a later run without the Runner\'s Node 26', a
   mac.m.deps.exec = async (file, args, timeout) => file === 'sh' && args[1] === '--build-app' ? stagedBuild(mac, file, args) : exec(file, args, timeout);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.ok(!mac.m.output.some((line) => line.startsWith('prerequisites:')), 'no Node 26 refusal');
-  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Runner.app.staged'))), 'takes the update path');
+  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Hopper.app.staged'))), 'takes the update path');
   assert.equal(runnerLine(mac.m.output), 'runner: refreshed the app; no Runner agent is installed.');
   assert.ok(!mac.m.questions.some(({ question }) => /Runner|Cloud Inbox/.test(question)), 'asks no install question again');
   assert.ok(!existsSync(runnerConfig(mac.home)), 'no Runner config');
@@ -636,8 +636,8 @@ test('--runner-only, the Runner\'s own update, refreshes the app from a clean de
   const exec = mac.m.deps.exec;
   mac.m.deps.exec = async (file, args, timeout) => file === 'sh' && args[1] === '--build-app' ? stagedBuild(mac, file, args) : exec(file, args, timeout);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
-  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Runner.app.staged'))), 'takes the update path');
-  assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`), 'relaunches the menu bar app through launchd');
+  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Hopper.app.staged'))), 'takes the update path');
+  assert.ok(mac.m.calls.includes(`sh ${join(mac.root, 'packages/hopper/runner/launchd/install.sh')} --reload-app`), 'relaunches the menu bar app through launchd');
   assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
   assert.ok(!mac.m.calls.some((call) => /^(npx|gh|claude|codex|agy) /.test(call)), mac.m.calls.join('\n'));
 
@@ -668,29 +668,29 @@ test('a viewer-only app still needs swiftc to rebuild', async () => {
   assert.deepEqual(changes(mac.m.calls), []);
 });
 
-for (const url of ['factory-cloud-inbox.someone.workers.dev', 'https://example.test/#/delegator']) {
+for (const url of ['factory-cloud-inbox.someone.workers.dev', 'https://example.test/#/hopper']) {
   test(`a viewer answer of ${url} stores nothing and installs nothing`, async () => {
     const mac = machine();
     answer(mac, ['n', 'y', url, VIEWER]);
     assert.equal(await mac.run(), 1);
     assert.equal(mac.m.keychain, null);
     assert.ok(!mac.m.calls.some((call) => call.includes('--app-only')), 'installs no app');
-    assert.ok(!existsSync(join(mac.home, 'Applications/Factory Runner.app')), 'no app bundle');
-    assert.match(runnerLine(mac.m.output)!, /ending in \/delegator/);
+    assert.ok(!existsSync(join(mac.home, 'Applications/Factory Hopper.app')), 'no app bundle');
+    assert.match(runnerLine(mac.m.output)!, /ending in \/hopper/);
     noRunnerChanges(mac);
   });
 }
 
-test('a viewer URL must be https with exactly the /delegator path, and nothing that moves or decorates it', () => {
-  assert.equal(viewerUrl('https://Inbox.Example.test/delegator'), 'https://inbox.example.test/delegator');
-  assert.equal(viewerUrl('https://inbox.example.test:8443/delegator'), 'https://inbox.example.test:8443/delegator');
-  assert.equal(viewerUrl('https://example.test/delegator/../delegator'), 'https://example.test/delegator', 'saves the normalized path');
+test('a viewer URL must be https with exactly the /hopper path, and nothing that moves or decorates it', () => {
+  assert.equal(viewerUrl('https://Inbox.Example.test/hopper'), 'https://inbox.example.test/hopper');
+  assert.equal(viewerUrl('https://inbox.example.test:8443/hopper'), 'https://inbox.example.test:8443/hopper');
+  assert.equal(viewerUrl('https://example.test/hopper/../hopper'), 'https://example.test/hopper', 'saves the normalized path');
   for (const url of [
-    'https://example.test/#/delegator', 'https://example.test/delegator#x', 'https://example.test/delegator#',
-    'https://example.test/delegator?x=1', 'https://example.test/delegator?', 'https://user:pass@example.test/delegator',
-    'https://user@example.test/delegator', 'http://example.test/delegator', 'https://example.test/delegator/',
-    'https://example.test/other/delegator', 'https://example.test/%64elegator',
-    'https://example.test/del"egator', 'https://example.test\\delegator', 'https://exa mple.test/delegator', 'not a url', '',
+    'https://example.test/#/hopper', 'https://example.test/hopper#x', 'https://example.test/hopper#',
+    'https://example.test/hopper?x=1', 'https://example.test/hopper?', 'https://user:pass@example.test/hopper',
+    'https://user@example.test/hopper', 'http://example.test/hopper', 'https://example.test/hopper/',
+    'https://example.test/other/hopper', 'https://example.test/%64elegator',
+    'https://example.test/hop"per', 'https://example.test\\hopper', 'https://exa mple.test/hopper', 'not a url', '',
   ]) assert.equal(viewerUrl(url), null, url);
 });
 
@@ -714,7 +714,7 @@ test('a new Cloud Inbox is set up through its own CLI, then the Runner is instal
   const path = runnerConfig(mac.home);
   assert.equal(statSync(path).mode & 0o777, 0o600);
   const config = loadConfig(path);
-  assert.equal(config.inboxUrl, `${DEPLOYED.origin}/delegator`);
+  assert.equal(config.inboxUrl, `${DEPLOYED.origin}/hopper`);
   assert.equal(config.bearerSecret, BEARER);
   assert.equal(config.machine, 'Factory mac');
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, 'utf8'))).sort(), ['bearerSecret', 'inboxUrl', 'machine']);
@@ -728,7 +728,7 @@ test('a new Cloud Inbox is set up through its own CLI, then the Runner is instal
 
 test('an existing Cloud Inbox needs only its URL and this machine\'s secret, read hidden', async () => {
   const mac = machine();
-  answer(mac, ['y', 'e', `${DEPLOYED.origin}/delegator`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
+  answer(mac, ['y', 'e', `${DEPLOYED.origin}/hopper`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.ok(!mac.m.calls.some((call) => call.startsWith('interact ')), 'runs no Inbox setup');
   assert.ok(!existsSync(checkpoint(mac.root)), 'writes no Inbox checkpoint');
@@ -761,7 +761,7 @@ test('a connected Inbox from a finished checkpoint is reused without another set
   const mac = machine();
   writeCheckpoint(mac.root, { ...DEPLOYED, config: INBOX_CONFIG, uploaded: true });
   mac.m.connected = true;
-  rmSync(join(mac.root, 'packages/delegator/node_modules'), { recursive: true });
+  rmSync(join(mac.root, 'packages/hopper/node_modules'), { recursive: true });
   answer(mac, ['y', ...RUNNER_ANSWERS]);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.ok(!mac.m.calls.some((call) => call.startsWith('interact ')));
@@ -770,8 +770,8 @@ test('a connected Inbox from a finished checkpoint is reused without another set
 
 test('a valid existing config is kept as it is and installed without Inbox questions', async () => {
   const mac = machine();
-  mkdirSync(join(mac.home, '.config/factory-delegator'), { recursive: true });
-  const text = JSON.stringify({ inboxUrl: `${DEPLOYED.origin}/delegator`, bearerSecret: BEARER, machine: 'Factory mac' });
+  mkdirSync(join(mac.home, '.config/factory-hopper'), { recursive: true });
+  const text = JSON.stringify({ inboxUrl: `${DEPLOYED.origin}/hopper`, bearerSecret: BEARER, machine: 'Factory mac' });
   writeFileSync(runnerConfig(mac.home), text, { mode: 0o600 });
   answer(mac, ['y']);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
@@ -783,7 +783,7 @@ test('a valid existing config is kept as it is and installed without Inbox quest
 
 test('an invalid existing config is refused, never overwritten', async () => {
   const mac = machine();
-  mkdirSync(join(mac.home, '.config/factory-delegator'), { recursive: true });
+  mkdirSync(join(mac.home, '.config/factory-hopper'), { recursive: true });
   writeFileSync(runnerConfig(mac.home), '{"inboxUrl":"http://insecure"}', { mode: 0o600 });
   chmodSync(runnerConfig(mac.home), 0o644);
   answer(mac, ['y']);
@@ -795,7 +795,7 @@ test('an invalid existing config is refused, never overwritten', async () => {
 
 test('answers that make an invalid config save nothing and install nothing', async () => {
   const mac = machine();
-  answer(mac, ['y', 'e', 'http://not-https.example/delegator', BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
+  answer(mac, ['y', 'e', 'http://not-https.example/hopper', BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
   assert.equal(await mac.run(), 1);
   assert.match(runnerLine(mac.m.output)!, /don't make a valid config \(config `inboxUrl` must be an https URL/);
   assert.ok(!existsSync(runnerConfig(mac.home)) && !existsSync(`${runnerConfig(mac.home)}.tmp`));
@@ -805,10 +805,10 @@ test('answers that make an invalid config save nothing and install nothing', asy
 
 test('a new Inbox without Wrangler installed asks for it instead of installing it', async () => {
   const mac = machine();
-  rmSync(join(mac.root, 'packages/delegator/node_modules'), { recursive: true });
+  rmSync(join(mac.root, 'packages/hopper/node_modules'), { recursive: true });
   answer(mac, ['y', 'n']);
   assert.equal(await mac.run(), 1);
-  assert.match(runnerLine(mac.m.output)!, /needs Wrangler\. Run: npm --prefix packages\/delegator ci --ignore-scripts/);
+  assert.match(runnerLine(mac.m.output)!, /needs Wrangler\. Run: npm --prefix packages\/hopper ci --ignore-scripts/);
   noRunnerChanges(mac);
 });
 
@@ -834,14 +834,14 @@ for (const [label, change, message] of [
   test(`${label} fails setup instead of reporting a working Runner`, async () => {
     const mac = machine();
     change(mac);
-    answer(mac, ['y', 'e', `${DEPLOYED.origin}/delegator`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
+    answer(mac, ['y', 'e', `${DEPLOYED.origin}/hopper`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS]);
     assert.equal(await mac.run(), 1);
     assert.match(mac.m.output.find((line) => /^runner: (installed|install failed)/.test(line))!, message);
     assert.ok(!mac.m.output.some((line) => /connected \(pid/.test(line)));
   });
 }
 
-const EXISTING_INBOX = ['y', 'e', `${DEPLOYED.origin}/delegator`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS];
+const EXISTING_INBOX = ['y', 'e', `${DEPLOYED.origin}/hopper`, BEARER, 'Factory laptop', ...RUNNER_ANSWERS];
 
 for (const [step, error] of [
   ['compile', 'swiftc failed'],
@@ -901,7 +901,7 @@ test('a pending install whose menu bar registration failed finishes it without r
   answer(mac, []);
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.match(runnerLine(mac.m.output.filter((line) => !line.includes('finishing')))!, /^runner: installed and connected \(pid 4242\)/);
-  const install = join(mac.root, 'packages/delegator/runner/launchd/install.sh');
+  const install = join(mac.root, 'packages/hopper/runner/launchd/install.sh');
   assert.deepEqual(touched(mac, calls), [`sh ${install} --enable-app-login`, `sh ${install} --enable-app-login`], 'only registers the menu bar app');
   assert.equal(mac.m.installs, 1);
   assert.ok(mac.m.menuLoaded && !existsSync(join(mac.home, PENDING)));
@@ -964,17 +964,17 @@ for (const [label, arrange] of [
   }],
   ['an update interrupted mid-swap', (mac: ReturnType<typeof machine>) => {
     installApp(mac.home);
-    renameSync(join(mac.home, 'Applications/Factory Runner.app'), join(mac.home, 'Applications/Factory Runner.app.previous'));
+    renameSync(join(mac.home, 'Applications/Factory Hopper.app'), join(mac.home, 'Applications/Factory Hopper.app.previous'));
   }],
 ] as const) test(`${label} takes the update path with no question and keeps its config`, async () => {
   const mac = machine();
   arrange(mac);
-  mkdirSync(join(mac.home, '.config/factory-delegator'), { recursive: true });
+  mkdirSync(join(mac.home, '.config/factory-hopper'), { recursive: true });
   writeFileSync(runnerConfig(mac.home), 'kept', { mode: 0o600 });
   answer(mac, []);
   await mac.run();
   assert.ok(!mac.m.questions.some(({ question }) => /Runner|Cloud Inbox/.test(question)));
-  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Runner.app.staged'))), 'stages an update');
+  assert.ok(mac.m.calls.some((call) => call.endsWith('install.sh --build-app ' + join(mac.home, 'Applications/Factory Hopper.app.staged'))), 'stages an update');
   assert.equal(mac.m.installs, 0, 'never runs the plain installer');
   assert.equal(readFileSync(runnerConfig(mac.home), 'utf8'), 'kept');
   assert.ok(!mac.m.calls.some((call) => call.startsWith('interact ')));
@@ -1120,7 +1120,7 @@ test('with nobody at the terminal, read roots are left alone', async () => {
 function stagedBuild(mac: ReturnType<typeof machine>, file: string, args: string[]) {
   mac.m.calls.push(`${file} ${args.join(' ')}`);
   for (const path of BUNDLED) {
-    const source = join(mac.root, 'packages/delegator', path);
+    const source = join(mac.root, 'packages/hopper', path);
     const target = join(args[2]!, 'Contents/Resources', path);
     mkdirSync(join(source, '..'), { recursive: true });
     mkdirSync(join(target, '..'), { recursive: true });
@@ -1147,8 +1147,8 @@ for (const outcome of ['success', 'reload failure', 'build failure', 'skipped'] 
     assert.ok(!mac.m.calls.some((call) => /^(pkill|open) /.test(call)), 'never uses pkill or open');
     const reload = mac.m.calls.filter((call) => call.endsWith('install.sh --reload-app'));
     assert.deepEqual(reload, outcome === 'build failure' || outcome === 'skipped' ? []
-      : [`sh ${join(mac.root, 'packages/delegator/runner/launchd/install.sh')} --reload-app`]);
-    assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Runner.app by hand.')), outcome === 'reload failure');
+      : [`sh ${join(mac.root, 'packages/hopper/runner/launchd/install.sh')} --reload-app`]);
+    assert.equal(mac.m.output.some((line) => line.includes('Open ~/Applications/Factory Hopper.app by hand.')), outcome === 'reload failure');
   });
 }
 

@@ -17,8 +17,8 @@ jobs:
         with:
           node-version: 26
       - run: npm ci --ignore-scripts
-        working-directory: packages/delegator
+        working-directory: packages/hopper
       - run: npm test
-        working-directory: packages/delegator
+        working-directory: packages/hopper
       - run: python3 packages/verifier/factory-verifier.test.py
       - run: node --test packages/verifier/autopilot.test.mjs

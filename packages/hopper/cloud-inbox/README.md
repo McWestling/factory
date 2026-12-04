@@ -8,7 +8,7 @@ The [Hopper guide](../README.md) covers Runner setup, recovery and security.
 
 Use Node.js 26. You need a Cloudflare account with Workers and SQLite-backed
 Durable Objects, plus a Linear workspace admin to create and authorize a private
-app. From `packages/delegator`:
+app. From `packages/hopper`:
 
 ```sh
 npm ci --ignore-scripts
@@ -55,7 +55,7 @@ deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- reconnect` starts browser approval again;
 `npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
 `npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
-from a JSON file, by default `~/.config/factory-delegator/config.json`, reading only
+from a JSON file, by default `~/.config/factory-hopper/config.json`, reading only
 their five keys; `npm run inbox -- settings show` prints the saved ones. The owner page
 edits them too; see [Edit settings on the page](#edit-settings-on-the-page).
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
@@ -69,7 +69,7 @@ bundle validation are in [Test locally](../README.md#test-locally); they need no
 Past log lines are kept in Cloudflare Workers Logs (**Workers & Pages** → the Worker →
 **Observability** → **Logs** in the Cloudflare dashboard: 3 days on Workers Free, 7 days on
 Workers Paid); an Inbox deployed before this change starts keeping them after
-`npm run inbox -- update`. Stream live lines with `npx wrangler tail` from `packages/delegator`
+`npm run inbox -- update`. Stream live lines with `npx wrangler tail` from `packages/hopper`
 (pass `--config .cloud-inbox.local.json.toml` when using setup's generated config). Query strings
 are redacted from Workers Logs, and Cloud Inbox's own log lines record ids, times and outcomes
 only, never secrets or payload bodies.
@@ -109,7 +109,7 @@ owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns i
 
 ## Sign in with WorkOS
 
-The owner page at `/delegator/` shows the saved pool settings, with an Edit link on each
+The owner page at `/hopper/` shows the saved pool settings, with an Edit link on each
 section that has a form (see [Edit settings on the page](#edit-settings-on-the-page)). Without
 WorkOS it asks for the owner password. With WorkOS, it offers a sign-in through
 WorkOS AuthKit, and anyone who finishes that sign-in is an owner: WorkOS decides who,
@@ -118,14 +118,14 @@ so keep self sign-up off and invite each person. Cloud Inbox keeps no list of pe
 1. In the WorkOS dashboard, create an environment for Cloud Inbox, separate from any
    product's, and turn on **AuthKit**.
 2. Turn **self sign-up off**, then invite each owner under **Users**.
-3. In the application's **Redirects**, add `https://<your-host>/delegator/auth/callback`
-   as a redirect URI and `https://<your-host>/delegator/` as the sign-out URI, for each
+3. In the application's **Redirects**, add `https://<your-host>/hopper/auth/callback`
+   as a redirect URI and `https://<your-host>/hopper/` as the sign-out URI, for each
    host that routes to the Worker (the `workers.dev` address and any custom domain). If
-   WorkOS asks for a sign-in endpoint, use `https://<your-host>/delegator/auth/signin`.
+   WorkOS asks for a sign-in endpoint, use `https://<your-host>/hopper/auth/signin`.
 4. Copy the API key (`sk_…`) and Client ID (`client_…`), then run
    `npm run inbox -- workos` and paste them; it reads both with hidden input and stores
    them as Worker secrets, never in the checkpoint.
-5. Open `https://<your-host>/delegator/` and sign in.
+5. Open `https://<your-host>/hopper/` and sign in.
 
 A sign-in sets an owner session: a cookie signed with a key derived from
 `ADMIN_SECRET`, holding only the WorkOS user id and an expiry 7 days out. It works on
@@ -136,7 +136,7 @@ everyone out. The `settings` commands keep using the owner password either way.
 ## Edit settings on the page
 
 The [owner page](#sign-in-with-workos) edits the pool settings too, one section at a time: each section with an
-**Edit** link opens a form at `/delegator/settings/<section>` (for now **Models**, **Who can
+**Edit** link opens a form at `/hopper/settings/<section>` (for now **Models**, **Who can
 delegate** and **Skill and planning repo**) that saves only that section. The form checks the whole
 document as `settings import` does, and a refused save changes nothing and keeps your edits.
 Every save bumps a settings version, and each form carries the version it loaded: a save
@@ -152,7 +152,7 @@ from Linear", and the section can't be edited until it does.
 
 ## Routes
 
-All routes are under `/delegator`. Owner routes require the Basic password or, with
+All routes are under `/hopper`. Owner routes require the Basic password or, with
 [WorkOS](#sign-in-with-workos) on, an owner session; Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
 accepts a viewer secret.
 

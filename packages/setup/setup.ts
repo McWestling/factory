@@ -7,8 +7,8 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs, promisify } from 'node:util';
-import { loadConfig } from '../delegator/runner/runner.ts';
-import { lastLine, outsideRunner, readJson, runnerPid, updateRunner, withLock, type Result, type UpkeepDeps } from '../delegator/upkeep.ts';
+import { loadConfig } from '../hopper/runner/runner.ts';
+import { lastLine, outsideRunner, readJson, runnerPid, updateRunner, withLock, type Result, type UpkeepDeps } from '../hopper/upkeep.ts';
 import { events, output, readRoots } from './read-roots.ts';
 
 export type SetupDeps = UpkeepDeps & {
@@ -60,10 +60,10 @@ async function prerequisites(deps: SetupDeps, agents: string[], app: boolean): P
   }
   if (app) {
     // A viewer-only app has neither a Runner agent nor a config, so only its Swift rebuild needs checking.
-    const runner = ['Library/LaunchAgents/com.mcwestling.factory-delegator.runner.plist', '.config/factory-delegator/config.json']
+    const runner = ['Library/LaunchAgents/com.mcwestling.factory-hopper.runner.plist', '.config/factory-hopper/config.json']
       .some((path) => existsSync(join(deps.home, path)));
     if (runner && !atLeast(deps.nodeVersion, 26)) problems.push(`The Factory Runner needs Node 26 to rebuild; this is Node ${deps.nodeVersion}.`);
-    if (!await has('swiftc', ['--version'])) problems.push('The Factory Runner app needs swiftc to rebuild. Run: xcode-select --install');
+    if (!await has('swiftc', ['--version'])) problems.push('The Factory Hopper app needs swiftc to rebuild. Run: xcode-select --install');
   }
   return problems;
 }
@@ -305,8 +305,8 @@ async function verify(deps: SetupDeps, name: string): Promise<Result> {
   }
 }
 
-const DELEGATOR = 'packages/delegator';
-const MENU_LABEL = 'com.mcwestling.factory-delegator.menubar';
+const HOPPER = 'packages/hopper';
+const MENU_LABEL = 'com.mcwestling.factory-hopper.menubar';
 /** In the state dir while a first Runner install hasn't yet proven it connects. */
 const PENDING = 'runner-install-pending';
 /** The Linear app name Cloud Inbox setup's prefilled registration gives a machine. */
@@ -314,8 +314,8 @@ const appName = (machine: string) => `Factory ${machine}`;
 
 /** Cloud Inbox's own guided setup, resumed from its checkpoint; returns this machine's connection or why it stopped. */
 async function provisionInbox(deps: SetupDeps, ask: NonNullable<SetupDeps['ask']>): Promise<Result | { url: string; secret: string; machine: string }> {
-  const cli = join(deps.root, DELEGATOR, 'cloud-inbox/setup.ts');
-  const read = () => readJson(join(deps.root, DELEGATOR, '.cloud-inbox.local.json')) ?? {};
+  const cli = join(deps.root, HOPPER, 'cloud-inbox/setup.ts');
+  const read = () => readJson(join(deps.root, HOPPER, '.cloud-inbox.local.json')) ?? {};
   const stopped = (step: string) => {
     const state = read();
     const done = [state.origin && 'Worker deployed', state.config && 'Linear app registered', state.uploaded && 'configuration uploaded'].filter(Boolean);
@@ -323,8 +323,8 @@ async function provisionInbox(deps: SetupDeps, ask: NonNullable<SetupDeps['ask']
       + 'Rerun npm run setup to pick up from there; it keeps the saved checkpoint and its secrets.' };
   };
   if (!read().uploaded) {
-    if (!existsSync(join(deps.root, DELEGATOR, 'node_modules/wrangler'))) {
-      return { ok: false, line: `runner: not installed. Cloud Inbox setup needs Wrangler. Run: npm --prefix ${DELEGATOR} ci --ignore-scripts, then rerun.` };
+    if (!existsSync(join(deps.root, HOPPER, 'node_modules/wrangler'))) {
+      return { ok: false, line: `runner: not installed. Cloud Inbox setup needs Wrangler. Run: npm --prefix ${HOPPER} ci --ignore-scripts, then rerun.` };
     }
     deps.print('Cloud Inbox needs a Cloudflare account with Workers and Durable Objects, and a Linear workspace admin to create a private app. Sign in to Cloudflare in your browser first.');
     if (!await deps.interact(deps.node, [cli, 'login'])) return stopped('sign-in');
@@ -338,7 +338,7 @@ async function provisionInbox(deps: SetupDeps, ask: NonNullable<SetupDeps['ask']
     } while (!await connected());
   }
   const state = read();
-  return { url: `${state.origin}/delegator`, secret: state.config?.machines?.[state.machine]?.bearerSecret, machine: appName(state.machine) };
+  return { url: `${state.origin}/hopper`, secret: state.config?.machines?.[state.machine]?.bearerSecret, machine: appName(state.machine) };
 }
 
 /** Waits for the newly installed Runner to start and reach Cloud Inbox, as launchd and its status.json report it. */
@@ -353,11 +353,11 @@ async function started(deps: SetupDeps, since: number): Promise<Result> {
     await deps.sleep(1000);
   }
   if (pid === 0) {
-    return { ok: false, line: 'runner: installed, but its launchd agent is loaded and not running after 60 s. Check ~/Library/Logs/factory-delegator/runner.log, '
+    return { ok: false, line: 'runner: installed, but its launchd agent is loaded and not running after 60 s. Check ~/Library/Logs/factory-hopper/runner.log, '
       + 'then rerun npm run setup to finish; it won\'t reinstall over a loaded Runner.' };
   }
-  return { ok: false, line: `runner: installed, but it didn't ${pid ? 'reach Cloud Inbox' : 'start'} within 60 s. Check ~/Library/Logs/factory-delegator/runner.log `
-    + 'and the config\'s inboxUrl and bearerSecret, then turn the Runner On in the Factory Runner menu.' };
+  return { ok: false, line: `runner: installed, but it didn't ${pid ? 'reach Cloud Inbox' : 'start'} within 60 s. Check ~/Library/Logs/factory-hopper/runner.log `
+    + 'and the config\'s inboxUrl and bearerSecret, then turn the Runner On in the Factory Hopper menu.' };
 }
 
 /** Offers a first Runner install: reuses a valid config or writes one for an existing or new Cloud Inbox, then proves it connects. */
@@ -376,17 +376,17 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
   ].filter(Boolean);
   if (missing.length) return stop(false, `${missing.join(' ')} Then rerun.`);
 
-  const path = join(deps.home, '.config/factory-delegator/config.json');
+  const path = join(deps.home, '.config/factory-hopper/config.json');
   if (!existsSync(path)) {
     if (!ask) return stop(false, 'Its config is missing. Rerun npm run setup at a terminal.');
     let inbox: Result | { url: string; secret: string; machine: string };
-    if (existsSync(join(deps.root, DELEGATOR, '.cloud-inbox.local.json'))) inbox = await provisionInbox(deps, ask);
+    if (existsSync(join(deps.root, HOPPER, '.cloud-inbox.local.json'))) inbox = await provisionInbox(deps, ask);
     else {
       const choice = (await ask('Cloud Inbox: use one you already run (e), or set up a new one in your Cloudflare account (n)? [e/n] ')).trim().toLowerCase();
       if (choice === 'n') inbox = await provisionInbox(deps, ask);
       else if (choice === 'e') {
         inbox = {
-          url: (await ask('Cloud Inbox URL, ending in /delegator: ')).trim(),
+          url: (await ask('Cloud Inbox URL, ending in /hopper: ')).trim(),
           secret: (await ask('This machine\'s bearer secret, from config.machines.<machine>.bearerSecret in the Inbox checkpoint: ', true)).trim(),
           machine: (await ask('This machine\'s Linear app name: ')).trim(),
         };
@@ -402,7 +402,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
       return stop(false, `The answers don't make a valid config (${(error as Error).message.replace(`${path}.tmp`, 'it')}). Nothing was saved; rerun to try again.`);
     }
     renameSync(`${path}.tmp`, path);
-    deps.print(`runner: saved its config to ${path}. Pool settings (who may delegate, models, levels) live in Cloud Inbox: from packages/delegator, upload them with npm run inbox -- settings import, and check them with npm run inbox -- settings show.`);
+    deps.print(`runner: saved its config to ${path}. Pool settings (who may delegate, models, levels) live in Cloud Inbox: from packages/hopper, upload them with npm run inbox -- settings import, and check them with npm run inbox -- settings show.`);
   }
   try { loadConfig(path); } catch (error) {
     return stop(false, `The existing config isn't valid (${(error as Error).message}). Fix it to match config.example.json, or move it aside, then rerun. Setup never overwrites it.`);
@@ -412,7 +412,7 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
   const since = Date.now();
   // The plain installer restarts a loaded Runner without draining it, so it runs only when launchd has none
   // loaded and no Runner reports from outside launchd; a Runner an earlier try left is only checked.
-  const install = join(deps.root, DELEGATOR, 'runner/launchd/install.sh');
+  const install = join(deps.root, HOPPER, 'runner/launchd/install.sh');
   if (await runnerPid(deps) === null) {
     const outside = outsideRunner(deps.stateDir);
     if (outside) return { ok: false, line: `runner: not finished. A Runner process (pid ${outside}) is running outside launchd. Stop it, then rerun to finish the install.` };
@@ -437,34 +437,34 @@ async function offerRunner(deps: SetupDeps): Promise<Result> {
 }
 
 /** The Keychain item the menu bar app reads on a Mac without a Runner. */
-const POOL_SERVICE = 'com.mcwestling.factory-delegator.pool';
+const POOL_SERVICE = 'com.mcwestling.factory-hopper.pool';
 
 /** Offers the menu bar app alone, showing the pool with a viewer secret kept in the Keychain. */
 async function offerViewer(deps: SetupDeps, ask: NonNullable<SetupDeps['ask']>): Promise<Result> {
   const stop = (ok: boolean, why: string) => ({ ok, line: `runner: not installed. ${why}` });
   if (!/^y/i.test((await ask('Install the menu bar app alone, to watch the pool of Runners from this Mac? [y/N] ')).trim())) return stop(true, 'You can install it on a later run.');
   if (!await deps.exec('swiftc', ['--version'], 30_000).then(() => true, () => false)) return stop(false, 'The menu bar app needs swiftc. Run: xcode-select --install, then rerun.');
-  const url = viewerUrl((await ask('Cloud Inbox URL, ending in /delegator: ')).trim());
-  if (!url) return stop(false, 'That isn\'t an https Cloud Inbox URL ending in /delegator, with no query, fragment or credentials. Nothing was saved; rerun to try again.');
+  const url = viewerUrl((await ask('Cloud Inbox URL, ending in /hopper: ')).trim());
+  if (!url) return stop(false, 'That isn\'t an https Cloud Inbox URL ending in /hopper, with no query, fragment or credentials. Nothing was saved; rerun to try again.');
   // Both go to `security` quoted on one line, so neither may hold quotes, backslashes or whitespace.
   const secret = (await ask('Viewer secret, from npm run inbox -- viewer <name>: ', true)).trim();
   if (!/^[^\s"\\]+$/.test(secret)) return stop(false, 'That viewer secret is empty or holds spaces, quotes or backslashes. Nothing was saved; rerun to try again.');
   try { await deps.keychain(url, secret); } catch (error) { return stop(false, `The Keychain didn't take the viewer secret (${lastLine(error)}).`); }
-  try { await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--app-only'], 600_000); } catch (error) {
-    return stop(false, `The viewer secret is in the Keychain, but the menu bar app didn't install (${lastLine(error)}). Fix that, then run sh ${DELEGATOR}/runner/launchd/install.sh --app-only.`);
+  try { await deps.exec('sh', [join(deps.root, HOPPER, 'runner/launchd/install.sh'), '--app-only'], 600_000); } catch (error) {
+    return stop(false, `The viewer secret is in the Keychain, but the menu bar app didn't install (${lastLine(error)}). Fix that, then run sh ${HOPPER}/runner/launchd/install.sh --app-only.`);
   }
   return stop(true, `The menu bar app is installed alone and shows the pool from ${url}.`);
 }
 
 /**
- * The Cloud Inbox URL the menu bar app appends `pool` to, or null. Its path must be exactly `/delegator`:
+ * The Cloud Inbox URL the menu bar app appends `pool` to, or null. Its path must be exactly `/hopper`:
  * a query or fragment would move that path, and credentials have no place in a Keychain comment.
  */
 export function viewerUrl(input: string): string | null {
   let url: URL;
   try { url = new URL(input); } catch { return null; }
   if (/[\s"\\]/.test(input) || url.protocol !== 'https:' || url.username || url.password
-    || url.search || url.hash || input.includes('?') || input.includes('#') || url.pathname !== '/delegator') return null;
+    || url.search || url.hash || input.includes('?') || input.includes('#') || url.pathname !== '/hopper') return null;
   return `${url.origin}${url.pathname}`;
 }
 
@@ -479,11 +479,11 @@ export const keychain: SetupDeps['keychain'] = (url, secret) => new Promise((don
 });
 
 async function relaunchMenu(deps: SetupDeps) {
-  if (!existsSync(join(deps.home, 'Applications/Factory Runner.app'))) return;
+  if (!existsSync(join(deps.home, 'Applications/Factory Hopper.app'))) return;
   try {
-    await deps.exec('sh', [join(deps.root, DELEGATOR, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
+    await deps.exec('sh', [join(deps.root, HOPPER, 'runner/launchd/install.sh'), '--reload-app'], 60_000);
   } catch {
-    deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Runner.app by hand.');
+    deps.print('menu bar: could not relaunch. Open ~/Applications/Factory Hopper.app by hand.');
   }
 }
 
@@ -506,7 +506,7 @@ export async function setup(deps: SetupDeps): Promise<number> {
     // A `.previous` bundle alone is an update interrupted mid-swap, which the updater restores.
     // A pending first install isn't an installation yet, whatever it left behind; offerRunner finishes it.
     const runner = !existsSync(join(deps.stateDir, PENDING))
-      && ['Factory Runner.app', 'Factory Runner.app.previous'].some((app) => existsSync(join(deps.home, 'Applications', app)));
+      && ['Factory Hopper.app', 'Factory Hopper.app.previous'].some((app) => existsSync(join(deps.home, 'Applications', app)));
     const problems = found.length ? await prerequisites(deps, found, runner)
       : ['No agent CLI found. Install Claude Code (claude), Codex (codex) or Antigravity (agy), then rerun.'];
     if (problems.length) {

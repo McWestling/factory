@@ -5,9 +5,9 @@
 	<key>CFBundleExecutable</key>
 	<string>FactoryRunnerMenuBar</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.mcwestling.factory-delegator.menubar</string>
+	<string>com.mcwestling.factory-hopper.menubar</string>
 	<key>CFBundleName</key>
-	<string>Factory Runner</string>
+	<string>Factory Hopper</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>LSMinimumSystemVersion</key>

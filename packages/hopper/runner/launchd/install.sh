@@ -1,15 +1,15 @@
 #!/bin/sh
 set -eu
 
-label=com.mcwestling.factory-delegator.runner
-menu_label=com.mcwestling.factory-delegator.menubar
+label=com.mcwestling.factory-hopper.runner
+menu_label=com.mcwestling.factory-hopper.menubar
 domain="gui/$(id -u)"
-config="${HOME:?HOME must be set}/.config/factory-delegator/config.json"
+config="${HOME:?HOME must be set}/.config/factory-hopper/config.json"
 agents="$HOME/Library/LaunchAgents"
 plist="$agents/$label.plist"
 menu_plist="$agents/$menu_label.plist"
-app="$HOME/Applications/Factory Runner.app"
-log_dir="$HOME/Library/Logs/factory-delegator"
+app="$HOME/Applications/Factory Hopper.app"
+log_dir="$HOME/Library/Logs/factory-hopper"
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 package_dir=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 runner="$app/Contents/Resources/runner/runner.ts"

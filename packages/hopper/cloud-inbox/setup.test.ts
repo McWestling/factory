@@ -48,7 +48,7 @@ test('setup resumes an interrupted registration and reruns without changing cred
     assert.deepEqual(manifest.searchParams.getAll('webhook.resourceTypes'), ['AgentSessionEvent', 'Attachment', 'AppUserNotification']);
     assert.equal(manifest.searchParams.get('webhook.enabled'), 'true');
     assert.equal(manifest.searchParams.get('oauth.client_name'), 'Hopper');
-    assert.equal(manifest.searchParams.get('oauth.redirect_uris'), 'https://factory-cloud-inbox.example.workers.dev/delegator/callback');
+    assert.equal(manifest.searchParams.get('oauth.redirect_uris'), 'https://factory-cloud-inbox.example.workers.dev/hopper/callback');
     const toml = await readFile(`${file}.toml`, 'utf8');
     assert.match(toml, /^\[observability\]\nenabled = true\nredact_query_string = true$/m);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -284,10 +284,10 @@ test('settings import uploads only the five pool settings from a Runner config, 
 
     await assert.rejects(poolSettings(file, ['show'], say, request), /No pool settings saved yet\. Run settings import/);
     const runner = join(dir, 'config.json');
-    await writeFile(runner, JSON.stringify({ inboxUrl: 'https://inbox.example/delegator', bearerSecret: 'bearer-private', machine: 'Factory mac', ...pool }));
+    await writeFile(runner, JSON.stringify({ inboxUrl: 'https://inbox.example/hopper', bearerSecret: 'bearer-private', machine: 'Factory mac', ...pool }));
     await poolSettings(file, ['import', runner], say, request);
     assert.deepEqual(saved, pool);
-    assert.ok(sent.every((line) => line.includes('https://factory-cloud-inbox.example.workers.dev/delegator/settings') && !line.includes('bearer-private')));
+    assert.ok(sent.every((line) => line.includes('https://factory-cloud-inbox.example.workers.dev/hopper/settings') && !line.includes('bearer-private')));
     said.length = 0;
     await poolSettings(file, ['show'], say, request);
     assert.deepEqual(JSON.parse(said.join('\n')), pool);
