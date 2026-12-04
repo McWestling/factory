@@ -53,7 +53,7 @@ The signed cookie Cloud Inbox sets when someone finishes the optional WorkOS sig
 _Avoid_: login, admin session
 
 **Pool settings**:
-The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill` and `refineRepo`. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
+The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill`, `refineRepo` and `fableCheck`. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
 _Avoid_: Runner config, model routing
 
 **Refine launch**:
