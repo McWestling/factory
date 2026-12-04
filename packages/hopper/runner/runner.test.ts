@@ -548,7 +548,7 @@ for (const [label, settings] of [
   test(`a claimed wayfinder task with ${label} in its claim settings is refused and launches nothing`, async () => {
     const f = await refineFakes();
     assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...refinePool, ...settings } }), 'refused-refinement');
-    assert.deepEqual(f.updates, [['error', 'Refinement is off, or `refineRepo` is unset, in the pool settings; delegate again to retry.']]);
+    assert.deepEqual(f.updates, [['error', 'Refinement is off in the pool settings; delegate again to retry.']]);
     assert.deepEqual(f.requests.slice(-2), ['POST /jobs/session-1/updates', 'POST /jobs/session-1/failed']);
     assert.deepEqual(f.argv, []);
   });
