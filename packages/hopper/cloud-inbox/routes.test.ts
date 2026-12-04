@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { AppAuth, type Config, type Storage } from './auth.ts';
-import { DELEGATION_WAIT_MS, JobQueue, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
+import { DELEGATION_WAIT_MS, JobQueue, LABELS, MAX_UPDATE_CHARS, MESSAGES, type Sql } from './queue.ts';
 import { handleRunner, handleSettings, handleWebhook, MAX_WEBHOOK_BYTES, underBasePath, type Inbox } from './routes.ts';
 import { handlePage, handleSectionPage } from './page.ts';
 import { CONTRACT_VERSION } from '../contract.ts';
@@ -66,7 +66,10 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
   const requests: { query: string; variables: Record<string, any> }[] = [];
   const linear = { github: (_url: string, _init?: RequestInit): Response | Promise<Response> => Response.json({
     base: { repo: { full_name: 'owner/repo' } }, head: { ref: 'launch-branch', repo: { full_name: 'owner/repo' } },
-  }), failNext: 0, refreshFails: false, attempts: 0, hold, world, requests, answer: (q: string, v: Record<string, any>) => answer(world, q, v) };
+  }),
+  // Answers the label read of a `created` webhook or opened session, apart from `failNext`, `hold()` and `attempts`.
+  labels: (query: string, variables: Record<string, any>): Response | Promise<Response> => Response.json({ data: answer(world, query, variables) }),
+  failNext: 0, refreshFails: false, attempts: 0, hold, world, requests, answer: (q: string, v: Record<string, any>) => answer(world, q, v) };
   let held: { reached: () => void; released: Promise<void> } | undefined;
   function hold() {
     let release!: () => void;
@@ -77,6 +80,10 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
     return { waiting, release };
   }
   const fetchFn: typeof fetch = async (input, init) => {
+    if (String(input) === 'https://api.linear.app/graphql') {
+      const { query, variables } = JSON.parse(String(init?.body));
+      if (query === LABELS) return linear.labels(query, variables);
+    }
     const pause = held;
     held = undefined;
     if (pause) {
@@ -214,6 +221,7 @@ function fakeWorld() {
       { id: 'label-orca-other-team', name: 'Orca', team: { id: 'team-other' }, parent: null },
       { id: 'label-claude', name: 'Claude', team: null, parent: { id: 'group-dispatch' } },
       { id: 'label-factory', name: 'Factory', team: null, parent: null },
+      { id: 'label-wayfinder', name: 'wayfinder:research', team: null, parent: null },
     ],
     users: [
       { id: 'user-example', name: 'Example Person', email: 'person@example.com', active: true },
@@ -241,6 +249,9 @@ function answer(world: World, query: string, variables: Record<string, any>) {
     return { agentSessionCreateOnIssue: { success: true, agentSession: { id } } };
   }
   const issue = world.issues[variables.issue]!;
+  if (query.includes('labels') && !query.includes('delegate')) {
+    return { issue: { labels: { nodes: issue.labelIds.map((id) => ({ name: world.labels.find((l) => l.id === id)!.name })) } } };
+  }
   const session = (world.sessions[variables.session] ??= { creatorId: 'user-creator', status: 'active', links: [] });
   const state = () => world.states.find((s) => s.id === issue.stateId)!;
   if (query.includes('issueUpdate')) {
@@ -1239,8 +1250,9 @@ test('a failed queued thought is not retried once the runner claims and fails th
 
 test('a claim during the token refresh cancels the queued thought before it is sent', async () => {
   const { send, runner, flush, linear, posts, rows, clock, data, createdPayload } = setup();
-  (data.get('token') as { expiresAt: number }).expiresAt = clock.now + 1000;
   await send(createdPayload('session-1'));
+  // Expires after the webhook's label read, so the queued thought's send refreshes it.
+  (data.get('token') as { expiresAt: number }).expiresAt = clock.now + 1000;
   const { waiting, release } = linear.hold();
   const delivering = flush();
   await waiting; // Linear holds the token refresh.
@@ -1986,8 +1998,8 @@ for (const [label, settle] of [
 
 test('a row cancelled in flight neither deletes nor blocks newer activity', async () => {
   const h = setup();
-  (h.data.get('token') as { expiresAt: number }).expiresAt = h.clock.now + 1000;
   await h.send(h.createdPayload('session-1'));
+  (h.data.get('token') as { expiresAt: number }).expiresAt = h.clock.now + 1000;
   const { waiting, release } = h.linear.hold();
   const delivering = h.flush();
   await waiting; // Linear holds the token refresh for the queued thought.
@@ -3010,4 +3022,121 @@ test('names and emails from Linear are escaped on the summary and the form', asy
     assert.doesNotMatch(page, /<script|<b>/);
     assert.match(page, /&lt;script&gt;x&lt;\/script&gt; &lt;&quot;&gt;&lt;b&gt;@example\.com&gt;/);
   }
+});
+
+// The Closeouts and Refinement switches.
+
+const kinds = (h: Harness) => h.sql.exec('SELECT id, kind FROM jobs ORDER BY rowid').toArray().map((row) => ({ ...row }));
+const decisionTicket = (h: Harness, issueId = 'issue-1') => { h.linear.world.issues[issueId]!.labelIds.push('label-wayfinder'); };
+const claimKinds = async (h: Harness, query = '?kinds=delegation,closeout,refinement') => {
+  const res = await h.runner('POST', `/jobs/claim${query}`);
+  return res.status === 204 ? undefined : (await res.json() as { sessionId: string }).sessionId;
+};
+
+test('a created webhook for an issue with a wayfinder: label queues a refinement job; without one, a delegation', async () => {
+  const h = setup();
+  decisionTicket(h);
+  await h.created('session-1');
+  await h.created('session-2', 'issue-2');
+  assert.deepEqual(kinds(h), [{ id: 'session-1', kind: 'refinement' }, { id: 'session-2', kind: 'delegation' }]);
+  assert.deepEqual(sent(h.posts).map(([session, type]) => [session, type]), [['session-1', 'thought'], ['session-2', 'thought']]);
+});
+
+test('a created webhook whose label read fails queues a plain delegation', async () => {
+  const h = setup();
+  decisionTicket(h);
+  h.linear.labels = () => new Response(null, { status: 503 });
+  assert.equal((await h.created('session-1')).status, 200);
+  assert.deepEqual(kinds(h), [{ id: 'session-1', kind: 'delegation' }]);
+});
+
+test('a created webhook whose label read hangs still answers in time, and queues a plain delegation', async (t) => {
+  const h = setup();
+  decisionTicket(h);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reached!: () => void;
+  const waiting = new Promise<void>((resolve) => { reached = resolve; });
+  h.linear.labels = () => { reached(); return new Promise<Response>(() => {}); };
+  const answered = h.send(h.createdPayload('session-1'));
+  await waiting;
+  t.mock.timers.tick(2_000);
+  assert.equal((await answered).status, 200);
+  assert.deepEqual(kinds(h), [{ id: 'session-1', kind: 'delegation' }]);
+});
+
+test('a delegation notification on a decision ticket queues a refinement job', async () => {
+  const h = setup();
+  decisionTicket(h);
+  await delegatedAgain(h);
+  assert.deepEqual(kinds(h), [{ id: 'session-created-1', kind: 'refinement' }]);
+});
+
+test('with closeouts off, a claim hands out no closeout job, and hands it out once closeouts are back on', async () => {
+  const h = await launchedJob();
+  await h.deliver(mergedPayload());
+  await h.inbox().saveSettings({ ...SETTINGS, closeouts: false });
+  assert.equal(await claimKinds(h), undefined);
+  assert.deepEqual(closeouts(h).map((job) => job.state), ['queued']);
+  await h.inbox().saveSettings({ ...SETTINGS, closeouts: true });
+  assert.equal(await claimKinds(h), 'session-created-1');
+});
+
+for (const [label, settings] of [
+  ['refinement off', { ...SETTINGS, refineRepo: 'owner/planning', refinement: false }],
+  ['refineRepo unset', { ...SETTINGS, refinement: true }],
+] as [string, PoolSettings][]) {
+  test(`with ${label}, a claim hands out no refinement job but still hands out delegations`, async () => {
+    const h = setup(undefined, undefined, settings);
+    decisionTicket(h);
+    await h.created('session-1');
+    await h.created('session-2', 'issue-2');
+    assert.equal(await claimKinds(h), 'session-2');
+    assert.equal(await claimKinds(h), undefined);
+    assert.deepEqual(h.rows().jobs.map((job) => job.state), ['queued', 'claimed']);
+    await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
+    assert.equal(await claimKinds(h), 'session-1');
+  });
+}
+
+test('a Runner that asks only for delegations gets no refinement job, and the pool counts it as waiting', async () => {
+  const h = setup(undefined, undefined, { ...SETTINGS, refineRepo: 'owner/planning' });
+  decisionTicket(h);
+  await h.created('session-1');
+  assert.equal(await claimKinds(h, '?kinds=delegation,closeout'), undefined);
+  assert.equal((await h.inbox().pool([])).queueDepth, 1);
+  assert.equal(await claimKinds(h), 'session-1');
+});
+
+test('a claimed refinement job is unaffected by Refinement turning off', async () => {
+  const h = setup(undefined, undefined, { ...SETTINGS, refineRepo: 'owner/planning' });
+  decisionTicket(h);
+  await h.created('session-1');
+  const res = await h.runner('POST', '/jobs/claim?kinds=refinement');
+  const { claimId } = await res.json() as { claimId: string };
+  await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning', refinement: false });
+  assert.equal((await h.runner('POST', `/jobs/session-1/launched?claimId=${claimId}`)).status, 204);
+  assert.deepEqual(h.rows().jobs.map((job) => job.state), ['launched']);
+});
+
+test('a Refinement job whose label went before launch gets its closeout when its PR merges', async (t) => {
+  const h = setup();
+  decisionTicket(h);
+  await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
+  await h.created('session-1');
+  const res = await h.runner('POST', '/jobs/claim?kinds=refinement');
+  const { claimId } = await res.json() as { claimId: string };
+  assert.equal((await h.runner('POST', `/jobs/session-1/launched?claimId=${claimId}`, BEARER, LAUNCH)).status, 204);
+  await h.flush();
+  const lines = webhookLog(t);
+  await h.deliver(mergedPayload());
+  assert.deepEqual(lines().map((line) => line.outcome), ['queued']);
+});
+
+test('a claim carries the settings it was filtered with', async () => {
+  const h = setup();
+  decisionTicket(h);
+  await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
+  await h.created('session-1');
+  const job = await h.inbox().claim('example-machine', ['refinement']);
+  assert.equal(job?.settings.refineRepo, 'owner/planning');
 });

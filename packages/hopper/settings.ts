@@ -10,12 +10,16 @@ export type PoolSettings = {
   models: Readonly<Record<string, ModelSettings>>;
   levels: Readonly<Record<Level, string>>;
   skill: string;
-  /** The planning repo (`owner/name`) every refine launch runs in. */
+  /** The planning repo (`owner/name`) every Refinement job runs in. Refinement jobs wait while it's unset. */
   refineRepo?: string;
-  /** Refine launches use `model` (the Fable entry) instead of `levels.deep` while Fable has usage left. Other keys pass through. */
+  /** Refinement jobs use `model` (the Fable entry) instead of `levels.deep` while Fable has usage left. Other keys pass through. */
   fableCheck?: Readonly<{ model: string } & Record<string, unknown>>;
+  /** Off: Cloud Inbox hands out no closeout jobs, which wait in the queue. Missing means on. */
+  closeouts?: boolean;
+  /** Off: Cloud Inbox hands out no Refinement jobs, which wait in the queue. Missing means on. */
+  refinement?: boolean;
 };
-export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck'] as const;
+export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck', 'closeouts', 'refinement'] as const;
 
 // Flag-like or shell-like values never reach argv, even though there's no shell.
 const ARG = /^[\w.:]+[\w.:-]*$/;
@@ -39,7 +43,7 @@ export function parseSettings(raw: unknown): PoolSettings {
   const fail = (key: string, expected: string): never => {
     throw new SettingsError(`setting \`${key}\` must be ${expected}`, key);
   };
-  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck } = raw;
+  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck, closeouts, refinement } = raw;
   if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
     fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
   }
@@ -65,6 +69,8 @@ export function parseSettings(raw: unknown): PoolSettings {
     const { model } = fableCheck as Record<string, unknown>;
     if (typeof model !== 'string' || !Object.hasOwn(models as object, model)) fail('fableCheck.model', 'a configured model name');
   }
+  if (closeouts !== undefined && typeof closeouts !== 'boolean') fail('closeouts', 'true or false');
+  if (refinement !== undefined && typeof refinement !== 'boolean') fail('refinement', 'true or false');
   return {
     allowedCreatorIds: allowedCreatorIds as string[],
     models: models as Record<string, ModelSettings>,
@@ -72,5 +78,14 @@ export function parseSettings(raw: unknown): PoolSettings {
     skill: skill as string,
     ...(refineRepo === undefined ? {} : { refineRepo: refineRepo as string }),
     ...(fableCheck === undefined ? {} : { fableCheck: fableCheck as { model: string } }),
+    ...(closeouts === undefined ? {} : { closeouts: closeouts as boolean }),
+    ...(refinement === undefined ? {} : { refinement: refinement as boolean }),
   };
+}
+
+/** Whether a claim may hand out a job of `kind` under these settings. A Refinement job also needs `refineRepo`. */
+export function kindAllowed(settings: PoolSettings | null, kind: string): boolean {
+  if (kind === 'closeout') return settings?.closeouts !== false;
+  if (kind === 'refinement') return settings?.refinement !== false && Boolean(settings?.refineRepo);
+  return true;
 }

@@ -541,6 +541,19 @@ test('a refine launch still honours a model pin', async () => {
   assert.ok(args.includes(`--prompt=/do-refine ABC-123\n${attended}`));
 });
 
+for (const [label, settings] of [
+  ['Refinement off', { refinement: false }],
+  ['no refineRepo', { refineRepo: undefined }],
+] as [string, Partial<PoolSettings>][]) {
+  test(`a claimed wayfinder task with ${label} in its claim settings is refused and launches nothing`, async () => {
+    const f = await refineFakes();
+    assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...refinePool, ...settings } }), 'refused-refinement');
+    assert.deepEqual(f.updates, [['error', 'Refinement is off in the pool settings; delegate again to retry.']]);
+    assert.deepEqual(f.requests.slice(-2), ['POST /jobs/session-1/updates', 'POST /jobs/session-1/failed']);
+    assert.deepEqual(f.argv, []);
+  });
+}
+
 const fablePool: PoolSettings = { ...refinePool, fableCheck: { model: 'Claude Opus 5.5' } };
 const usage = (claude: Record<string, unknown> = {}) => JSON.stringify({ ok: true, result: { rateLimits: { claude: {
   session: { usedPercent: 10 }, weekly: { usedPercent: 20 }, fableWeekly: { usedPercent: 89.9 },
@@ -636,15 +649,6 @@ test('a launch whose thought was lost keeps its Fable note for the retry', async
   assert.equal(saved.note, 'Fable out of usage (session 95%).');
 });
 
-test('a refine launch without refineRepo set is refused, naming the key', async () => {
-  const f = await refineFakes();
-  assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...refinePool, refineRepo: undefined } }), 'refused-refineRepo');
-  assert.equal(f.updates.length, 1);
-  assert.equal(f.updates[0]![0], 'error');
-  assert.match(f.updates[0]![1], /`refineRepo`/);
-  assert.deepEqual(f.requests.slice(-2), ['POST /jobs/session-1/updates', 'POST /jobs/session-1/failed']);
-  assert.deepEqual(f.argv, []);
-});
 
 test('a refine launch posts its response after reporting launched, and is never watched', async () => {
   const f = await refineFakes();
@@ -1930,14 +1934,14 @@ const closeoutArgv = (agent: string, model: string, effort: string, prefix: stri
   '--worktree', 'path:/worktrees/abc-123', '--model', model, '--effort', effort,
   '--prompt', `${prefix}do-closeout ABC-123\nDelegated run: nobody is watching this session.`, '--json'];
 
-test('the Runner claims closeout jobs as well as delegations', async () => {
+test('the Runner claims every kind it can run, and leaves the switches to Cloud Inbox', async () => {
   const f = await fakes();
   const urls: string[] = [];
   const fetch = f.deps.fetch;
   f.deps.fetch = async (input, init) => { urls.push(String(input)); return fetch(input, init); };
   await poll(config, f.deps);
   const claimUrl = new URL(urls.find((url) => url.includes('/jobs/claim'))!);
-  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout');
+  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout,refinement');
 });
 
 test('a closeout with its worktree launches do-closeout there with the standard model, responds and is never watched', async () => {

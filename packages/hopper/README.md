@@ -135,8 +135,10 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
 | `levels` | A configured model name for each of `light`, `standard` and `deep`. |
 | `skill` | Skill to launch; defaults to `do-implement`. |
-| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`; remove it to refuse them. |
-| `fableCheck` | Optional `{ "model": "<models key>" }`. Refine launches without a matched pin use that model instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refine launches](../../docs/issue-format.md#refine-launches). |
+| `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
+| `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
+| `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
+| `fableCheck` | Optional `{ "model": "<models key>" }`. Refinement jobs without a matched pin use that model instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
 
@@ -158,6 +160,11 @@ in Linear. See the [issue format](../../docs/issue-format.md).
 
 Closeouts use the standard level and Refinement the deep one. To change models,
 edit the file and run `settings import` again.
+
+Cloud Inbox applies the two switches when a Runner claims: a switched-off kind's jobs
+keep Linear's "Queued" thought and run once it's back on. A job already claimed or
+launched carries on. A Runner older than the switches doesn't claim Refinement jobs,
+so decision tickets wait until it updates itself after the deploy.
 
 ### Automated closeout
 

@@ -20,6 +20,12 @@ test('valid settings come back with only the known keys, and the skill defaults 
   assert.equal(parseSettings({ ...valid, skill: undefined }).skill, 'do-implement');
 });
 
+test('the Closeouts and Refinement switches are kept as saved, and missing means on', () => {
+  assert.deepEqual(parseSettings({ ...valid, closeouts: false, refinement: true }), { ...valid, closeouts: false, refinement: true });
+  const parsed = parseSettings(valid);
+  assert.ok(!('closeouts' in parsed) && !('refinement' in parsed));
+});
+
 test('the example is valid once its placeholders are filled, with one model at two efforts, and has every key', () => {
   const text = readFileSync(new URL('./settings.example.json', import.meta.url), 'utf8');
   assert.deepEqual(Object.keys(JSON.parse(text)).sort(), [...SETTING_KEYS].sort());
@@ -41,6 +47,8 @@ const bad: [string, unknown, string][] = [
   ['a level naming an inherited property', { ...valid, levels: { ...valid.levels, light: 'toString' } }, 'levels.light'],
   ['a bad skill', { ...valid, skill: 'Do Implement' }, 'skill'],
   ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }, 'refineRepo'],
+  ['a non-boolean closeouts', { ...valid, closeouts: 'off' }, 'closeouts'],
+  ['a non-boolean refinement', { ...valid, refinement: 0 }, 'refinement'],
   ['a fableCheck that is not an object', { ...valid, fableCheck: 'Claude Opus 5.5' }, 'fableCheck'],
   ['a fableCheck without a model', { ...valid, fableCheck: {} }, 'fableCheck.model'],
   ['a fableCheck naming an unknown model', { ...valid, fableCheck: { model: 'unknown-model' } }, 'fableCheck.model'],

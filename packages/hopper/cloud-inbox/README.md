@@ -171,7 +171,7 @@ accepts a viewer secret.
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
 | `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
 | `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
-| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes, with the pool settings as `settings`; `?kinds=closeout` claims a [closeout job](#closeout-jobs) instead, `?kinds=delegation,closeout` either; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
+| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes, with the pool settings as `settings`; `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs. |
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters). |
@@ -211,12 +211,28 @@ page asks for it. An app registered before this must have it switched on by hand
 open the app in Linear's API settings, tick Inbox notifications under its webhook
 events, and save. Without it, delegating again does nothing.
 
+### Job kinds
+
+Every job has a kind. A delegation is a `delegation` job, unless its issue has a label
+starting with `wayfinder:`: then it's a `refinement` job, which the Runner gives to
+`do-refine`. Cloud Inbox reads the issue's labels when it queues the job, giving the read
+two seconds so the webhook still answers in time; a read that fails or runs late queues a
+plain delegation. Labels that change after that don't change the kind. Cloud Inbox
+queues `closeout` jobs itself, as below.
+
+A claim names the kinds it takes, and absent or unknown kinds mean `delegation`, so older
+Runners never see the newer kinds. On top of that, the pool settings withhold a kind:
+no `closeout` job while `closeouts` is `false`, and no `refinement` job while
+`refinement` is `false` or `refineRepo` is unset. Withheld jobs keep waiting and are
+handed out once the setting allows them, though a closeout still expires after 30 days;
+a job already claimed or launched is unaffected.
+
 ### Closeout jobs
 
 When a PR the Runner launched merges, Cloud Inbox queues a closeout job for the
 machine that launched it. It acts only on an `Attachment` update that moves a PR to
 `merged`, and only when the issue's newest launch that no newer delegation replaced
-recorded that PR's repo (case-insensitive) and head branch. A refine launch records
+recorded that PR's repo (case-insensitive) and head branch. A Refinement job records
 neither, so it never matches. Each launch queues one closeout at most, so replays and
 `closed` → `open` → `merged` flips add nothing. Each `Attachment` event is logged as
 `queued`, `no-match`, `duplicate` or `ignored`.
@@ -252,7 +268,7 @@ closeout is still waiting on the create, the session becomes the closeout job.
 Each Runner poll sends its `status.json` to `PUT /pool/snapshot`, plus once when a
 job's issue is read. Cloud Inbox keeps only each machine's latest snapshot. A machine
 is offline after 5 minutes unseen, so a long job can show offline until it ends.
-`queueDepth` counts issues waiting to be claimed, expired leases included. Closeout jobs wait for their own machine, so they don't count.
+`queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Closeout jobs wait for their own machine, so they don't count.
 
 A Runner sends one report at a time and keeps only the newest waiting. Ordering is
 best effort within one process: a report the Runner timed out on, or a second Runner

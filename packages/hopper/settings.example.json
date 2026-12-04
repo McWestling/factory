@@ -13,5 +13,7 @@
   },
   "skill": "do-implement",
   "refineRepo": "<owner>/<planning-repo>",
+  "closeouts": true,
+  "refinement": true,
   "fableCheck": { "model": "Claude Fable 5.2" }
 }
