@@ -1,21 +1,23 @@
 // The full check: every test in the repo. Run `npm test` from the root before every push; CI runs the same.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 
 const root = `${import.meta.dirname}/..`;
 const has = (bin: string) => spawnSync('sh', ['-c', `command -v ${bin}`]).status === 0;
-const python = process.env.PYTHON ?? 'python3';
-
 if (!existsSync(`${root}/packages/hopper/node_modules/.bin/tsc`)) {
   console.error('Missing dependencies: run scripts/setup first.');
   process.exit(1);
 }
-const [major, minor] = execFileSync(python, ['-c', 'import sys; print(*sys.version_info[:2])'], { encoding: 'utf8' }).trim().split(' ').map(Number);
-if (major < 3 || (major === 3 && minor < 11)) {
-  console.error(`${python} is ${major}.${minor}; the Verifier tests need 3.11 or newer. Point PYTHON at one, e.g. PYTHON=/opt/homebrew/bin/python3 npm test.`);
+// The Verifier tests need Python 3.11+, and macOS's own python3 is older: take the first new enough one.
+const recent = (bin: string) => spawnSync(bin, ['-c', 'import sys; sys.exit(sys.version_info < (3, 11))']).status === 0;
+const candidates = [process.env.PYTHON ?? 'python3', 'python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'];
+const python = candidates.find(recent);
+if (!python) {
+  console.error(`No Python 3.11 or newer found (tried ${candidates.join(', ')}). Install one, or point PYTHON at it.`);
   process.exit(1);
 }
+process.env.PYTHON = python; // the conventions test reads it too
 
 const mac = platform() === 'darwin';
 const suites: [string, string[], string?][] = [

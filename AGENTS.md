@@ -15,3 +15,7 @@ Write scripts in TypeScript by default, run directly with Node (no build step). 
 ## Checks
 
 `npm test` is the full check. Run it before every push.
+
+## Public page
+
+mcwestling.com republishes [`docs/public-page/`](docs/public-page/README.md). Update it when a change alters what Factory does or who it's for.
