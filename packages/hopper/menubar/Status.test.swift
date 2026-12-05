@@ -17,13 +17,13 @@ enum StatusCheck {
         }
         let idle = #"{"version":1,"updatedAt":"2026-01-15T08:00:00Z","inbox":{"status":"ok","lastOkAt":"2026-01-15T08:00:00Z"},"paused":false,"current":null,"watching":[],"lastError":null,"recent":[]}"#
         assert(line(idle) == "Runner ready")
-        assert(line(idle.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"DO-1535\",\"sessionId\":\"s1\"}")) == "Working on DO-1535")
-        assert(line(idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[{\"identifier\":\"DO-1535\",\"since\":\"2026-01-15T07:00:00Z\"}]")) == "Waiting for a PR")
+        assert(line(idle.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"ABC-123\",\"sessionId\":\"s1\"}")) == "Working on ABC-123")
+        assert(line(idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[{\"identifier\":\"ABC-123\",\"since\":\"2026-01-15T07:00:00Z\"}]")) == "Waiting for a PR")
         let off = idle.replacingOccurrences(of: "\"paused\":false", with: "\"paused\":true")
         assert(line(off) == "Off")
-        assert(line(off.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"DO-1535\",\"sessionId\":\"s1\"}")) == "Turning off after the current job")
+        assert(line(off.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"ABC-123\",\"sessionId\":\"s1\"}")) == "Turning off after the current job")
         assert(line(idle.replacingOccurrences(of: "\"status\":\"ok\"", with: "\"status\":\"unreachable\"")) == "Can't reach Cloud Inbox")
-        assert(line(idle.replacingOccurrences(of: "\"lastError\":null", with: "\"lastError\":{\"identifier\":\"DO-1535\",\"outcome\":\"failed\",\"time\":\"2026-01-15T08:00:00Z\"}")) == "Last job failed")
+        assert(line(idle.replacingOccurrences(of: "\"lastError\":null", with: "\"lastError\":{\"identifier\":\"ABC-123\",\"outcome\":\"failed\",\"time\":\"2026-01-15T08:00:00Z\"}")) == "Last job failed")
         func notice(_ json: String) -> String? { runnerState(json: Data(json.utf8), launchAgentLoaded: true, now: now).snapshot?.notice }
         assert(notice(idle) == nil)
         let noticed = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"notice\":\"Cloud Inbox needs a deploy.\"")
@@ -61,7 +61,7 @@ enum StatusCheck {
         // GET /pool, with the Runners' status.json snapshots as they arrive.
         let pool = """
         {"queueDepth":2,"machines":[
-          {"name":"imac","online":true,"lastSeenAt":"2026-01-15T08:00:00Z","snapshot":\(idle.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"DO-1535\",\"sessionId\":\"s1\"}"))},
+          {"name":"imac","online":true,"lastSeenAt":"2026-01-15T08:00:00Z","snapshot":\(idle.replacingOccurrences(of: "\"current\":null", with: "\"current\":{\"identifier\":\"ABC-123\",\"sessionId\":\"s1\"}"))},
           {"name":"laptop","online":true,"lastSeenAt":"2026-01-15T08:00:00Z","snapshot":\(idle)},
           {"name":"mini","online":true,"lastSeenAt":"2026-01-15T08:00:00Z","snapshot":\(off)},
           {"name":"old","online":false,"lastSeenAt":"2026-01-14T08:00:00Z","snapshot":\(idle)},
@@ -69,7 +69,7 @@ enum StatusCheck {
         ]}
         """
         assert(poolLines(json: Data(pool.utf8)) == [
-            "imac · working · DO-1535", "laptop · idle", "mini · off", "old · offline", "new · offline", "2 jobs waiting",
+            "imac · working · ABC-123", "laptop · idle", "mini · off", "old · offline", "new · offline", "2 jobs waiting",
         ])
         assert(poolLines(json: Data(#"{"queueDepth":1,"machines":[]}"#.utf8)) == ["1 job waiting"])
         assert(poolLines(json: Data(#"{"queueDepth":0,"machines":[{"name":"odd","online":true,"lastSeenAt":null,"snapshot":{}}]}"#.utf8)) == ["odd · idle", "No jobs waiting"])

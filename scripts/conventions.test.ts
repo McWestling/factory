@@ -1,0 +1,101 @@
+// Repo rules a machine can check, so AGENTS.md doesn't have to say them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+
+const root = join(import.meta.dirname, '..');
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+const files = git('ls-files').split('\n').filter((f) => f && existsSync(join(root, f)));
+const read = (f: string) => readFileSync(join(root, f), 'utf8');
+const shebang = (f: string) => (f.endsWith('.png') ? '' : read(f).split('\n', 1)[0]);
+const frontmatter = (text: string) =>
+  Object.fromEntries([...(text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '').matchAll(/^(\w+):\s*(.*)$/gm)].map((m) => [m[1], m[2]]));
+
+test('every skill has SKILL.md named after its folder, with a description, and agents/openai.yaml', () => {
+  for (const name of readdirSync(join(root, 'skills'))) {
+    const meta = frontmatter(read(`skills/${name}/SKILL.md`));
+    assert.equal(meta.name, name, `skills/${name}/SKILL.md name`);
+    assert.ok(meta.description, `skills/${name}/SKILL.md needs a description`);
+    assert.ok(files.includes(`skills/${name}/agents/openai.yaml`), `skills/${name}/agents/openai.yaml is missing`);
+  }
+});
+
+test('scripts are TypeScript, stdlib-only Python, or short shell', () => {
+  // Shell scripts that predate the rule. Don't add to this list: write TypeScript instead.
+  const longShell = new Set(['packages/hopper/runner/launchd/install.sh', 'packages/hopper/runner/launchd/install.test.sh', 'skills/do-repo-setup/dev-port', 'skills/do-repo-setup/dev-port.test.sh']);
+  for (const f of files) {
+    assert.ok(!/\.rb$|^#!.*ruby/.test(f.endsWith('.rb') ? f : shebang(f)), `${f}: no Ruby`);
+    assert.ok(basename(f) !== '.gitkeep', `${f}: add a folder with its first real file instead`);
+    if ((f.endsWith('.sh') || /^#!.*\b(sh|bash|zsh)$/.test(shebang(f))) && !longShell.has(f))
+      assert.ok(read(f).trimEnd().split('\n').length <= 12, `${f}: shell scripts stay a few lines; write longer ones in TypeScript`);
+  }
+  const python = files.filter((f) => f.endsWith('.py') || /^#!.*python/.test(shebang(f)));
+  const stdlib = new Set(execFileSync(process.env.PYTHON ?? 'python3', ['-c', 'import sys; print(*sys.stdlib_module_names)'], { encoding: 'utf8' }).split(' ').map((s) => s.trim()));
+  for (const f of python) {
+    const local = new Set(readdirSync(join(root, dirname(f))).map((n) => n.replace(/\.py$/, '')));
+    for (const [, mod] of read(f).matchAll(/^\s*(?:from|import)\s+([A-Za-z_]\w*)/gm))
+      assert.ok(stdlib.has(mod) || local.has(mod) || mod === '__future__', `${f} imports ${mod}: Python tools use the standard library only`);
+  }
+});
+
+test('the public page has its frontmatter, and its drawings come from draw.ts in grays only', () => {
+  const meta = frontmatter(read('docs/public-page/README.md'));
+  for (const key of ['name', 'pitch', 'created', 'updated']) assert.ok(meta[key], `public page frontmatter needs ${key}`);
+  for (const key of ['created', 'updated']) assert.match(meta[key], /^\d{4}-\d{2}-\d{2}$/, `public page ${key}`);
+  assert.ok(meta.updated >= meta.created, 'public page updated is before created');
+
+  const out = mkdtempSync(join(tmpdir(), 'draw-'));
+  try {
+    execFileSync('node', ['docs/public-page/draw.ts', out], { cwd: root });
+    const committed = readdirSync(join(root, 'docs/public-page/images')).sort();
+    assert.deepEqual(readdirSync(out).sort(), committed, 'images/ differs from what draw.ts writes: rerun node docs/public-page/draw.ts');
+    for (const name of committed) {
+      const svg = readFileSync(join(out, name), 'utf8');
+      assert.equal(svg, read(`docs/public-page/images/${name}`), `images/${name} was edited by hand or is stale: change draw.ts and rerun it`);
+      for (const [hex] of svg.matchAll(/#[0-9a-f]{3}\b|#[0-9a-f]{6}\b/gi)) {
+        const h = hex.length === 4 ? hex.slice(1).split('') : hex.slice(1).match(/../g)!;
+        assert.ok(h.every((c) => c.toLowerCase() === h[0].toLowerCase()), `images/${name} uses ${hex}: drawings are black, white and grays only`);
+      }
+    }
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('a branch that changes the public page sets its updated date', (t) => {
+  const base = spawnSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  if (!base) return t.skip('no origin/main to compare with');
+  const changed = git('diff', '--name-only', base, '--', 'docs/public-page/').trim();
+  if (!changed) return;
+  const before = frontmatter(git('show', `${base}:docs/public-page/README.md`)).updated;
+  assert.notEqual(frontmatter(read('docs/public-page/README.md')).updated, before, `this branch changes docs/public-page/ but not its updated date:\n${changed}`);
+});
+
+test('nothing private is committed: real ticket ids, home paths, real Worker URLs or real email addresses', () => {
+  const tracker = 'docs/issue-tracker.md';
+  const key = read(tracker).match(/\*\*Key:\*\* `([A-Z]+)`/)![1];
+  const emailOk = /@(example\.(com|test|invalid)|inbox\.example|github\.com|anthropic\.com)$/;
+  const problems: string[] = [];
+  for (const f of files) {
+    if (f === tracker || f.endsWith('package-lock.json') || /\.(png|jpe?g|webp)$/.test(f)) continue;
+    read(f).split('\n').forEach((line, i) => {
+      const at = `${f}:${i + 1}`;
+      if (new RegExp(`\\b${key}-\\d+\\b`).test(line)) problems.push(`${at} real ticket id; use ABC-123`);
+      if (/(?<![\w.-])(\/Users\/(?!me\b)[a-z]\w*|\/home\/[a-z]\w*)/.test(line)) problems.push(`${at} home path`);
+      if (/[\w-]+\.(?!(example|someone)\.workers\.dev)[\w-]+\.workers\.dev/.test(line)) problems.push(`${at} Worker URL`);
+      for (const [email] of line.matchAll(/[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b/gi)) if (!emailOk.test(email)) problems.push(`${at} email ${email}`);
+    });
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('AGENTS.md keeps the sections the Factory skills read', () => {
+  const agents = read('AGENTS.md');
+  assert.match(agents, /^## Issue tracker\n[\s\S]*\]\(docs\/issue-tracker\.md\)/m, 'do-* skills find the tracker doc through this link');
+  assert.match(agents, /^## Pull requests\n[\s\S]*\*\*Review:\*\*/m, 'do-implement reads the Review rule');
+  assert.match(agents, /^## Scripts\n/m, 'do-repo-setup checks the Scripts section against the Tool Stack');
+  assert.match(agents, /\bnpm test\b/, 'do-implement runs the full check AGENTS.md names');
+});
