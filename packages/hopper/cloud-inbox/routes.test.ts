@@ -1265,7 +1265,7 @@ test('a claim during the token refresh cancels the queued thought before it is s
 });
 
 test('a queued thought in flight at claim is not retried when it fails', async () => {
-  const { created, send, deliver, runner, flush, linear, posts, rows, clock, createdPayload } = setup();
+  const { send, deliver, runner, flush, linear, posts, rows, clock, createdPayload } = setup();
   await send(createdPayload('session-1'));
   await send(fixture('prompted'));
   const { waiting, release } = linear.hold();

@@ -140,7 +140,7 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
     print: (line) => m.output.push(line),
     ask: null,
     async keychain(url, secret) { m.keychain = { url, secret }; },
-    async interact(file, args) {
+    async interact(_file, args) {
       m.calls.push(`interact ${args.at(-1)}`);
       return m.inbox[args.at(-1)!]?.() ?? false;
     },

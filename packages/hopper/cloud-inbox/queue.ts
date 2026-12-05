@@ -3,7 +3,7 @@
 // which both Cloudflare's SqlStorage and a node:sqlite adapter satisfy.
 
 import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
-import type { Claim, LaunchEvidence } from '../job.ts';
+import type { LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
 import { log } from './routes.ts';

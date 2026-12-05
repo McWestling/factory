@@ -29,6 +29,7 @@ const suites: [string, string[], string?][] = [
   ['launchd install', ['sh', 'packages/hopper/runner/launchd/install.test.sh'], mac ? undefined : 'needs macOS'],
   ['menu bar status', ['sh', 'packages/hopper/menubar/check.sh'], mac && has('swiftc') ? undefined : 'needs macOS and swiftc'],
   ['shellcheck', ['sh', '-c', 'git ls-files -z "*.sh" scripts/setup skills/do-repo-setup/dev-port | xargs -0 shellcheck'], has('shellcheck') ? undefined : 'needs shellcheck'],
+  ['actionlint', ['actionlint', '.github/workflows/test.yml', 'packages/verifier/factory-verifier.yml', 'packages/verifier/autopilot.yml'], has('actionlint') ? undefined : 'needs actionlint'],
 ];
 
 const failed: string[] = [];

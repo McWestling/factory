@@ -3,13 +3,7 @@
 Verifier selects and runs checks declared in `.factory/verifier.toml`. The core
 requires Python 3.11+ and Git and uses only the Python standard library.
 
-From the Factory root:
-
-```sh
-node --test packages/verifier/autopilot.test.mjs
-python3 packages/verifier/factory-verifier.test.py
-actionlint packages/verifier/factory-verifier.yml packages/verifier/autopilot.yml
-```
+Its tests, and actionlint on its workflows, run with `npm test` from the Factory root.
 
 The core supports `plan --base <sha> --head <sha>`, `plan --all`, `run <check>`
 and `run --all`. With no command, it runs `preflight`: all checks except those with
