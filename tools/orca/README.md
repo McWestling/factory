@@ -33,7 +33,4 @@ A worktree that never ran the setup hook gets its block on its first dev start.
 
 ## Checking it
 
-```sh
-sh skills/do-repo-setup/dev-port.test.sh
-shellcheck skills/do-repo-setup/dev-port skills/do-repo-setup/dev-port.test.sh
-```
+`npm test` from the Factory root runs `dev-port.test.sh` and shellcheck on both scripts.

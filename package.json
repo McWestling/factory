@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "node packages/setup/setup.ts"
+    "setup": "node packages/setup/setup.ts",
+    "test": "node scripts/test.ts"
   }
 }
