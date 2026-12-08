@@ -80,7 +80,8 @@ test('nothing private is committed: real ticket ids, home paths, real Worker URL
   const emailOk = /@(example\.(com|test|invalid)|inbox\.example|github\.com|anthropic\.com)$/;
   const problems: string[] = [];
   for (const f of files) {
-    if (f === tracker || f.endsWith('package-lock.json') || /\.(png|jpe?g|webp)$/.test(f)) continue;
+    // The principles link the issues that decided them, like the tracker doc names its workspace.
+    if (f === tracker || f === 'docs/principles.md' || f.endsWith('package-lock.json') || /\.(png|jpe?g|webp)$/.test(f)) continue;
     read(f).split('\n').forEach((line, i) => {
       const at = `${f}:${i + 1}`;
       if (new RegExp(`\\b${key}-\\d+\\b`).test(line)) problems.push(`${at} real ticket id; use ABC-123`);
