@@ -156,7 +156,7 @@ The text a product's page on a site is published from. It lives in the folder `d
 _Avoid_: product page source, README intro, marketing copy
 
 **Work view**:
-One shared Linear issue view per active product (an initiative with status `Active`), named `Work: <Product>`. It shows issues with that Product label in `Todo` and not blocked, `In Progress`, `In Review` or `🧹 Closing out`, grouped by status with Project and Labels as row properties.
+One shared Linear issue view per active product (an initiative with status `Active`), named `Work: <Product>`. It shows issues with that Product label in `Todo` and not blocked, `🗺️ Refining`, `🛠️ Implementing`, `🔍 In Review` or `🧹 Closing Out`, grouped by status with Project and Labels as row properties.
 
 ## Decisions
 
