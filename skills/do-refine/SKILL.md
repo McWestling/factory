@@ -17,7 +17,7 @@ For upstream skill names below (`grilling`, `domain-modeling`, `research`, `prot
 ## Rules for every session
 
 - **Plan only.** A session settles decisions and writes implementation issues; it never builds the deliverable. When you feel the urge to start building, that is the cue to slice. A map's **Notes** may override this for its own effort. The one exception: when the user asks for it, a resolve session may make a small non-code artifact the decision itself names (a doc, a tracker setting) and link it from the ticket. Code, or anything bigger, is still an implementation issue.
-- **Names, not ids.** When you talk about a map or ticket, use its title with the link inside it. Never hand the user a list of bare ids.
+- **Issues lead with their ID.** In anything the user reads, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids.
 - **One decision per session.** Resolve at most one decision ticket per session. Research tickets are the exception: they run in parallel subagents.
 - **Others are editing too.** Several sessions may work one map at once. Re-read an issue before you change it if time has passed, and patch descriptions instead of rewriting them.
 - **Real references only.** Write cross-references with real ids. A placeholder such as `ABC-<n>` links to some other issue or to nothing.

@@ -33,7 +33,7 @@ A run is **delegated** when its prompt says `Delegated run`. Nobody is in the se
 ## 1. Read and check
 
 1. **One issue.** If the user names several, ask which to take first.
-2. **Fetch** the issue and its comments, and state its title. Comments can amend the brief; read them all.
+2. **Fetch** the issue and its comments, and state it as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link. Name every issue the same way in anything the user reads. Comments can amend the brief; read them all.
 3. **Dispatchable.** It must be an implementation issue (no `wayfinder:` label), in the ready status (or claimed, as below) per **Issue statuses**, and pass every gate in [dispatch-gates.md](../do-refine/dispatch-gates.md): in particular, every blocker done and no open human gate. A delegated run uses the claim check in [Delegated runs](#delegated-runs). In a non-delegated run, an issue already in progress and assigned to you also counts; an issue assigned to someone else and not delegated is an unrelated active claim. For an unrelated active claim or a failed gate, stop and report which claim or gate, following the stop rule in [Delegated runs](#delegated-runs) when delegated.
 
    **Resuming:** if the issue already has your branch or PR, check it out and carry on from where it stands, usually [Build](#4-build) or [the hosted checks](#9-work-the-hosted-checks). If its PR is behind the default branch, repeat [step 7](#7-verify-and-push) first. Don't open a second PR.

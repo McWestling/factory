@@ -70,7 +70,7 @@ Some trackers escape square brackets on save, so describe a sketch in words rath
 
 ### 6. Report
 
-Reply with one table, grouped by source note, listing each new issue as `ABC-123 title`. Then name any clusters you noticed (items that overlap, or might merge into a bigger piece of work) as input for triage. Don't act on them.
+Reply with one table, grouped by source note, listing each new issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link. Then name any clusters you noticed (items that overlap, or might merge into a bigger piece of work) as input for triage. Don't act on them.
 
 ## Boundaries
 

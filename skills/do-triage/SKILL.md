@@ -14,7 +14,7 @@ This skill is one of the factory's `do-` skills and expects its siblings to be i
 
 Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `docs/issue-tracker.md`. A doc in another repo is read from that repo's checkout, found through `orca repo list --json`. Read it once, before you touch the tracker; "per X" cites a heading in it. If a value you need is missing, ask the user, then offer to add it to the doc or to run `do-repo-setup`. Reach the tracker only through the doc's **Tracker** access; if that is unavailable or unauthorized, stop and say so rather than fall back to a browser, desktop app or raw API.
 
-**Names, not ids.** Refer to issues and maps by title in everything the user reads, with the id or link inside the name. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
+**Issues lead with their ID.** In anything the user reads, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
 
 ## 1. Load the queue
 
@@ -98,7 +98,7 @@ When the queue is empty, or the user stops, list Triage again to confirm what's 
 
 ## 6. What you can do next
 
-After the table, print **What you can do next**, grouped by action, with a name and link on every line:
+After the table, print **What you can do next**, grouped by action, with a linked issue or map on every line:
 
 - **Dispatch now:** each unblocked, ready implementation issue to delegate to an agent in the tracker, with no command or level tag. Compare **Touches:** lines, flag pairs that overlap, and say which to delegate first.
 - **Chart next:** each stub map with a one-line why and its chart ticket, linked, to delegate to an agent in the tracker. To chart it by hand instead, give its own fenced `text` block holding only `/do-refine <map URL>`, to paste into a fresh session. Recommend which to chart first.
