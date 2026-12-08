@@ -31,7 +31,7 @@ One issue per run:
 2. Otherwise, the issue id in the current branch's name (for example `abc-123` in `user/abc-123-fix-login`).
 3. Otherwise there is **no issue**: say so, skip [Tracker closeout](#2-tracker-closeout), and run the other checks.
 
-Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). State the issue's title and the PR's state.
+Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). State the issue as `[<ID>: <title>](<URL>)` and the PR's state. Name every issue the same way in your replies to the user; PR bodies and tracker comments keep their own formats.
 
 ## 2. Tracker closeout
 
@@ -132,7 +132,7 @@ Pick one ticket, read-only; change nothing in the tracker:
 2. Otherwise, the top issue in the `Factory: Ready` view per **Views** with the same Product label.
 3. If neither has one, say so in one line and stop.
 
-Print **Suggested next ticket** with the ticket's name and link, then:
+Print **Suggested next ticket** with the ticket as `[<ID>: <title>](<URL>)`, then:
 
 - **Implementation issue:** one line telling the user to delegate it to an agent in the tracker, with no command, repo or level.
 - **Decision ticket** (a `wayfinder:` label): one line telling the user to start a fresh session in the home repo's checkout instead of continuing this thread, then `/do-refine <map URL>` in a fenced `text` block, using the map URL the tracker returns.

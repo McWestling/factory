@@ -14,7 +14,7 @@ This skill is one of the factory's `do-` skills and expects its siblings to be i
 
 Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `docs/issue-tracker.md`. A doc in another repo is read from that repo's checkout, found through `orca repo list --json`. Read it once, before you touch the tracker; "per X" cites a heading in it. If a value you need is missing, ask the user, then offer to add it to the doc or to run `do-repo-setup`. Reach the tracker only through the doc's **Tracker** access; if that is unavailable or unauthorized, stop and say so rather than fall back to a browser, desktop app or raw API.
 
-**Names, not ids.** Refer to issues and maps by title in everything the user reads, with the id or link inside the name. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
+**Issues lead with their ID.** In your replies to the user, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids. PR bodies and tracker comments keep their own formats. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
 
 ## 1. Load the queue
 
@@ -22,11 +22,11 @@ Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `do
 - **Maps:** open projects with their summaries, and descriptions where a cluster might fit.
 - **Backlog:** every issue in the backlog status (titles, labels, projects), for the survey.
 
-**Scope.** If the user names a subset ("the Post-its from today"), list the other Triage items by name with a one-line gist each and ask which to include. Don't ask an abstract "whole queue or a subset?".
+**Scope.** If the user names a subset ("the Post-its from today"), list the other Triage items with a one-line gist each and ask which to include. Don't ask an abstract "whole queue or a subset?".
 
-**Loose muses.** A Backlog issue with no project and no triage comment skipped this process, bugs included. List them by name, warn the user, and ask which go back to Triage. Move only the ones picked, post the **Back to Triage** comment per **Comment shape** on each (reason: a loose muse found during triage review), and add them to the queue.
+**Loose muses.** A Backlog issue with no project and no triage comment skipped this process, bugs included. List them, warn the user, and ask which go back to Triage. Move only the ones picked, post the **Back to Triage** comment per **Comment shape** on each (reason: a loose muse found during triage review), and add them to the queue.
 
-**Parent links.** Issues are flat per **Team**. Sweep for parent links only when the user asks. `list_issues` has no has-parent filter: list the team's issues in each open status per **Issue statuses**, through every page, requesting the `id`, `title` and `parentId` fields, and keep the ones with a `parentId`. If any turn up, list them by name with their parents and ask whether to clear all of them, pick which, or leave them. Clear only the ones the user picks (`parentId: null`).
+**Parent links.** Issues are flat per **Team**. Sweep for parent links only when the user asks. `list_issues` has no has-parent filter: list the team's issues in each open status per **Issue statuses**, through every page, requesting the `id`, `title` and `parentId` fields, and keep the ones with a `parentId`. If any turn up, list them with their parents and ask whether to clear all of them, pick which, or leave them. Clear only the ones the user picks (`parentId: null`).
 
 ## 2. Survey
 
@@ -94,11 +94,11 @@ On every routed issue, post one **Triage route** comment per **Comment shape**: 
 
 ## 5. Wrap up
 
-When the queue is empty, or the user stops, list Triage again to confirm what's left. Then reply with a table: cluster, route, and the resulting issues and maps (by name, linked). List skipped items by name.
+When the queue is empty, or the user stops, list Triage again to confirm what's left. Then reply with a table: cluster, route, and the resulting issues and maps, linked. List skipped items too.
 
 ## 6. What you can do next
 
-After the table, print **What you can do next**, grouped by action, with a name and link on every line:
+After the table, print **What you can do next**, grouped by action, with a link on every line:
 
 - **Dispatch now:** each unblocked, ready implementation issue to delegate to an agent in the tracker, with no command or level tag. Compare **Touches:** lines, flag pairs that overlap, and say which to delegate first.
 - **Chart next:** each stub map with a one-line why and its chart ticket, linked, to delegate to an agent in the tracker. To chart it by hand instead, give its own fenced `text` block holding only `/do-refine <map URL>`, to paste into a fresh session. Recommend which to chart first.
