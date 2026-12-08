@@ -88,7 +88,7 @@ A failed, unrun (including declined), non-runnable or unrecorded step stays unde
 
 - **Fix by yourself:** tracker closeout items only, from [step 2](#2-tracker-closeout) and the verdict's **Status**.
 - **Ask first:** list the loose ends, doc closeout items and unticked PR after-merge steps, ask about each item with AskUserQuestion where the client has it, otherwise in chat, and do each one only after the user says yes to it. For PR steps, run, verify and record completion per the checklist procedure above. File a follow-up as a new issue in the triage status per **Issue statuses**, linked to this issue as related.
-- **Never:** touch git, branches or worktrees. No commits, pushes, stash drops, branch deletes or worktree removal; report them and let the user act.
+- **Never:** touch git, branches or worktrees. No commits, pushes, stash drops, branch deletes or worktree removal; report them and let the user act. The ✅ rename in [the verdict](#6-verdict) is allowed: it changes only Orca's display name.
 - **Delegated runs:** nobody is asked. Do what [Delegated runs](#delegated-runs) allows and leave the rest open. Its guarded `git pull --ff-only` on the main checkout is the only exception to **Never**.
 
 ## 6. Verdict
@@ -115,6 +115,12 @@ The verdict is **Good to close** only when nothing is left under **Still open**.
 
 - **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if this issue was its last open one.
 - **Not yet:** leave the issue in the closing-out status. If it's in another status that isn't canceled or duplicate, move it there.
+
+**Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set, mark the workspace ✅ in Orca's sidebar. Ignore a failure: it never changes the verdict or reaches **Still open**. A **Not yet** verdict leaves the name alone.
+
+```sh
+b=$(git branch --show-current); orca worktree set --worktree current --display-name "✅ ${b##*/}" --json || true
+```
 
 ## 7. Suggested next ticket
 
