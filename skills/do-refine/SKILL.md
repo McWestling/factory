@@ -163,13 +163,13 @@ When the destination is reached and no open issues remain, set the map to its fi
 
 Last, after **What you can do next**, end with a bold verdict line as plain Markdown. It isn't a code block; don't fence it. When anything is open, follow it with a short bullet list:
 
-**Verdict:** Not yet
+**Verdict:** ❌ Not yet
 
 **Still open:**
 
 - <what's unfinished, and who acts on it>
 
-The verdict is **Good to close** only when nothing this session started is unfinished. Any of these makes it **Not yet**:
+The verdict is **✅ Good to close** only when nothing this session started is unfinished; always write the emoji in front, so the verdict is easy to spot. Any of these makes it **❌ Not yet**:
 
 - A research subagent this session started is still running.
 - A ticket this session claimed is neither resolved nor released.
