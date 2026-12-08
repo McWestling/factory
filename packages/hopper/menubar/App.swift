@@ -423,7 +423,7 @@ private struct RunnerMenu: View {
     }
 }
 
-// 🏭 is in color, so the icon can't be a template; the badge takes the menu bar's text color instead.
+// Composite 🏭 and the badge into one template, so macOS tints the factory's outline and the badge for either menu bar style.
 private func factoryIcon(state: RunnerState?) -> NSImage {
     let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
         ("🏭" as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
@@ -433,13 +433,12 @@ private func factoryIcon(state: RunnerState?) -> NSImage {
             NSColor.clear.setFill()
             NSBezierPath(ovalIn: NSRect(x: 13, y: 0, width: 9, height: 10)).fill()
             NSGraphicsContext.restoreGraphicsState()
-            let rect = NSRect(x: 15, y: state.badge == "circle.fill" ? 2 : 1, width: 6, height: state.badge == "circle.fill" ? 6 : 8)
-            NSImage(systemSymbolName: badge, accessibilityDescription: nil)?.draw(in: rect)
-            NSColor.labelColor.set()
-            rect.fill(using: .sourceAtop)
+            NSImage(systemSymbolName: badge, accessibilityDescription: nil)?
+                .draw(in: NSRect(x: 15, y: state.badge == "circle.fill" ? 2 : 1, width: 6, height: state.badge == "circle.fill" ? 6 : 8))
         }
         return true
     }
+    image.isTemplate = true
     image.accessibilityDescription = state.map { "Factory: \($0.line)" } ?? "Factory"
     return image
 }
