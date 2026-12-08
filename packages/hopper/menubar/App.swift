@@ -423,10 +423,19 @@ private struct RunnerMenu: View {
     }
 }
 
-// Composite 🏭 and the badge into one template, so macOS tints the factory's outline and the badge for either menu bar style.
+// Composite the factory and the badge into one template so macOS tints the whole icon for either menu bar style.
 private func factoryIcon(state: RunnerState?) -> NSImage {
     let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
-        ("🏭" as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+        // A tapered chimney with a puff of smoke, beside a building whose sawtooth roof sits apart from its base.
+        let factory = NSBezierPath(ovalIn: NSRect(x: 1.25, y: 13.5, width: 3, height: 3))
+        factory.appendRect(NSRect(x: 6, y: 1, width: 11, height: 5.5))
+        for outline in [[(1, 1), (4.5, 1), (3.8, 12), (1.7, 12)],
+                        [(6, 7.5), (17, 7.5), (17, 12), (13.3, 9.5), (13.3, 12), (9.7, 9.5), (9.7, 12), (6, 9.5)]] {
+            factory.move(to: NSPoint(x: outline[0].0, y: outline[0].1))
+            for point in outline.dropFirst() { factory.line(to: NSPoint(x: point.0, y: point.1)) }
+            factory.close()
+        }
+        factory.fill()
         if let state, let badge = state.badge {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current?.compositingOperation = .copy
