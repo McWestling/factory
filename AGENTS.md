@@ -4,6 +4,10 @@
 
 The workspace values the skills read are in [`docs/issue-tracker.md`](docs/issue-tracker.md).
 
+## Principles
+
+Read the design rules every repo follows in [`docs/principles.md`](docs/principles.md) before designing a change.
+
 ## Pull requests
 
 - **Review:** no PR autopilot in this repo. PRs open as drafts; the maintainer marks them ready and merges.
