@@ -65,7 +65,7 @@ The local process on a machine that claims jobs from Cloud Inbox through its res
 _Avoid_: daemon, local client
 
 **Stage**:
-Where a launched issue is in its life, marked with an emoji on its Orca workspace name and the Runner's Linear messages: 🗺️ refine, 🛠️ implement, 🧹 closeout. The Runner holds the same set in one constant.
+Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️ and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` sets 🔍 when it starts the reviewer, and `do-closeout` sets ✅ on a **Good to close** verdict.
 _Avoid_: phase, step
 
 ## Verifier
