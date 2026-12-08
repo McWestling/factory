@@ -56,7 +56,7 @@ Read the issue and its comments, or the PR body when there is no ticket, and the
 **In Orca** (any `ORCA_*` environment variable is set), first mark the workspace 🔍 in Orca's sidebar, so the person sees a review is running. Ignore a failure: it never stops the review or reaches the report.
 
 ```sh
-b=$(git branch --show-current); orca worktree set --worktree current --display-name "🔍 ${b##*/}" --json || true
+b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "🔍 ${b##*/}" --json >/dev/null 2>&1 || true
 ```
 
 The reviewer is an Orca orchestration worker on this worktree, so it can be any provider. Load the version-matched guide first (`orca skills get orchestration`), then start it:
