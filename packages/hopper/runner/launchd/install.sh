@@ -42,6 +42,11 @@ build_app() {
 	mkdir -p "$app/Contents/MacOS" "$resources/runner/launchd" "$resources/menubar"
 	swiftc -O -target "$(uname -m)-apple-macosx14.0" "$menubar_dir/Status.swift" "$menubar_dir/App.swift" -o "$app/Contents/MacOS/FactoryHopperMenuBar"
 	cp "$menubar_dir/Info.plist" "$app/Contents/Info.plist"
+	iconset=$(mktemp -d)/AppIcon.iconset
+	mkdir "$iconset"
+	swift "$menubar_dir/icon.swift" "$iconset/icon_512x512@2x.png"
+	iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
+	rm -rf "$(dirname "$iconset")"
 	# The app and the Runner are always built together, so this one time covers both.
 	plutil -replace FactoryBuildTime -string "$(date -u '+%Y-%m-%d %H:%M UTC')" "$app/Contents/Info.plist"
 	cp "$package_dir/job.ts" "$package_dir/parse-issue.ts" "$package_dir/settings.ts" "$package_dir/contract.ts" "$resources/"
