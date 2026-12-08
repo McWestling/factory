@@ -31,7 +31,7 @@ One issue per run:
 2. Otherwise, the issue id in the current branch's name (for example `abc-123` in `user/abc-123-fix-login`).
 3. Otherwise there is **no issue**: say so, skip [Tracker closeout](#2-tracker-closeout), and run the other checks.
 
-Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). State the issue as `[<ID>: <title>](<URL>)` (the ID first, then a colon and the title, all one link) and the PR's state. Name every issue the same way in anything the user reads.
+Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). State the issue as `[<ID>: <title>](<URL>)` and the PR's state. Name every issue the same way in your replies to the user; PR bodies and tracker comments keep their own formats.
 
 ## 2. Tracker closeout
 

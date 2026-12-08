@@ -17,7 +17,7 @@ For upstream skill names below (`grilling`, `domain-modeling`, `research`, `prot
 ## Rules for every session
 
 - **Plan only.** A session settles decisions and writes implementation issues; it never builds the deliverable. When you feel the urge to start building, that is the cue to slice. A map's **Notes** may override this for its own effort. The one exception: when the user asks for it, a resolve session may make a small non-code artifact the decision itself names (a doc, a tracker setting) and link it from the ticket. Code, or anything bigger, is still an implementation issue.
-- **Issues lead with their ID.** In anything the user reads, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids.
+- **Issues lead with their ID.** In your replies to the user, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids. PR bodies and tracker comments keep their own formats.
 - **One decision per session.** Resolve at most one decision ticket per session. Research tickets are the exception: they run in parallel subagents.
 - **Others are editing too.** Several sessions may work one map at once. Re-read an issue before you change it if time has passed, and patch descriptions instead of rewriting them.
 - **Real references only.** Write cross-references with real ids. A placeholder such as `ABC-<n>` links to some other issue or to nothing.
@@ -151,7 +151,7 @@ When a stub map holds a [chart ticket](maps.md#chart-ticket), [claim](#blocking-
 
 ### Wrap up
 
-End every session by listing what changed, by name: tickets resolved, created or canceled, and issues sliced. Then add **What you can do next**, with a link on every line:
+End every session by listing what changed: tickets resolved, created or canceled, and issues sliced. Then add **What you can do next**, with a link on every line:
 
 - **Dispatch now:** each unblocked, ready implementation issue on the map to delegate to an agent in the tracker, with no command or level tag. Compare the issues' **Touches:** lines, flag pairs that overlap, and say which to delegate first.
 - **Refine next:** the next decision ticket on the frontier, with `/do-refine <map URL>` in a fenced `text` block holding only the command, to paste into a fresh session. Name any research tickets still running.
