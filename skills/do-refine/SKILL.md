@@ -44,7 +44,7 @@ The **frontier** is the set of decision tickets that are open, unblocked and unc
 2. Keep those with a `wayfinder:` label.
 3. Fetch each with its relations, and drop any that has an open blocker.
 
-To **claim** a ticket, assign it to the person driving the map, move it to the in-progress status and set its dispatch target label per **Dispatch targets**, before any other work, so parallel sessions skip it and the claim shows up as work in progress. The assignee is the claim: an open ticket with no assignee is free.
+To **claim** a ticket, assign it to the person driving the map, move it to the refining status (the one claimed status, such as `In Progress`, where **Issue statuses** has no refining row) and set its dispatch target label per **Dispatch targets**, before any other work, so parallel sessions skip it and the claim shows up as work in progress. The assignee is the claim: an open ticket with no assignee is free.
 
 ## Ticket types
 

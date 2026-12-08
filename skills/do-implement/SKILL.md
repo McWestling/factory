@@ -45,7 +45,7 @@ A run is **delegated** when its prompt says `Delegated run`. Nobody is in the se
 Before any other work:
 
 - **Delegated run:** run the claim check and write no fields, per [Delegated runs](#delegated-runs). If it fails, report the unrelated active claim per its stop rule, then stop.
-- **Non-delegated run:** assign the issue to yourself, move it to the in-progress status, and set the dispatch target label per **Dispatch targets**.
+- **Non-delegated run:** assign the issue to yourself, move it to the implementing status (the one claimed status, such as `In Progress`, where **Issue statuses** has no implementing row), and set the dispatch target label per **Dispatch targets**.
 
 Pick the label from the host environment, not from the model you run on. The tracker doc says which signal maps to which label; hosts usually announce themselves through environment variables (for example an Orca workspace id). Use a plain CLI label (for example Claude or Codex) only when no orchestrator's signal is set. In a non-delegated run, if the issue is already in progress and claimed by you or a dispatch integration for this run, only check the label.
 

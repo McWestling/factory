@@ -59,7 +59,7 @@ const WATCH = `query ($issue: String!, $session: String!) {
 const LINK = `mutation ($session: String!, $url: String!) {
   agentSessionUpdate(id: $session, input: { addedExternalUrls: [{ label: "Pull request", url: $url }] }) { success } }`;
 const LAUNCH = `query ($issue: String!, $session: String!) {
-  issue(id: $issue) { delegate { id } state { type } team { id states(filter: { type: { eq: "started" } }) { nodes { id position } } }
+  issue(id: $issue) { delegate { id } state { type } team { id states(filter: { type: { eq: "started" } }) { nodes { id name position } } }
     labels { nodes { id parent { id } } } }
   agentSession(id: $session) { creator { id } }
   issueLabels(filter: { name: { eq: "${DISPATCH_LABEL}" } }) { nodes { id team { id } parent { id } } } }`;
@@ -149,7 +149,7 @@ type LaunchData = {
   issue?: {
     delegate?: Id;
     state?: { type?: string };
-    team?: { id?: string; states?: { nodes?: { id: string; position: number }[] } };
+    team?: { id?: string; states?: { nodes?: { id: string; name: string; position: number }[] } };
     labels?: { nodes?: { id: string; parent?: Id }[] };
   };
   agentSession?: { creator?: Id };
@@ -836,8 +836,9 @@ export class JobQueue {
   }
 
   /**
-   * A launch's field changes: `In Progress` (the team's first started status) unless the
-   * issue is already started, completed or canceled; the `Orca` label, replacing any other
+   * A launch's field changes: the started status named for the job's stage (`🗺️` for a
+   * Refinement job, `🛠️` for any other), or the team's first started status when none is,
+   * unless the issue is already started, completed or canceled; the `Orca` label, replacing any other
    * label in its group; and the session creator, or whoever delegated a session Cloud Inbox
    * opened, as assignee. Dropped once the issue is
    * handed to someone else or delegated again.
@@ -848,8 +849,12 @@ export class JobQueue {
     const app = await this.#auth.installation();
     if (!app || issue.delegate?.id !== app.appUserId) return true;
     const input: Record<string, unknown> = {};
+    const [job] = this.#sql.exec('SELECT creator, kind FROM jobs WHERE id = ?', sessionId).toArray();
     if (['triage', 'backlog', 'unstarted'].includes(issue.state.type)) {
-      const [started] = (issue.team?.states?.nodes ?? []).toSorted((a, b) => a.position - b.position);
+      const states = (issue.team?.states?.nodes ?? []).toSorted((a, b) => a.position - b.position);
+      // The Runner's `STAGES` emoji, without the variation selector, so a name typed with or without it matches.
+      const stage = job?.kind === 'refinement' ? '\u{1F5FA}' : '\u{1F6E0}';
+      const started = states.find((s) => s.name.startsWith(stage)) ?? states[0];
       if (started) input.stateId = started.id;
     }
     const label = issueLabels?.nodes?.find((l) => !l.team || l.team.id === issue.team?.id);
@@ -859,7 +864,6 @@ export class JobQueue {
       const siblings = (issue.labels?.nodes ?? []).filter((l) => group && l.parent?.id === group && l.id !== label.id);
       if (siblings.length) input.removedLabelIds = siblings.map((l) => l.id);
     }
-    const [job] = this.#sql.exec('SELECT creator FROM jobs WHERE id = ?', sessionId).toArray();
     const creator = (job?.creator as string | null) ?? agentSession?.creator?.id;
     if (creator) input.assigneeId = creator;
     return this.#updateIssue(token, row, issueId, sessionId, input);

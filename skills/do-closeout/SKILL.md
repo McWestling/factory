@@ -45,7 +45,7 @@ Fetch the issue, its comments, and the PR linked to it or opened from its branch
 4. A completion comment with a dateline per **Comment shape**: what landed, and any follow-ups. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if one is already there.
 5. If the issue sits on a map, update the map per [maps.md](../do-refine/maps.md). Set the map to its finished status only when its Destination is reached and no open issues remain; with a closing-out status, that waits for [the verdict](#6-verdict), since this issue is still open until then.
 
-**Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the in-progress status, with a comment saying what landed and what remains.
+**Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the implementing status, with a comment saying what landed and what remains.
 
 ## 3. Local git state
 

@@ -210,11 +210,11 @@ function fakeWorld() {
     issues: { 'issue-1': issue('ABC-1'), 'issue-2': issue('ABC-2') } as Record<string, ReturnType<typeof issue>>,
     sessions: {} as Record<string, { creatorId: string | null; status: string; links: string[] }>,
     states: [
-      { id: 'state-todo', type: 'unstarted', position: 1 },
-      { id: 'state-review', type: 'started', position: 3 },
-      { id: 'state-progress', type: 'started', position: 2 },
-      { id: 'state-done', type: 'completed', position: 4 },
-      { id: 'state-canceled', type: 'canceled', position: 5 },
+      { id: 'state-todo', name: 'Todo', type: 'unstarted', position: 1 },
+      { id: 'state-review', name: '🔍 In Review', type: 'started', position: 3 },
+      { id: 'state-progress', name: 'In Progress', type: 'started', position: 2 },
+      { id: 'state-done', name: 'Done', type: 'completed', position: 4 },
+      { id: 'state-canceled', name: 'Canceled', type: 'canceled', position: 5 },
     ],
     labels: [
       { id: 'label-orca', name: 'Orca', team: null, parent: { id: 'group-dispatch' } },
@@ -1833,7 +1833,7 @@ test('a failed job takes no more operations', async () => {
   assert.equal((await call(h, 'GET', 'task', h.claimId)).status, 409);
 });
 
-test('launched sets In Progress, the Orca label and the creator as assignee, and nothing else', async () => {
+test('launched sets the first started status, the Orca label and the creator as assignee, and nothing else, when no status is named for the stage', async () => {
   const h = await claimedJob();
   const before = structuredClone(h.linear.world.issues['issue-1']!);
   await update(h, h.claimId, 'thought', 'Started.');
@@ -1846,6 +1846,35 @@ test('launched sets In Progress, the Orca label and the creator as assignee, and
   assert.deepEqual(sent(h.posts), [['session-1', 'thought', 'Started.']]);
   // The thought went before the write-back.
   assert.equal(h.linear.requests.filter((r) => r.query.includes('issueUpdate')).length, 1);
+});
+
+/**
+ * Adds the stage statuses after `In Progress`, so only a match by name picks them, and a later
+ * status with the same emoji, which loses on position. `🛠` has no variation selector, as Linear may store it.
+ */
+const stageStatuses = (h: Harness) => h.linear.world.states.push(
+  { id: 'state-refining', name: '🗺️ Refining', type: 'started', position: 2.1 },
+  { id: 'state-implementing', name: '\u{1F6E0} Implementing', type: 'started', position: 2.2 },
+  { id: 'state-implementing-later', name: '🛠️ Building', type: 'started', position: 2.3 },
+);
+
+test('launched sets 🛠️ Implementing for a delegation', async () => {
+  const h = await claimedJob();
+  stageStatuses(h);
+  await call(h, 'POST', 'launched', h.claimId);
+  await h.flush();
+  assert.equal(h.linear.world.issues['issue-1']!.stateId, 'state-implementing');
+});
+
+test('launched sets 🗺️ Refining for a refinement job', async () => {
+  const h = setup(undefined, undefined, { ...SETTINGS, refineRepo: 'owner/planning' });
+  stageStatuses(h);
+  h.linear.world.issues['issue-1']!.labelIds.push('label-wayfinder');
+  await h.created('session-1');
+  const { claimId } = await (await h.runner('POST', '/jobs/claim?kinds=refinement')).json() as { claimId: string };
+  await call(h, 'POST', 'launched', claimId);
+  await h.flush();
+  assert.equal(h.linear.world.issues['issue-1']!.stateId, 'state-refining');
 });
 
 for (const [label, stateId] of [['already started', 'state-review'], ['done', 'state-done']]) {

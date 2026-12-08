@@ -115,7 +115,10 @@ registered GitHub repo is eligible for an allowed creator; there is no separate
 repo allowlist. After fixing a refusal, delegate again to retry.
 
 A successful launch posts a thought and reports `launched`; Cloud Inbox queues
-the in-progress status, `Orca` label and session creator as assignee. A failed
+the started status whose name begins with the stage's emoji (`🗺️` for a
+Refinement job, `🛠️` otherwise), or the team's first started status by position
+when no name begins with it; the `Orca` label; and the session creator as
+assignee. A failed
 job clears the delegate only if it is still this app. Field writes retry through
 Cloud Inbox's outbox.
 
@@ -245,7 +248,7 @@ display name, repo, branch, path and issue id. A worktree is a candidate only wh
 
 - it's on this Mac and isn't a repo's main checkout;
 - its branch's last segment starts with an issue id, as Linear names branches;
-- Cloud Inbox says the issue is completed or canceled (`🧹 Closing out` is started,
+- Cloud Inbox says the issue is completed or canceled (`🧹 Closing Out` is started,
   so a worktree stays until `do-closeout` sets `Done`);
 - every agent in it is `done`;
 - its working tree is clean: no uncommitted changes and no untracked files.
