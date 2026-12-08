@@ -77,7 +77,8 @@ test('a branch that changes the public page sets its updated date', (t) => {
 test('nothing private is committed: real ticket ids, home paths, real Worker URLs or real email addresses', () => {
   const tracker = 'docs/issue-tracker.md';
   const key = read(tracker).match(/\*\*Key:\*\* `([A-Z]+)`/)![1];
-  const emailOk = /@(example\.(com|test|invalid)|inbox\.example|github\.com|anthropic\.com)$/;
+  // `@2x.png` is a Retina image name, not an address.
+  const emailOk = /@(example\.(com|test|invalid)|inbox\.example|github\.com|anthropic\.com|\d+x\.png)$/;
   const problems: string[] = [];
   for (const f of files) {
     if (f === tracker || f.endsWith('package-lock.json') || /\.(png|jpe?g|webp)$/.test(f)) continue;
