@@ -852,7 +852,7 @@ export class JobQueue {
     const [job] = this.#sql.exec('SELECT creator, kind FROM jobs WHERE id = ?', sessionId).toArray();
     if (['triage', 'backlog', 'unstarted'].includes(issue.state.type)) {
       const states = (issue.team?.states?.nodes ?? []).toSorted((a, b) => a.position - b.position);
-      // Without the variation selector, so a name typed with or without it matches.
+      // The Runner's `STAGES` emoji, without the variation selector, so a name typed with or without it matches.
       const stage = job?.kind === 'refinement' ? '\u{1F5FA}' : '\u{1F6E0}';
       const started = states.find((s) => s.name.startsWith(stage)) ?? states[0];
       if (started) input.stateId = started.id;

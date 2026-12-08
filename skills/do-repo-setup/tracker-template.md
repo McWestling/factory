@@ -3,7 +3,7 @@
 The tracker doc `do-repo-setup` writes. Step numbers below are steps in [SKILL.md](SKILL.md). Slots are `{{…}}`. Fill them from Linear; everything else is copied exactly, including the `<…>` placeholders in the comment shape and pull request lines. Where a slot is a table row or list item, repeat it for each match, in the order given.
 
 - `{{workspace}}`, `{{team}}`, `{{KEY}}`: the workspace name, team name and team key.
-- **Issue status rows:** one row per team status, in workflow order, using the meaning from this table. A status not in it gets the meaning the user gave in step 3.
+- **Issue status rows:** one row per team status, in workflow order, using the meaning from this table. A status not in it gets the meaning the user gave in step 3. `In Progress` and `In Review` are Linear's defaults, for a team that hasn't split its claimed status into `🗺️ Refining` and `🛠️ Implementing`; such a team's Views rows name the statuses it has in place of `🗺️ Refining`, `🛠️ Implementing` and `🔍 In Review`.
 
   | Status        | Meaning                                                                                                                      |
   | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -12,7 +12,9 @@ The tracker doc `do-repo-setup` writes. Step numbers below are steps in [SKILL.m
   | `Todo`        | Ready. Blockers still decide whether work can start.                                                                         |
   | `🗺️ Refining` | Claimed, with a `wayfinder:` label.                                                                                          |
   | `🛠️ Implementing` | Claimed, any other issue, including draft PRs.                                                                           |
+  | `In Progress` | Claimed, including draft PRs.                                                                                                |
   | `🔍 In Review` | PR out of draft and ready to merge. A draft PR stays `🛠️ Implementing`. Set only by Linear's GitHub automation, never by agents. |
+  | `In Review`   | PR out of draft and ready to merge. A draft PR stays `In Progress`. Set only by Linear's GitHub automation, never by agents. |
   | `🧹 Closing Out` | PR merged, closeout not finished. Set by Linear's GitHub automation on merge; `do-closeout` sets `Done`.                  |
   | `Done`        | Decision resolved, or closeout finished.                                                                                     |
   | `Canceled`    | Declined or won't do.                                                                                                        |

@@ -1848,10 +1848,14 @@ test('launched sets the first started status, the Orca label and the creator as 
   assert.equal(h.linear.requests.filter((r) => r.query.includes('issueUpdate')).length, 1);
 });
 
-/** Adds the stage statuses after `In Progress`, so only a match by name picks them. */
+/**
+ * Adds the stage statuses after `In Progress`, so only a match by name picks them, and a later
+ * status with the same emoji, which loses on position. `🛠` has no variation selector, as Linear may store it.
+ */
 const stageStatuses = (h: Harness) => h.linear.world.states.push(
   { id: 'state-refining', name: '🗺️ Refining', type: 'started', position: 2.1 },
-  { id: 'state-implementing', name: '🛠️ Implementing', type: 'started', position: 2.2 },
+  { id: 'state-implementing', name: '\u{1F6E0} Implementing', type: 'started', position: 2.2 },
+  { id: 'state-implementing-later', name: '🛠️ Building', type: 'started', position: 2.3 },
 );
 
 test('launched sets 🛠️ Implementing for a delegation', async () => {

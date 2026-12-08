@@ -115,9 +115,10 @@ registered GitHub repo is eligible for an allowed creator; there is no separate
 repo allowlist. After fixing a refusal, delegate again to retry.
 
 A successful launch posts a thought and reports `launched`; Cloud Inbox queues
-the stage's status (`🗺️ Refining` for a Refinement job, `🛠️ Implementing`
-otherwise, or the team's first started status when neither exists), the `Orca`
-label and the session creator as assignee. A failed
+the started status whose name begins with the stage's emoji (`🗺️` for a
+Refinement job, `🛠️` otherwise), or the team's first started status by position
+when no name begins with it; the `Orca` label; and the session creator as
+assignee. A failed
 job clears the delegate only if it is still this app. Field writes retry through
 Cloud Inbox's outbox.
 
