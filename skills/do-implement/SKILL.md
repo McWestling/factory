@@ -104,15 +104,15 @@ Wait for the checks with the host's PR monitor if it has one, otherwise `gh pr c
 - **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push. If the PR's Summary, Evidence or Merge Danger no longer match the change, update them.
 - After **three** fix rounds that still fail, stop. Comment on the PR and the issue with what is still failing and what you tried.
 
+A cloud session that ends before the checks finish is fine; a later session picks up from the PR.
+
 ### Final check
 
 The default branch can move while the checks run, so this is the last step before any report that the PR is ready, after its checks pass:
 
 1. **Fetch** and check that the PR contains the latest default branch (`git merge-base --is-ancestor origin/<default> HEAD`). If it doesn't, green checks don't count as passing: repeat step 7, push, wait for the checks again, and start this check over.
-2. **Read GitHub's mergeable state** with `gh pr view <number> --json mergeable,headRefOid`. `UNKNOWN` means GitHub is still working it out: wait a few seconds and read again until it isn't. `CONFLICTING` means merge the default branch, repeat step 7, push, and go round again. Report ready only on `MERGEABLE`, with `headRefOid` equal to your `HEAD`.
+2. **Read GitHub's mergeable state** with `gh pr view <number> --json mergeable,headRefOid`. `UNKNOWN` means GitHub is still working it out: read again every few seconds for about a minute. Still `UNKNOWN` after that, stop and report the PR as not confirmed mergeable, naming the head and the state last seen. `CONFLICTING` means merge the default branch, repeat step 7, push, and go round again. Report ready only on `MERGEABLE`, with `headRefOid` equal to your `HEAD`; if it differs, read again, and if it still differs, pull and start this check over.
 3. **Name the head commit** you checked in the report, and say the PR contained the default branch and was mergeable as of that moment. Don't keep watching after you stop.
-
-A cloud session that ends before the checks finish is fine; a later session picks up from the PR.
 
 ## After the merge
 
