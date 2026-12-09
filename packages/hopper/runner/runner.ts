@@ -7,13 +7,13 @@ import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
-import { parseSettings, SETTING_KEYS, type PoolSettings } from '../settings.ts';
+import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
 
 export const CONFIG_PATH = join(homedir(), '.config', 'factory-hopper', 'config.json');
 const POLL_MS = 15_000;
@@ -37,7 +37,16 @@ export type RunnerConfig = {
   moved?: string[];
 };
 
-export type Exec = (file: string, args: string[], timeoutMs: number) => Promise<{ stdout: string }>;
+/** `input` goes to the command's stdin; `cwd` is where it runs. */
+export type Exec = (file: string, args: string[], timeoutMs: number, options?: { input?: string; cwd?: string }) => Promise<{ stdout: string }>;
+const run = promisify(execFile);
+/** The real `Exec`: no shell, so arguments and input reach the command unchanged. */
+export const execFileWith: Exec = (file, args, timeout, { input, cwd } = {}) => {
+  const running = run(file, args, { timeout, maxBuffer: 4 * 1024 * 1024, cwd });
+  // A command that exits before reading its input mustn't crash the Runner with EPIPE.
+  if (input !== undefined) running.child.stdin?.on('error', () => {}).end(input);
+  return running;
+};
 export type Deps = {
   fetch: typeof fetch;
   exec: Exec;
@@ -47,6 +56,8 @@ export type Deps = {
   watches: string;
   status: string;
   paused: string;
+  /** The Fable check's criteria file, `docs/fable-check.md` in the Factory checkout. */
+  criteria?: string;
   /** Setup's drain request; the acknowledgment is written beside it as `<drain>.ack`. */
   drain?: string;
   /** The Factory checkout this Runner was installed from, and how to start its setup script apart from this process. */
@@ -310,6 +321,34 @@ export async function fableUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Fabl
   if (used === 'unreadable') return { state: 'unreadable' };
   const out = Object.entries(used).find(([, percent]) => percent >= FABLE_CAP);
   return out ? { state: 'out', window: out[0], percent: out[1] } : { state: 'ok' };
+}
+
+const JUDGE_TIMEOUT_MS = 60_000;
+export type Verdict = { answer: 'yes' | 'no'; reason: string } | { answer: 'error'; reason: 'timeout' | 'exit' | 'unreadable answer' | 'no criteria' };
+
+/**
+ * Asks the `fableCheck.judge` model whether a deep issue needs Fable: one `claude -p` with no tools, no settings and no
+ * MCP servers, run outside any repo. The issue text is untrusted, so it goes on stdin, never into argv.
+ */
+export async function askJudge(deps: Pick<Deps, 'exec' | 'criteria'>, judge: ModelSettings, task: Partial<Task>): Promise<Verdict> {
+  let criteria: string;
+  try { criteria = readFileSync(deps.criteria!, 'utf8'); } catch { return { answer: 'error', reason: 'no criteria' }; }
+  const text = (value: unknown) => typeof value === 'string' ? value : '';
+  const prompt = `${criteria}\n\n# Issue title\n\n${text(task.title)}\n\n# Issue description\n\n${text(task.description)}\n\n`
+    + `# Project description\n\n${text(task.projectDescription)}\n`;
+  const args = ['-p', '--model', judge.model, ...(judge.effort ? ['--effort', judge.effort] : []),
+    '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence'];
+  let stdout: string;
+  try {
+    ({ stdout } = await deps.exec('claude', args, JUDGE_TIMEOUT_MS, { input: prompt, cwd: tmpdir() }));
+  } catch (error) {
+    return { answer: 'error', reason: (error as { killed?: boolean }).killed ? 'timeout' : 'exit' };
+  }
+  const lines = stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+  const found = /^(yes|no)\b[\s.,:;—–-]*(.*)$/i.exec(lines[0] ?? '');
+  if (!found) return { answer: 'error', reason: 'unreadable answer' };
+  const reason = (found[2] || lines[1] || '').replace(/[\s.]+$/, '').slice(0, 300);
+  return { answer: found[1]!.toLowerCase() as 'yes' | 'no', reason };
 }
 
 /** The exact argv for `orca worktree create`, per docs/issue-format.md. */
@@ -819,22 +858,35 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
 
   const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(pool.models));
   let model = matched ?? pool.levels[issue.level];
-  // A refine launch without a matched pin uses the Fable entry while Fable has usage left.
-  // Read before `orca open`: an Orca that isn't up yet reads as unreadable, which still launches Fable.
+  // Without a matched pin, a refine launch uses the Fable entry while Fable has usage left, and a deep implementation
+  // issue does too when the judge says yes. Read before `orca open`: an Orca that isn't up yet reads as unreadable, which still allows Fable.
   let note: string | undefined;
   const fableLog: Record<string, string> = {};
-  if (refine && pool.fableCheck && matched === undefined) {
+  const judge = !refine && !closeout && issue.level === 'deep' ? pool.fableCheck?.judge : undefined;
+  const again = saved && saved.branch === branchName && Object.hasOwn(pool.models, saved.model) ? saved : undefined;
+  if (pool.fableCheck && matched === undefined && (refine || judge) && again) {
+    // A relaunch of an unfinished launch keeps the model it chose; the check never runs twice for one launch.
+    ({ model, note } = again);
+  } else if (pool.fableCheck && matched === undefined && (refine || judge)) {
     const usage = await fableUsage(deps);
     if (usage.state === 'out') {
       const reason = `${usage.window} ${Math.round(usage.percent)}%`;
       note = `Fable out of usage (${reason}).`;
       Object.assign(fableLog, { fableCheck: 'out-of-usage', fableCheckReason: reason });
     } else {
-      model = pool.fableCheck.model;
-      if (usage.state === 'unreadable') {
-        note = 'Fable usage unreadable.';
-        fableLog.fableCheckReason = 'unreadable';
-      } else fableLog.fableCheck = 'ok';
+      const notes = usage.state === 'unreadable' ? ['Fable usage unreadable.'] : [];
+      if (judge) {
+        const verdict = await askJudge(deps, pool.models[judge]!, task);
+        if (verdict.answer === 'yes') model = pool.fableCheck.model;
+        notes.push(verdict.answer === 'error' ? `Fable check failed (${verdict.reason}).`
+          : `Fable check: ${verdict.answer}${verdict.reason ? ` — ${verdict.reason}` : ''}.`);
+        Object.assign(fableLog, { fableCheck: verdict.answer, fableCheckReason: verdict.reason });
+      } else {
+        model = pool.fableCheck.model;
+        if (usage.state === 'unreadable') fableLog.fableCheckReason = 'unreadable';
+        else fableLog.fableCheck = 'ok';
+      }
+      note = notes.join(' ') || undefined;
     }
   }
   if (issue.model !== undefined && matched === undefined) {
@@ -1187,12 +1239,11 @@ if (import.meta.main) {
   }
   // Setup checks a staged bundle against the installed config this way.
   if (process.argv[2] === '--check-config') process.exit(0);
-  const run = promisify(execFile);
   const stateDir = join(isAbsolute(process.env.XDG_STATE_HOME ?? '') ? process.env.XDG_STATE_HOME!
     : join(homedir(), '.local', 'state'), 'factory');
   const deps: Deps = {
     fetch,
-    exec: (file, args, timeout) => run(file, args, { timeout, maxBuffer: 4 * 1024 * 1024 }),
+    exec: execFileWith,
     log: (fields) => console.log(JSON.stringify(fields)),
     launches: join(dirname(CONFIG_PATH), 'launches.json'),
     watches: join(stateDir, 'watching.json'),
@@ -1202,7 +1253,9 @@ if (import.meta.main) {
   };
   // install.sh records the checkout in the bundle; a Runner run from the checkout itself has none.
   const checkoutFile = join(import.meta.dirname, '..', 'checkout');
-  if (existsSync(checkoutFile)) {
+  const bundled = existsSync(checkoutFile);
+  deps.criteria = join(bundled ? readFileSync(checkoutFile, 'utf8').trim() : join(import.meta.dirname, '..', '..', '..'), 'docs', 'fable-check.md');
+  if (bundled) {
     deps.update = {
       checkout: readFileSync(checkoutFile, 'utf8').trim(),
       // Its own session, so it outlives this Runner when setup stops the LaunchAgent.

@@ -24,9 +24,11 @@ render_runner() {
 	[ "$mode" = 600 ] || { echo "$config must have mode 600" >&2; exit 1; }
 	node=$(command -v node) || { echo "node is not on PATH" >&2; exit 1; }
 	orca=$(command -v orca) || { echo "orca is not on PATH" >&2; exit 1; }
+	# Optional: the Fable check's judge runs `claude`; without it the check fails and deep issues launch levels.deep.
+	claude=$(command -v claude) && claude_dir="$(dirname "$claude"):" || claude_dir=
 	mkdir -p "$agents" "$log_dir"
 	sed -e "s|{{NODE}}|$node|g" -e "s|{{RUNNER}}|$runner|g" \
-		-e "s|{{PATH}}|$(dirname "$orca"):$(dirname "$node"):/usr/bin:/bin|g" \
+		-e "s|{{PATH}}|$(dirname "$orca"):$claude_dir$(dirname "$node"):/usr/bin:/bin|g" \
 		-e "s|{{LOG_DIR}}|$log_dir|g" "$template" > "$plist"
 	chmod 600 "$plist"
 }

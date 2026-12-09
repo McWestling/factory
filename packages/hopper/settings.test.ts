@@ -52,6 +52,9 @@ const bad: [string, unknown, string][] = [
   ['a fableCheck that is not an object', { ...valid, fableCheck: 'Claude Opus 5.5' }, 'fableCheck'],
   ['a fableCheck without a model', { ...valid, fableCheck: {} }, 'fableCheck.model'],
   ['a fableCheck naming an unknown model', { ...valid, fableCheck: { model: 'unknown-model' } }, 'fableCheck.model'],
+  ['a judge naming an unknown model', { ...valid, fableCheck: { model: 'Claude Opus 5.5', judge: 'unknown-model' } }, 'fableCheck.judge'],
+  ['a judge whose agent is not claude', { ...valid, fableCheck: { model: 'Claude Opus 5.5', judge: 'GPT-6 Luna' } }, 'fableCheck.judge'],
+  ['a judge that is not text', { ...valid, fableCheck: { model: 'Claude Opus 5.5', judge: 3 } }, 'fableCheck.judge'],
 ];
 for (const [label, value, key] of bad) {
   test(`settings with ${label} are refused, naming \`${key}\` and no value`, () => {
@@ -60,9 +63,9 @@ for (const [label, value, key] of bad) {
   });
 }
 
-test('fableCheck is optional and keeps unknown keys inside it, for checks added later', () => {
+test('fableCheck is optional, takes a claude judge, and keeps unknown keys inside it, for checks added later', () => {
   assert.equal(parseSettings({ ...valid, fableCheck: undefined }).fableCheck, undefined);
-  const fableCheck = { model: 'Claude Opus 5.5', judge: 'GPT-6 Luna' };
+  const fableCheck = { model: 'Claude Opus 5.5', judge: 'Claude Opus 5.5', later: 1 };
   assert.deepEqual(parseSettings({ ...valid, fableCheck }).fableCheck, fableCheck);
 });
 

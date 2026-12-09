@@ -4,6 +4,7 @@
     "Claude Fable 5.2": { "agent": "claude", "model": "<model id>", "effort": "medium" },
     "Claude Opus 5.5 medium": { "agent": "claude", "model": "<model id>", "effort": "medium" },
     "Claude Opus 5.5 low": { "agent": "claude", "model": "<model id>", "effort": "low" },
+    "Claude Haiku 5.5": { "agent": "claude", "model": "<model id>" },
     "GPT-6.1 Sol": { "agent": "codex", "model": "<model id>", "effort": "medium" }
   },
   "levels": {
@@ -15,5 +16,5 @@
   "refineRepo": "<owner>/<planning-repo>",
   "closeouts": true,
   "refinement": true,
-  "fableCheck": { "model": "Claude Fable 5.2" }
+  "fableCheck": { "model": "Claude Fable 5.2", "judge": "Claude Haiku 5.5" }
 }

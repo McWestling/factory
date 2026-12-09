@@ -203,6 +203,7 @@ function fakeWorld() {
     identifier, description: `Task for ${identifier}`, branchName: `abc-${identifier.split('-')[1]}`,
     stateId: 'state-todo', delegateId: 'app-user-example' as string | null, assigneeId: 'someone-else' as string | null,
     labelIds: ['label-claude', 'label-factory'], attachments: [] as string[], title: identifier,
+    project: null as { description: string | null } | null,
     // When the issue was last delegated to the app, as its history tells it. Null: the history says nothing.
     delegatedAt: null as number | null,
   });
@@ -281,9 +282,9 @@ function answer(world: World, query: string, variables: Record<string, any>) {
     };
   }
   if (query.includes('branchName')) {
-    const { identifier, description, branchName, delegateId } = issue;
+    const { identifier, title, description, project, branchName, delegateId } = issue;
     return {
-      issue: { identifier, description, branchName, state: { type: state().type }, delegate: delegateId && { id: delegateId },
+      issue: { identifier, title, description, project, branchName, state: { type: state().type }, delegate: delegateId && { id: delegateId },
         labels: { nodes: issue.labelIds.map((id) => ({ name: world.labels.find((l) => l.id === id)!.name })) },
         attachments: { nodes: issue.attachments.map((url) => ({ url })) } },
       agentSession: { creator },
@@ -1545,7 +1546,7 @@ test('task returns what the Runner checks, read from the job and never from the 
   const res = await h.runner('GET', `/jobs/session-1/task?claimId=${h.claimId}&issueId=issue-2&sessionId=session-2`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
-    delegated: true, creatorId: 'user-creator', identifier: 'ABC-1', description: 'Task for ABC-1',
+    delegated: true, creatorId: 'user-creator', identifier: 'ABC-1', title: 'ABC-1', description: 'Task for ABC-1',
     branchName: 'abc-1', statusType: 'unstarted', labels: ['Claude', 'Factory'],
   });
   assert.deepEqual(h.linear.requests.map((r) => r.variables), [{ issue: 'issue-1', session: 'session-1' }]);
@@ -1555,6 +1556,15 @@ test('task returns what the Runner checks, read from the job and never from the 
   const task = await (await call(h, 'GET', 'task', h.claimId)).json();
   assert.equal(task.delegated, false);
   assert.equal(task.creatorId, null);
+  assert.equal(task.projectDescription, undefined);
+});
+
+test("task carries the issue's project description, empty when the project has none", async () => {
+  const h = await claimedJob();
+  h.linear.world.issues['issue-1']!.project = { description: 'The map.' };
+  assert.equal((await (await call(h, 'GET', 'task', h.claimId)).json()).projectDescription, 'The map.');
+  h.linear.world.issues['issue-1']!.project = { description: null };
+  assert.equal((await (await call(h, 'GET', 'task', h.claimId)).json()).projectDescription, '');
 });
 
 /** A world holding a completed, a canceled and a started issue as `ABC-1`…`ABC-3`. */
