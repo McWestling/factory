@@ -73,7 +73,7 @@ const STATES = `query ($filter: IssueFilter!) {
   issues(filter: $filter, first: 250, includeArchived: true) { nodes { identifier state { type } } } }`;
 const STATES_PAGE = 250;
 // ponytail: one page of 250, deactivated users included; page through `users` if a workspace outgrows it.
-const USERS = 'query { users(first: 250, includeDisabled: true) { nodes { id name email active } } }';
+const USERS = 'query { users(first: 250, includeDisabled: true) { nodes { id name email active app } } }';
 const CREATE_SESSION = `mutation ($issue: String!) {
   agentSessionCreateOnIssue(input: { issueId: $issue }) { success agentSession { id } } }`;
 
@@ -131,7 +131,7 @@ export type Refusal = 'not-claimed' | 'ended' | 'no-pr' | 'linear';
 /** What a Runner last reported, as it writes its local `status.json`. Cloud Inbox doesn't read it. */
 export type Snapshot = Record<string, unknown>;
 /** A Linear workspace member, as the owner page names them. */
-export type LinearUser = { id: string; name: string; email: string; active: boolean };
+export type LinearUser = { id: string; name: string; email: string; active: boolean; app: boolean };
 export type Pool = {
   queueDepth: number;
   machines: { name: string; online: boolean; lastSeenAt: string | null; snapshot: Snapshot | null }[];
