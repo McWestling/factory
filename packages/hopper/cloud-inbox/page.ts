@@ -136,7 +136,8 @@ type Section = {
     fields: (settings: Partial<PoolSettings>) => [string, string][];
     /** `invalid` is the refused key, when it's this section's. `users` is empty unless `needsUsers`. */
     render: (form: URLSearchParams, invalid: string | undefined, users: readonly LinearUser[], saved: Partial<PoolSettings>) => string;
-    read: (form: URLSearchParams) => Partial<PoolSettings>;
+    /** A key set to `undefined` removes it. */
+    read: (form: URLSearchParams, saved: Partial<PoolSettings>) => Partial<PoolSettings>;
   };
 };
 
@@ -163,8 +164,54 @@ function modelRows(form: URLSearchParams) {
   return rows;
 }
 
+const KINDS = [
+  ['closeouts', 'Closeouts', 'Finish an issue after its PR merges. While off, closeout jobs wait in the queue.'],
+  ['refinement', 'Refinement', 'Run <code>do-refine</code> for delegated decision tickets. While off, or with no planning repo, they wait.'],
+] as const;
+
+/** A select of model names after a blank first option, the posted one selected. */
+const modelSelect = (name: string, label: string, blank: string, names: string[], form: URLSearchParams, invalid: boolean, hint = '') =>
+  `<p><label>${marked(label, invalid)}<br><select name="${name}"${invalid ? ' aria-invalid="true"' : ''}><option value="">${blank}</option>${
+    names.map((n) => `<option value="${escape(n)}"${n === form.get(name) ? ' selected' : ''}>${escape(n)}</option>`).join('')}</select>${hint}</label></p>`;
+
 const SECTIONS: Record<string, Section> = {
+  kinds: {
+    title: 'Job kinds',
+    keys: ['closeouts', 'refinement'],
+    summary: ({ closeouts, refinement, refineRepo }) => `<dl><dt>Closeouts</dt><dd>${closeouts === false ? 'Off' : 'On'}</dd><dt>Refinement</dt><dd>${
+      refinement === false ? 'Off' : refineRepo ? 'On' : 'On, but waiting: no planning repo is set'}</dd></dl>`,
+    edit: {
+      fields: (settings) => KINDS.filter(([key]) => settings[key] !== false).map(([key]) => [key, 'on']),
+      render: (form) => KINDS.map(([key, label, hint]) =>
+        `<p><label><input type="checkbox" name="${key}"${form.has(key) ? ' checked' : ''}> ${label}</label><br>${hint}</p>`).join('\n'),
+      read: (form) => Object.fromEntries(KINDS.map(([key]) => [key, form.has(key)])),
+    },
+  },
   levels: { title: 'Levels', keys: ['levels'] },
+  fable: {
+    title: 'Fable check',
+    keys: ['fableCheck'],
+    summary: ({ fableCheck }) => fableCheck
+      ? `<dl><dt>Fable model</dt><dd>${escape(fableCheck.model)}</dd><dt>Judge</dt><dd>${escape(fableCheck.judge ?? 'No judge')}</dd></dl>`
+      : `<p>Off. Refinement uses the deep level's model.</p>`,
+    edit: {
+      fields: ({ fableCheck }) => [['model', fableCheck?.model ?? ''], ['judge', fableCheck?.judge ?? '']],
+      render: (form, invalid, _users, { models = {} }) => {
+        const names = Object.keys(models);
+        return `<p>Refinement runs on the Fable model while it has usage left. With a judge, deep issues ask it first whether they need Fable.</p>
+${modelSelect('model', 'Fable model', 'Off', names, form, invalid === 'fableCheck' || invalid === 'fableCheck.model')}
+${modelSelect('judge', 'Judge', 'No judge', names.filter((n) => models[n]!.agent === 'claude'), form, invalid === 'fableCheck.judge', '<br>Only Claude models can judge.')}`;
+      },
+      read: (form, { fableCheck }) => {
+        const model = form.get('model') ?? '';
+        const judge = form.get('judge') ?? '';
+        if (!model) return { fableCheck: undefined };
+        // Keys this form doesn't show pass through, as they do in settings.
+        const { model: _model, judge: _judge, ...rest } = fableCheck ?? {};
+        return { fableCheck: { ...rest, model, ...(judge && { judge }) } };
+      },
+    },
+  },
   models: {
     title: 'Models',
     keys: ['models'],
@@ -283,7 +330,7 @@ ${edit.render(fields, invalid, users, current.settings ?? {})}
   if (Number(version) !== current.version) return stale();
   let settings: PoolSettings;
   try {
-    settings = parseSettings({ ...current.settings, ...edit.read(posted) });
+    settings = parseSettings({ ...current.settings, ...edit.read(posted, current.settings ?? {}) });
   } catch (error) {
     if (!(error instanceof SettingsError)) throw error;
     log({ event: 'settings', section: id, outcome: 'invalid' });
