@@ -224,9 +224,11 @@ function fakeWorld() {
       { id: 'label-wayfinder', name: 'wayfinder:research', team: null, parent: null },
     ],
     users: [
-      { id: 'user-example', name: 'Example Person', email: 'person@example.com', active: true },
-      { id: 'user-other', name: 'Other Person', email: 'other@example.com', active: true },
-      { id: 'user-gone', name: 'Gone Person', email: 'gone@example.com', active: false },
+      { id: 'user-example', name: 'Example Person', email: 'person@example.com', active: true, app: false },
+      { id: 'user-other', name: 'Other Person', email: 'other@example.com', active: true, app: false },
+      { id: 'user-gone', name: 'Gone Person', email: 'gone@example.com', active: false, app: false },
+      { id: 'user-app', name: 'Some App', email: 'app@example.com', active: true, app: true },
+      { id: 'user-app-allowed', name: 'Allowed App', email: 'allowed-app@example.com', active: true, app: true },
     ],
   };
 }
@@ -3014,6 +3016,16 @@ test('the Who can delegate form has a checkbox per active member and keeps an al
   assert.deepEqual((await saved())?.allowedCreatorIds, ['user-other', 'user-gone']);
 });
 
+test('Who can delegate leaves out app users unless one is already allowed', async () => {
+  const { section, inbox } = sectionHarness();
+  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: ['user-example', 'user-app-allowed'] });
+  const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  const form = await (await section('who')).text();
+  for (const html of [summary, form]) assert.doesNotMatch(html, /Some App/);
+  assert.match(summary, /<li>Allowed App &lt;allowed-app@example\.com&gt;<\/li>/);
+  assert.match(form, /<input type="checkbox" name="allowed" value="user-app-allowed" checked> Allowed App/);
+});
+
 test('unchecking everyone in Who can delegate is refused with the validator message', async () => {
   const { section, saved, inbox } = sectionHarness();
   const res = await section('who', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version) } });
@@ -3044,7 +3056,7 @@ test("with Linear unreadable, Who can delegate shows ids and a notice, has no fo
 
 test('names and emails from Linear are escaped on the summary and the form', async () => {
   const { section, inbox, linear } = sectionHarness();
-  linear.world.users[0] = { id: 'user-example', name: '<script>x</script>', email: '"><b>@example.com', active: true };
+  linear.world.users[0] = { id: 'user-example', name: '<script>x</script>', email: '"><b>@example.com', active: true, app: false };
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
   const html = await (await section('who')).text();
   for (const page of [summary, html]) {

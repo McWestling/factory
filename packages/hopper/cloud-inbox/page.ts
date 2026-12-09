@@ -201,8 +201,8 @@ ${allowedCreatorIds.map((id) => `<li>${users ? named(id, users) : `<code>${escap
       fields: ({ allowedCreatorIds = [] }) => allowedCreatorIds.map((id) => ['allowed', id]),
       render: (form, invalid, users, { allowedCreatorIds = [] }) => {
         const checked = form.getAll('allowed');
-        // Every active member, then any other id allowed now or in the form, so it can be unchecked.
-        const ids = [...new Set([...users.filter((u) => u.active).map((u) => u.id), ...allowedCreatorIds, ...checked])];
+        // Every active person (no apps), then any other id allowed now or in the form, so it can be unchecked.
+        const ids = [...new Set([...users.filter((u) => u.active && !u.app).map((u) => u.id), ...allowedCreatorIds, ...checked])];
         return `<p>Delegations from anyone else are refused.</p>
 <fieldset><legend>${marked('Who can delegate', invalid !== undefined)}</legend>
 ${ids.map((id) => `<p><label><input type="checkbox" name="allowed" value="${escape(id)}"${checked.includes(id) ? ' checked' : ''}> ${named(id, users)}</label></p>`).join('\n')}

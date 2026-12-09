@@ -147,8 +147,9 @@ post from another site.
 
 **Who can delegate** names each allowed Linear user id by name and email, read from Linear
 with the app's token each time the page loads, and its form is a checkbox per active
-member. When Linear doesn't answer, the page shows the bare ids with "Couldn't load names
-from Linear", and the section can't be edited until it does.
+person. App users, like Hopper itself, are left off unless one is already allowed. When
+Linear doesn't answer, the page shows the bare ids with "Couldn't load names from Linear",
+and the section can't be edited until it does.
 
 ## Routes
 
