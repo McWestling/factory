@@ -43,7 +43,7 @@ The pool's settings, which Cloud Inbox keeps and sends with every claim, hold a 
 }
 ```
 
-The Runner launches the first name in a level's list. A picker that chooses among the names by usage comes later; until then the other names are only kept in order. Wherever this page says a launch uses a level, such as `levels.deep`, it means that first name.
+The Runner launches the first name in a level's list. The other names wait for the usage picker. Wherever this page says a launch uses a level, such as `levels.deep`, it means that first name.
 
 To run one model at more than one effort, give it one `models` entry per effort under free-form names, such as `"Claude Opus 5.5 medium"` with effort `medium` for `deep` and `"Claude Opus 5.5 low"` with effort `low` for `standard`. A `[model=]` pin must then name the full entry: pins match names by normalized substring, so `[model=opus]` or `[model=Claude Opus 5.5]` matches both entries, is ambiguous, and falls back to the level.
 
