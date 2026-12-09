@@ -857,7 +857,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
 
   const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(pool.models));
-  let model = matched ?? pool.levels[issue.level];
+  // A level launches its first name until the usage picker chooses among the list.
+  let model = matched ?? pool.levels[issue.level][0]!;
   // Without a matched pin, a refine launch uses the Fable entry while Fable has usage left, and a deep implementation
   // issue does too when the judge says yes. Read before `orca open`: an Orca that isn't up yet reads as unreadable, which still allows Fable.
   let note: string | undefined;

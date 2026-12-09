@@ -31,23 +31,25 @@ Level words are case-insensitive. A missing or unknown level is refused even whe
 
 ## Pool settings
 
-The pool's settings, which Cloud Inbox keeps and sends with every claim, hold a `models` map from model names to agent, model identifier and optional effort settings. A required `levels` map selects a configured model for each level:
+The pool's settings, which Cloud Inbox keeps and sends with every claim, hold a `models` map from model names to agent, model identifier and optional effort settings. A required `levels` map gives each level a list of configured model names, in order of preference:
 
 ```json
 {
   "levels": {
-    "light": "GPT-6.1 Sol",
-    "standard": "GPT-6.1 Sol",
-    "deep": "Claude Opus 5.5"
+    "light": ["GPT-6.1 Sol", "Claude Opus 5.5 low"],
+    "standard": ["Claude Opus 5.5 low", "GPT-6.1 Sol"],
+    "deep": ["Claude Opus 5.5 medium", "GPT-6.1 Sol"]
   }
 }
 ```
+
+The Runner launches the first name in a level's list. A picker that chooses among the names by usage comes later; until then the other names are only kept in order. Wherever this page says a launch uses a level, such as `levels.deep`, it means that first name.
 
 To run one model at more than one effort, give it one `models` entry per effort under free-form names, such as `"Claude Opus 5.5 medium"` with effort `medium` for `deep` and `"Claude Opus 5.5 low"` with effort `low` for `standard`. A `[model=]` pin must then name the full entry: pins match names by normalized substring, so `[model=opus]` or `[model=Claude Opus 5.5]` matches both entries, is ambiguous, and falls back to the level.
 
 Luna always launches with at least `high` effort, including when pinned: missing or lower effort is raised to `high`; `xhigh` and `max` are preserved. This minimum applies regardless of level.
 
-All three keys are required, and every value must name a key in `models`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/hopper/settings.example.json` for a complete example.
+All three keys are required. Each value must be a nonempty list of names, each a key in `models`, with no name twice. A plain name, such as `"standard": "GPT-6.1 Sol"`, is refused: write `"standard": ["GPT-6.1 Sol"]`. Cloud Inbox refuses invalid mappings when settings are saved, and the Runner refuses a claim that carries them. See `packages/hopper/settings.example.json` for a complete example.
 
 The skill is not part of the issue format. An issue with a `wayfinder:` label launches `do-refine` (see [Refinement jobs](#refinement-jobs)); every other issue launches the skill that the optional `skill` pool setting selects. It defaults to `do-implement`, and its value must match `^[a-z0-9-]+$`. Hopper prompts Codex with `$<skill> <issue id>` and other agents with `/<skill> <issue id>`, followed by the delegated-run line. Orca setup runs only for `do-implement` and is skipped for other skills. The configured skill decides what it accepts.
 
@@ -75,7 +77,7 @@ A delegated issue with any label whose name starts with `wayfinder:` is a decisi
 - It skips the `[level=]` and `[repo=]` tags. A `[model=]` pin still applies.
 - It runs in the `refineRepo` checkout, matched in Orca like a repo tag.
 - If Cloud Inbox couldn't read the labels in time, it queued a plain delegation; the Runner still spots the label, and refuses while the `refinement` setting is off or `refineRepo` is unset.
-- It uses the model that `levels.deep` names, unless `fableCheck` is set and no `[model=]` pin matched. Then the Runner reads Claude usage with `orca account list --json` and uses `fableCheck.model` unless Fable is out of usage: the `session` (five-hour), `weekly` or `fableWeekly` window is at or above 90%. Out of usage, it uses `levels.deep` and its started thought ends `Fable out of usage (<window> <percent>%).`; `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
+- It uses the first model that `levels.deep` lists, unless `fableCheck` is set and no `[model=]` pin matched. Then the Runner reads Claude usage with `orca account list --json` and uses `fableCheck.model` unless Fable is out of usage: the `session` (five-hour), `weekly` or `fableWeekly` window is at or above 90%. Out of usage, it uses `levels.deep` and its started thought ends `Fable out of usage (<window> <percent>%).`; `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
 - A usage reading is unreadable when the command fails, its `status` isn't `ok`, a window is missing, or its `updatedAt` is over an hour old. An unreadable reading counts as usage left: the launch uses `fableCheck.model`, its thought ends `Fable usage unreadable.`, and `runner.log` records `fableCheckReason: "unreadable"`.
 - It prompts `<prefix>do-refine <issue id>` with the attended line `Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.`, and skips Orca setup.
 - Once launched, it replies `Refining in Orca on <machine>; continue there.` and isn't watched for a PR.

@@ -8,9 +8,9 @@
     "GPT-6.1 Sol": { "agent": "codex", "model": "<model id>", "effort": "medium" }
   },
   "levels": {
-    "light": "GPT-6.1 Sol",
-    "standard": "Claude Opus 5.5 low",
-    "deep": "Claude Opus 5.5 medium"
+    "light": ["GPT-6.1 Sol", "Claude Opus 5.5 low"],
+    "standard": ["Claude Opus 5.5 low", "GPT-6.1 Sol"],
+    "deep": ["Claude Opus 5.5 medium", "GPT-6.1 Sol"]
   },
   "skill": "do-implement",
   "refineRepo": "<owner>/<planning-repo>",
