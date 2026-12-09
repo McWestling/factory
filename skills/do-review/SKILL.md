@@ -89,7 +89,7 @@ If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape o
 
 ## 5. Report
 
-When the loop ends, write one report. It goes in two places: a comment on the issue per **Comment shape**, and a comment on the PR (`gh pr comment <n> --body-file <path>`). With no ticket, it goes on the PR and in the session. Write it to a file, never inline with shell escapes.
+When the loop ends, and the review pushed commits, first run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head, merging the default branch even after round 3: a commit pushed after the hosted checks started can leave the PR behind or conflicting. Then write one report. It goes in two places: a comment on the issue per **Comment shape**, and a comment on the PR (`gh pr comment <n> --body-file <path>`). With no ticket, it goes on the PR and in the session. Write it to a file, never inline with shell escapes.
 
 ```markdown
 YYYY-MM-DD — Review: <the last verdict, such as happy, or not happy until 2 are fixed><, N left to you, when there is a Needs you heading>
@@ -100,7 +100,7 @@ YYYY-MM-DD — Review: <the last verdict, such as happy, or not happy until 2 ar
 
 1. `<severity>` `<file:line>` <the finding in a few words>. <Fixed in `<sha>`, test `<name>` / Fixed in `<sha>`, not re-reviewed / Pushed back: <reason>; the reviewer <dropped it / kept it> / Filed as <ID> / Left to you / Still open>.
 
-**Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head>.
+**Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`>.
 
 **Follow-ups:** <each filed issue on its own line, or None>.
 
