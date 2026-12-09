@@ -25,6 +25,7 @@ Level words are case-insensitive. A missing or unknown level is refused even whe
 
 - `[model=astra]` optionally pins a model. Pins are rare: add one only when the work needs that model's strength, and explain why in the sentence after the tags.
 - Matching lowercases the pin and configured model names and keeps only letters and digits. An exact normalized match wins; otherwise the pin must be a substring of exactly one name. `GPT-6 Astra`, `gpt6astra` and `astra` all match `GPT-6 Astra`; `gpt6` is ambiguous when both Astra and Luna are configured.
+- A matched pin also skips the [Fable check](#fable-check).
 - Pins are never refused. If a pin is unknown or ambiguous, the Runner first posts a thought naming the attempted pin, fallback level and model, then launches the level's model. The started thought names the model actually launched.
 - The parser does not read the retired fenced metadata format or fall back to it.
 
@@ -52,7 +53,18 @@ The skill is not part of the issue format. An issue with a `wayfinder:` label la
 
 The optional `refineRepo` pool setting names the planning repo, as `owner/name` matching `^[\w.-]+/[\w.-]+$`, that Refinement jobs run in. While it's unset, decision tickets wait in the queue.
 
-The optional `fableCheck` pool setting is an object whose required `model` names the Fable entry in `models`, such as `{ "model": "Claude Fable 5.2" }`. With it, Refinement jobs use that model while Fable has usage left; see [Refinement jobs](#refinement-jobs). Cloud Inbox refuses a `fableCheck` whose `model` isn't a `models` key. Other keys inside it are kept for later checks.
+The optional `fableCheck` pool setting is an object whose required `model` names the Fable entry in `models`, such as `{ "model": "Claude Fable 5.2" }`. With it, Refinement jobs use that model while Fable has usage left; see [Refinement jobs](#refinement-jobs). Its optional `judge` names a `models` entry whose `agent` is `claude`, such as `{ "model": "Claude Fable 5.2", "judge": "Claude Haiku 5.5" }`; with it, deep implementation issues go through the [Fable check](#fable-check). Cloud Inbox refuses a `fableCheck` whose `model` isn't a `models` key, or whose `judge` isn't a `models` key with agent `claude`. Other keys inside it are kept for later checks.
+
+## Fable check
+
+A `[level=deep]` implementation issue with no matched `[model=]` pin launches `levels.deep` unless `fableCheck.judge` is set. With it, the Runner checks whether the work deserves Fable before launch:
+
+1. It reads Claude usage as [Refinement jobs](#refinement-jobs) do. Out of usage, it launches `levels.deep` without asking the judge; the thought and `runner.log` say so the same way. An unreadable reading counts as usage left, and the thought adds `Fable usage unreadable.`
+2. It asks the judge: one `claude -p` with the judge entry's model id, no tools, settings or MCP servers, run from a temporary directory and stopped after 60 seconds. The prompt, sent on stdin and never through a shell, is [`docs/fable-check.md`](fable-check.md) from the Runner's Factory checkout, then the issue's title, description and project description.
+3. The judge answers `yes` or `no` on its first line, then a one-line reason. Yes launches `fableCheck.model`; no launches `levels.deep`. The started thought ends `Fable check: <yes|no> — <reason>.`, and `runner.log` records `fableCheck` as `yes` or `no` and the reason as `fableCheckReason`.
+4. A timeout, nonzero exit, an answer that doesn't start with `yes` or `no`, or a missing criteria file fails the check and launches `levels.deep`. The thought ends `Fable check failed (<timeout | exit | unreadable answer | no criteria>).`, and `runner.log` records `fableCheck: "error"` with that reason.
+
+Light, standard, refine and closeout launches never run the judge. A relaunch of a launch that didn't finish reuses the model it saved, so the check runs once per launch.
 
 Two optional pool settings switch job kinds on and off: `closeouts` and `refinement`, each `true` or `false` and on when missing. While one is off, Cloud Inbox hands out none of that kind; its jobs wait in the queue with Linear's "Queued" thought and run once it's back on.
 

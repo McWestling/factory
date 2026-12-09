@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import type { AppAuth } from '../cloud-inbox/auth.ts';
 import { JobQueue } from '../cloud-inbox/queue.ts';
 import { handleRunner } from '../cloud-inbox/routes.ts';
-import { acknowledgeDrain, checkWatches, finishedWorktrees, removeFinishedWorktrees, readWatches, startStatusHeartbeat, handleJob, launchArgs, loadConfig, logStart, NOT_ALLOWED, poll, resumeWatches, serveReports, watchJobs, type Deps, type RunnerConfig } from './runner.ts';
+import { acknowledgeDrain, checkWatches, execFileWith, finishedWorktrees, removeFinishedWorktrees, readWatches, startStatusHeartbeat, handleJob, launchArgs, loadConfig, logStart, NOT_ALLOWED, poll, resumeWatches, serveReports, watchJobs, type Deps, type RunnerConfig } from './runner.ts';
 import { CONTRACT_VERSION, JOB_KINDS, type Task } from '../contract.ts';
 import type { PoolSettings } from '../settings.ts';
 
@@ -97,7 +97,8 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     if (!task) return Response.json({ data: { issue: null, agentSession: null } });
     return Response.json({ data: {
       issue: {
-        identifier: task.identifier, description: task.description, branchName: task.branchName,
+        identifier: task.identifier, title: task.title, description: task.description, branchName: task.branchName,
+        project: task.projectDescription === undefined ? null : { description: task.projectDescription },
         state: { type: status.issueState }, delegate: { id: task.delegated ? 'app-user' : 'someone-else' },
         team: { id: 'team-1', states: { nodes: [] } },
         labels: { nodes: (task.labels ?? []).map((name) => ({ id: `label-${name}`, name })) },
@@ -633,11 +634,141 @@ test('a refine launch with a matched model pin uses the pin and reads no usage',
   assert.equal(f.read(), false);
 });
 
-test('a deep implementation issue still launches levels.deep with fableCheck set', async () => {
+test('without fableCheck.judge, a deep implementation issue launches levels.deep and reads no usage', async () => {
   const f = await fableFakes(usage(), { ...goodTask, description: '[repo=owner/repo] [level=deep]' });
   assert.equal(await f.run(), 'launched');
   assert.equal(f.model(), 'gpt-6-luna');
   assert.equal(f.read(), false);
+});
+
+const judgePool: PoolSettings = { ...fablePool,
+  models: { ...fablePool.models, 'Claude Haiku': { agent: 'claude', model: 'claude-haiku-5-5' } },
+  fableCheck: { model: 'Claude Opus 5.5', judge: 'Claude Haiku' } };
+const deepTask: Partial<Task> = { ...goodTask, title: 'Rework the queue', description: '[repo=owner/repo] [level=deep]', projectDescription: 'The map.' };
+const criteria = (() => { const path = join(mkdtempSync(join(tmpdir(), 'fable-check-')), 'fable-check.md'); writeFileSync(path, 'Criteria.'); return path; })();
+/** A deep job with a judge saved: Orca reads `reading` for usage, and the judge answers `answer`, recorded with its input. */
+async function judgeFakes(answer: string | Error, { reading = usage(), task = deepTask, settings = judgePool } = {}) {
+  const f = await fableFakes(reading, task, settings);
+  f.deps.criteria = criteria;
+  const judged: { args: string[]; input?: string; cwd?: string; timeout: number }[] = [];
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (file !== 'claude') return exec(file, args, timeout, options);
+    judged.push({ args, timeout, ...options });
+    if (answer instanceof Error) throw answer;
+    return { stdout: answer };
+  };
+  return { ...f, judged };
+}
+
+test('a deep issue the judge says yes to launches the Fable model, with the verdict in the thought and log', async () => {
+  const f = await judgeFakes('Yes\nIt leaves the queue design open.\n');
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.deepEqual(f.judged.map(({ args, input, timeout }) => ({ args, input, timeout })), [{
+    args: ['-p', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence'],
+    input: 'Criteria.\n\n# Issue title\n\nRework the queue\n\n# Issue description\n\n[repo=owner/repo] [level=deep]\n\n# Project description\n\nThe map.\n',
+    timeout: 60_000,
+  }]);
+  assert.equal(f.judged[0]!.cwd, tmpdir());
+  assert.equal(f.updates[0]![1], '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Fable check: yes — It leaves the queue design open.');
+  assert.equal(f.launched().fableCheck, 'yes');
+  assert.equal(f.launched().fableCheckReason, 'It leaves the queue design open');
+});
+
+test('a deep issue the judge says no to launches levels.deep, with the reason', async () => {
+  const f = await judgeFakes('no — a contained change with a clear brief.');
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.updates[0]![1], '🛠️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`. Fable check: no — a contained change with a clear brief.');
+  assert.equal(f.launched().fableCheck, 'no');
+  assert.equal(f.launched().fableCheckReason, 'a contained change with a clear brief');
+});
+
+test('a task from an older Cloud Inbox, without title or project, still reaches the judge', async () => {
+  const f = await judgeFakes('yes\nHard.');
+  forceTask(f, { ...goodTask, description: '[repo=owner/repo] [level=deep]' });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.match(f.judged[0]!.input!, /# Issue title\n\n\n\n# Issue description\n\n\[repo=owner\/repo\] \[level=deep\]\n\n# Project description\n\n\n$/);
+});
+
+for (const [label, answer, reason, setup] of [
+  ['a timeout', Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }), 'timeout', undefined],
+  ['a nonzero exit', Object.assign(new Error('exit 1'), { code: 1 }), 'exit', undefined],
+  ['a missing claude command', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }), 'exit', undefined],
+  ['an answer not starting with yes or no', 'Maybe\nHard to say.', 'unreadable answer', undefined],
+  ['an empty answer', '', 'unreadable answer', undefined],
+  ['a missing criteria file', 'yes\nHard.', 'no criteria', (f: Deps) => { f.criteria = join(tmpdir(), 'no-such-dir', 'fable-check.md'); }],
+] as const) {
+  test(`${label} fails the check: the deep issue launches levels.deep and the thought says why`, async () => {
+    const f = await judgeFakes(answer);
+    setup?.(f.deps);
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), 'gpt-6-luna');
+    assert.match(f.updates[0]![1], new RegExp(`\\. Fable check failed \\(${reason}\\)\\.$`));
+    assert.equal(f.launched().fableCheck, 'error');
+    assert.equal(f.launched().fableCheckReason, reason);
+  });
+}
+
+test('with Fable out of usage, a deep issue launches levels.deep and the judge never runs', async () => {
+  const f = await judgeFakes('yes\nHard.', { reading: usage({ fableWeekly: { usedPercent: 97 } }) });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.deepEqual(f.judged, []);
+  assert.match(f.updates[0]![1], /\. Fable out of usage \(fableWeekly 97%\)\.$/);
+  assert.equal(f.launched().fableCheck, 'out-of-usage');
+});
+
+test('with usage unreadable, the judge still decides and the thought says both', async () => {
+  const f = await judgeFakes('yes\nHard.', { reading: 'not json' });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.match(f.updates[0]![1], /\. Fable usage unreadable\. Fable check: yes — Hard\.$/);
+  assert.equal(f.launched().fableCheck, 'yes');
+});
+
+for (const [label, task, settings] of [
+  ['a deep issue with a matched model pin', { ...deepTask, description: '[repo=owner/repo] [level=deep] [model=GPT-6 Luna]' }, judgePool],
+  ['a light issue', { ...deepTask, description: '[repo=owner/repo] [level=light]' }, judgePool],
+  ['a standard issue', { ...deepTask, description: '[repo=owner/repo] [level=standard]' }, judgePool],
+  ['a refine launch', refineTask, judgePool],
+  ['a deep issue without fableCheck.judge', deepTask, fablePool],
+] as const) {
+  test(`${label} never runs the judge`, async () => {
+    const f = await judgeFakes('yes\nHard.', { task, settings });
+    assert.equal(await f.run(), 'launched');
+    assert.deepEqual(f.judged, []);
+  });
+}
+
+test('issue text with shell metacharacters reaches the judge unchanged, as input and never as an argument', async () => {
+  const hostile = '`touch /tmp/pwned` $(rm -rf ~) ; echo hi | cat && \'"\\ $HOME\n--model evil';
+  const f = await judgeFakes('no\nClear.', { task: { ...deepTask, title: hostile, description: `[repo=owner/repo] [level=deep] ${hostile}` } });
+  assert.equal(await f.run(), 'launched');
+  assert.ok(f.judged[0]!.input!.includes(`# Issue title\n\n${hostile}\n`));
+  assert.ok(f.judged[0]!.args.every((arg) => !arg.includes('pwned') && arg !== 'evil'));
+});
+
+test('the real exec passes input through stdin without a shell, so nothing in it runs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'judge-exec-'));
+  const marker = join(dir, 'ran');
+  const input = `$(touch ${marker}) \`touch ${marker}\` ; touch ${marker}`;
+  const { stdout } = await execFileWith('cat', [], 5_000, { input, cwd: dir });
+  assert.equal(stdout, input);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('a relaunch of an unfinished deep launch reuses its saved model and asks the judge once', async () => {
+  const f = await judgeFakes('yes\nHard.');
+  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'Claude Opus 5.5', launched: false,
+    thoughtPosted: false, githubRepo: 'owner/repo', note: 'Fable check: yes — Hard.' };
+  writeFileSync(f.deps.launches, JSON.stringify({ 'session-1': saved }));
+  assert.equal(await f.run(), 'launched');
+  assert.deepEqual(f.judged, []);
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.match(f.updates[0]![1], /\. Fable check: yes — Hard\.$/);
 });
 
 test('a launch whose thought was lost keeps its Fable note for the retry', async () => {

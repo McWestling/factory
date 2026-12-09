@@ -12,8 +12,11 @@ export type PoolSettings = {
   skill: string;
   /** The planning repo (`owner/name`) every Refinement job runs in. Refinement jobs wait while it's unset. */
   refineRepo?: string;
-  /** Refinement jobs use `model` (the Fable entry) instead of `levels.deep` while Fable has usage left. Other keys pass through. */
-  fableCheck?: Readonly<{ model: string } & Record<string, unknown>>;
+  /**
+   * Refinement jobs use `model` (the Fable entry) instead of `levels.deep` while Fable has usage left. With `judge`, a `claude`
+   * entry, deep implementation issues use it too when that judge says yes. Other keys pass through.
+   */
+  fableCheck?: Readonly<{ model: string; judge?: string } & Record<string, unknown>>;
   /** Off: Cloud Inbox hands out no closeout jobs, which wait in the queue. Missing means on. */
   closeouts?: boolean;
   /** Off: Cloud Inbox hands out no Refinement jobs, which wait in the queue. Missing means on. */
@@ -66,8 +69,12 @@ export function parseSettings(raw: unknown): PoolSettings {
   if (refineRepo !== undefined && (typeof refineRepo !== 'string' || !REPO.test(refineRepo))) fail('refineRepo', 'an owner/name repo');
   if (fableCheck !== undefined) {
     if (!isObject(fableCheck)) fail('fableCheck', 'an object with `model` set to a configured model name');
-    const { model } = fableCheck as Record<string, unknown>;
+    const { model, judge } = fableCheck as Record<string, unknown>;
     if (typeof model !== 'string' || !Object.hasOwn(models as object, model)) fail('fableCheck.model', 'a configured model name');
+    if (judge !== undefined && (typeof judge !== 'string' || !Object.hasOwn(models as object, judge)
+      || (models as Record<string, ModelSettings>)[judge]!.agent !== 'claude')) {
+      fail('fableCheck.judge', 'a configured model name whose agent is `claude`');
+    }
   }
   if (closeouts !== undefined && typeof closeouts !== 'boolean') fail('closeouts', 'true or false');
   if (refinement !== undefined && typeof refinement !== 'boolean') fail('refinement', 'true or false');

@@ -141,7 +141,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
 | `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
-| `fableCheck` | Optional `{ "model": "<models key>" }`. Refinement jobs without a matched pin use that model instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). |
+| `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
 

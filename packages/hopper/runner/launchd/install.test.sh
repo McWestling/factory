@@ -9,9 +9,16 @@ printf '{}\n' > "$tmp/home/.config/factory-hopper/config.json"
 chmod 600 "$tmp/home/.config/factory-hopper/config.json"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/orca"
 chmod +x "$tmp/bin/orca"
-HOME="$tmp/home" PATH="$tmp/bin:$PATH" FACTORY_LAUNCHD_RENDER_ONLY=1 \
+mkdir -p "$tmp/claude-bin"
+cp "$tmp/bin/orca" "$tmp/claude-bin/claude"
+HOME="$tmp/home" PATH="$tmp/bin:$tmp/claude-bin:$PATH" FACTORY_LAUNCHD_RENDER_ONLY=1 \
 	sh "$root/packages/hopper/runner/launchd/install.sh"
 plist="$tmp/home/Library/LaunchAgents/com.mcwestling.factory-hopper.runner.plist"
+# The Fable check's judge needs `claude` on the Runner's PATH.
+case "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PATH' "$plist")" in
+  "$tmp/bin:$tmp/claude-bin:"*) ;;
+  *) echo "runner.plist PATH lacks claude's directory" >&2; exit 1 ;;
+esac
 menu_plist="$tmp/home/Library/LaunchAgents/com.mcwestling.factory-hopper.menubar.plist"
 plutil -lint "$plist"
 plutil -lint "$menu_plist"

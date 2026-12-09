@@ -24,6 +24,10 @@ _Avoid_: API version, protocol version
 An agent session the Runner launched, with nobody watching it; a Refinement job is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open.
 _Avoid_: unattended run
 
+**Fable check**:
+The Runner's question, before it launches a `[level=deep]` implementation issue with no matched `[model=]` pin, of whether the work needs Fable: with Fable's usage left, it asks the `fableCheck.judge` model, a cheap `claude` entry, against `docs/fable-check.md`. Yes launches `fableCheck.model`; no, or a failed check, launches `levels.deep`.
+_Avoid_: Fable gate, judge check
+
 **Hopper**:
 The part of Factory that starts work on a machine from a Linear delegation: Cloud Inbox, the Runner, and the code they share.
 _Avoid_: Delegator

@@ -7,7 +7,7 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 3;
+export const CONTRACT_VERSION = 4;
 
 /** `POST /jobs/claim`'s job: the claim and the pool settings to run it with. With no settings saved, it answers 409 `{error: 'no-settings'}`. */
 export type ClaimedJob = Claim & { settings: PoolSettings };
@@ -43,7 +43,11 @@ export type Task = {
   delegated: boolean;
   creatorId: string | null;
   identifier: string;
+  /** Read by the Fable check's judge. Optional: an older Cloud Inbox sends neither. */
+  title?: string;
   description: string;
+  /** The issue's project (map) description; absent when the issue has no project. */
+  projectDescription?: string;
   branchName: string;
   statusType: string;
   /** Label names; a `wayfinder:` one makes the job a Refinement job. */

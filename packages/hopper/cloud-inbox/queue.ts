@@ -51,7 +51,7 @@ export const MESSAGES = {
 // except STATES, which reads the identifiers the route already checked.
 const ACTIVITY = 'mutation ($input: AgentActivityCreateInput!) { agentActivityCreate(input: $input) { success } }';
 const TASK = `query ($issue: String!, $session: String!) {
-  issue(id: $issue) { identifier description branchName state { type } delegate { id } labels { nodes { name } } }
+  issue(id: $issue) { identifier title description project { description } branchName state { type } delegate { id } labels { nodes { name } } }
   agentSession(id: $session) { creator { id } } }`;
 const CLOSEOUT_TASK = TASK.replace('labels { nodes { name } }', 'labels { nodes { name } } attachments { nodes { url } }');
 const WATCH = `query ($issue: String!, $session: String!) {
@@ -139,7 +139,7 @@ export type Pool = {
 
 type Id = { id?: string } | null | undefined;
 type TaskData = {
-  issue?: { identifier?: string; description?: string | null; branchName?: string; state?: { type?: string }; delegate?: Id;
+  issue?: { identifier?: string; title?: string; description?: string | null; project?: { description?: string | null } | null; branchName?: string; state?: { type?: string }; delegate?: Id;
     labels?: { nodes?: { name?: string }[] }; attachments?: { nodes?: { url?: string }[] } };
   agentSession?: { creator?: Id };
 };
@@ -552,7 +552,9 @@ export class JobQueue {
       // A session Cloud Inbox opened has no creator; whoever delegated stands in for them.
       creatorId: (job?.creator as string | null) ?? data?.agentSession?.creator?.id ?? null,
       identifier: issue.identifier,
+      title: issue.title ?? '',
       description: issue.description ?? '',
+      ...(issue.project ? { projectDescription: issue.project.description ?? '' } : {}),
       branchName: issue.branchName,
       statusType: issue.state.type,
       labels: (issue.labels?.nodes ?? []).flatMap((label) => typeof label.name === 'string' ? [label.name] : []),
