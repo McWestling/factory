@@ -284,7 +284,8 @@ It verifies PRs against the recorded repository and exact branch before
 the Runner posts the final PR response. This ends Linear's working state; it
 neither merges the PR nor marks the issue Done. It checks the PRs attached to the
 issue, and when none of them is the launch's, asks GitHub for the branch's PRs, so a
-repo Linear's GitHub integration doesn't cover still gets its reply. The branch is the
+repo Linear's GitHub integration doesn't cover still gets its reply, up to five minutes
+later when no GitHub token is set. The branch is the
 one Orca made, which carries a numeric suffix when the name was taken, as on a relaunch.
 GitHub checks use its public API, unauthenticated
 unless the optional [GitHub token](cloud-inbox/README.md#secrets) is set; without it

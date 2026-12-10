@@ -970,7 +970,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   if (code) return refuse(`orca-${code}`, `Orca couldn't start the agent (\`${code}\`). Check Orca on ${config.machine}. ${retry}`);
 
   // The watch, the merge match and closeout all go by this branch.
-  // ponytail: a reply without the worktree keeps the asked branch; read it by the launch's worktree id if a suffixed launch ever comes back that way.
+  // ponytail: a reply without the worktree, or a Runner killed before the record below, keeps the asked branch,
+  // which on a relaunch is the first launch's; read the branch by the launch's worktree id if either ever happens.
   if (!closeout && reply.branch && isLaunchEvidence({ repo: issue.repo, branch: reply.branch })) launch.branch = reply.branch;
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });

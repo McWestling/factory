@@ -2117,6 +2117,29 @@ test('a launch with no PR attached or on GitHub has none, and an attached one is
   assert.equal(asked, 2);
 });
 
+for (const githubToken of [undefined, 'github-token-example']) {
+  test(`GitHub is asked for an unattached PR ${githubToken ? 'every check with a token' : 'only every five minutes without a token, to stay inside its limit'}`, async () => {
+    const h = await claimedJob(githubToken);
+    await call(h, 'POST', 'launched', h.claimId, { repo: 'owner/repo', branch: 'launch-branch' });
+    let asked = 0;
+    h.linear.github = () => { asked++; return Response.json([]); };
+    for (let check = 0; check < 3; check++) await call(h, 'GET', 'watch', h.claimId);
+    assert.equal(asked, githubToken ? 3 : 1);
+    h.clock.now += 5 * 60_000;
+    await call(h, 'GET', 'watch', h.claimId);
+    assert.equal(asked, githubToken ? 4 : 2);
+  });
+}
+
+test('a closeout task with no PR attached skips as unverified without asking GitHub', async () => {
+  const h = await claimedCloseout();
+  h.linear.world.issues['issue-1']!.attachments = [];
+  let asked = 0;
+  h.linear.github = () => { asked++; return Response.json([]); };
+  assert.deepEqual(await h.task(), { kind: 'closeout', launch: LAUNCH, skip: 'unverified' });
+  assert.equal(asked, 0);
+});
+
 test('legacy launch evidence cannot turn an attached contextual PR into success', async () => {
   const h = await claimedJob();
   await call(h, 'POST', 'launched', h.claimId);
