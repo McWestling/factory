@@ -30,6 +30,20 @@ A reviewer in the arguments overrides it: an agent, a model, an effort, or any o
 
 Nobody is in the session when the prompt says `Delegated run`, or when the caller says so. Otherwise a person is. It changes only who settles a **Needs you** item: see [the report](#5-report).
 
+## The review status
+
+Each round marks the commit it reviews with a `review` commit status, so tools and later reviews can tell which commits were reviewed. Post it with the session's own `gh` login:
+
+```sh
+gh api "repos/{owner}/{repo}/statuses/<sha>" -f context=review -f state=<state> -f description=<text> [-f target_url=<url>]
+```
+
+- **When a round starts:** `pending` on the commit it reviews, described as `Round <N> started`.
+- **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report has no **Needs you** heading. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
+- **Description and link:** every description is cut to GitHub's 140 characters. A round that isn't the last is described by its verdict line. The last round's result is described by the report's dateline verdict and links to the PR report comment as its `target_url`; it is posted with the report, per [the report](#5-report).
+- **A head past the last reviewed commit** (fixes nobody re-reviewed) gets no status.
+- **If posting fails,** the review carries on, and the report says which status wasn't posted.
+
 ## 1. Find the PR
 
 - **A PR** (number or URL): review it.
@@ -42,6 +56,19 @@ Find the issue from the argument, the PR body or the branch name. With no issue,
 
 ## 2. Brief the reviewer
 
+First find what the review covers. Run `git fetch`, then walk the PR's own commits from the head back, stopping at the first with a `review` result:
+
+```sh
+for c in $(git rev-list --first-parent HEAD ^origin/<default>); do
+  s=$(gh api "repos/{owner}/{repo}/commits/$c/status" --jq '.statuses[] | select(.context == "review") | .state')
+  case "$s" in success|failure) echo "$c"; break ;; esac
+done
+```
+
+- **None, or the head itself** (someone asked for a re-review): the review covers the whole PR.
+- **An earlier commit:** read the earlier report, the PR comment its status's `target_url` links to (`gh api "repos/{owner}/{repo}/issues/comments/<id>" --jq .body`, with the id after `#issuecomment-`). With no link (that review ended before its report), or a report saying that round was cut short or the reviewer broke read-only, the commit wasn't really reviewed: the review covers the whole PR.
+- **Otherwise** that commit is the **last reviewed commit**, and the review covers the changes since it. Check whether those changes include a merge of the default branch (`git rev-list --first-parent --merges <last>..HEAD`).
+
 Read the issue and its comments, or the PR body when there is no ticket, and the diff against the default branch. Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
 
 - the issue's goal and acceptance criteria;
@@ -49,9 +76,12 @@ Read the issue and its comments, or the PR body when there is no ticket, and the
 - what is out of scope;
 - the riskiest places to look;
 - the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
-- the commit under review (`git rev-parse HEAD`).
+- the commit under review (`git rev-parse HEAD`);
+- the scope: the whole PR, or the changes since the last reviewed commit, with the earlier report and any merge of the default branch.
 
 ## 3. Start the reviewer
+
+Before starting it, post `review` as `pending` on the commit under review, per [the review status](#the-review-status).
 
 **In Orca** (any `ORCA_*` environment variable is set), first mark the workspace 🔍 in Orca's sidebar, so the person sees a review is running. Ignore a failure: it never stops the review or reaches the report.
 
@@ -76,12 +106,12 @@ A **round** is one review by the reviewer. The first review is round 1. The loop
 
 After round 1 or 2, when the verdict isn't `happy`:
 
-1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. Then, before changing any code, say which findings you agree with, one line per finding.
+1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
 2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary or Evidence wrong, update them.
 3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix, and a finding about the PR's merge-risk rating, are **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.
 5. **Verify and push** as `do-implement`'s step 7 says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed.
-6. **Ask for a re-review.** Send the reviewer the last reviewed commit, the new head commit, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
+6. **Ask for a re-review.** Post `review` as `pending` on the new head. Send the reviewer the last reviewed commit, the new head commit, any merge of the default branch between them, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
 After round 3, change nothing more, except the final check's merge, and go to the report.
 
@@ -89,18 +119,18 @@ If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape o
 
 ## 5. Report
 
-When the loop ends, write one report. It goes in two places: a comment on the issue per **Comment shape**, and a comment on the PR (`gh pr comment <n> --body-file <path>`). With no ticket, it goes on the PR and in the session. Write it to a file, never inline with shell escapes. When the review pushed commits, run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head as the last step before posting the report, after any **Needs you** fixes, since the default branch can move during the review. A head it can't get to `MERGEABLE` goes under **Needs you**.
+When the loop ends, write one report. It goes in two places: a comment on the issue per **Comment shape**, and a comment on the PR (`gh pr comment <n> --body-file <path>`). With no ticket, it goes on the PR and in the session. Write it to a file, never inline with shell escapes. Post it on the PR first, since `gh pr comment` prints the comment's URL. Then post the last round's result on the commit it reviewed, linked to that URL, per [the review status](#the-review-status); if that fails, say so in the report and update the PR comment (`gh pr comment <n> --edit-last --body-file <path>`). Then post it on the issue. When the review pushed commits, run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head as the last step before posting the report, after any **Needs you** fixes, since the default branch can move during the review. A head it can't get to `MERGEABLE` goes under **Needs you**.
 
 ```markdown
 YYYY-MM-DD — Review: <the last verdict, such as happy, or not happy until 2 are fixed><, N left to you, when there is a Needs you heading>
 
-**Reviewer:** <agent, model, effort, and Orca worker or host subagent>. <N> rounds, last reviewed `<sha>`.
+**Reviewer:** <agent, model, effort, and Orca worker or host subagent>. Covered <the whole PR / changes since `<sha>`>. <N> rounds, last reviewed `<sha>`.
 
 **Findings:**
 
 1. `<severity>` `<file:line>` <the finding in a few words>. <Fixed in `<sha>`, test `<name>` / Fixed in `<sha>`, not re-reviewed / Pushed back: <reason>; the reviewer <dropped it / kept it> / Filed as <ID> / Left to you / Still open>.
 
-**Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`>.
+**Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`; any `review` status that wasn't posted, and why>.
 
 **Follow-ups:** <each filed issue on its own line, or None>.
 
