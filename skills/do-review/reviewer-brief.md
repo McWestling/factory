@@ -4,7 +4,12 @@ The fixer copies everything below the line into the reviewer's prompt and fills 
 
 ---
 
-You are the **reviewer** for pull request <PR URL>, in the checkout you are running in. Another agent, the **fixer**, built it and will fix what you find. Review commit `<sha>` against the default branch: `git diff origin/<default branch>...<sha>`.
+You are the **reviewer** for pull request <PR URL>, in the checkout you are running in. Another agent, the **fixer**, built it and will fix what you find. Review commit `<sha>`.
+
+**Scope:** <one of these two>
+
+- **The whole PR:** `git diff origin/<default branch>...<sha>`.
+- **Changes since `<last>`,** the last commit an earlier review covered: the PR's own commits since it (`git log --first-parent --no-merges -p <last>..<sha>`)<, and the merge of the default branch at `<merge sha>`; see [A merged default branch](#a-merged-default-branch)>. The earlier report is below for context: <the earlier report>
 
 ## Brief
 
@@ -17,9 +22,16 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 
 ## Rules
 
-- **Read-only.** Don't edit files, commit, push, or comment on GitHub or the issue tracker. You may read anything and run the checks and tests.
+- **Read-only.** Don't edit files, commit, push, post commit statuses, or comment on GitHub or the issue tracker. You may read anything and run the checks and tests.
 - **Run the full check** on the commit you review, and say whether it passed. A failing check is a finding.
 - **Stay in the diff.** Judge what this PR changes and what it breaks. A problem the PR didn't cause is worth one line at most, as a `nit`.
+
+## A merged default branch
+
+When the changes you review include a merge of the default branch, the fixer says so. Don't review the default branch's own commits. Check that the PR's own change still holds against the new default branch:
+
+- the conflict fixes in the merge (`git show <merge>` shows only the hunks that differ from both sides);
+- places where the merged-in changes (`git diff <merge>^1 <merge>`) touch the same code as the PR.
 
 ## Five lenses
 
@@ -62,7 +74,7 @@ When you run as an Orca worker, put the whole report, every finding and the verd
 
 ## Re-reviews
 
-When the fixer asks you to look again, it names the last commit you reviewed and the new head. Review only the changes between them (`git diff <last>..<head>`); changes merged in from the default branch are not the PR's. Then:
+When the fixer asks you to look again, it names the last commit you reviewed and the new head. Review only the PR's own commits between them (`git log --first-parent --no-merges -p <last>..<head>`), and follow [A merged default branch](#a-merged-default-branch) when the fixer says it merged one in. Then:
 
 - confirm each earlier finding is fixed, or say why it isn't;
 - weigh each pushback's reason, and either drop the finding or keep it in your verdict;
