@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the Help screenshot generator from a project's .factory/screenshots.ts config:
+// Takes every screenshot in a project's Help articles, from a project's .factory/screenshots.ts config:
 // seed -> start -> wait for start.url -> shoot -> stop.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
