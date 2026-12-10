@@ -4,12 +4,11 @@ Factory is the thing that makes our things.  It turns ideas into finished softwa
 
 ## What it does
 
-Factory has four parts:
+Factory has three parts:
 
 - **Skills:** written instructions you give a coding agent. They tell it how to turn your notes into tasks, plan a change, and build it for you to review.
 - **[Hopper](packages/hopper/README.md):** software for starting work in Orca on your computer from a task in Linear.
-- **[Verifier](packages/verifier/README.md):** the tools that prove a change is good: each product's checks, run while the agent works and again on the pull request, and the independent review, so a change has passed everything an agent can check before you look at it.
-- **Help screenshot generator** (`packages/screenshots/`): takes the screenshots in a project's Help articles with one command, seeding and starting the app from `.factory/screenshots.ts` and stopping it when done.
+- **[Verifier](packages/verifier/README.md):** the tools that prove a change is good: each product's checks, run while the agent works and again on the pull request, and the independent review, so a change has passed everything an agent can check before you look at it. Its [screenshots](packages/verifier/screenshots/README.md) seed and start a project's app to take the images in its Help articles, or to show a pull request's change without you running it.
 
 You can use the skills without the other parts. They help with six steps:
 

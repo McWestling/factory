@@ -1,5 +1,0 @@
-{
-  "extends": "../hopper/tsconfig.json",
-  "compilerOptions": { "typeRoots": ["../hopper/node_modules/@types"] },
-  "include": ["*.ts"]
-}

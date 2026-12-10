@@ -21,7 +21,7 @@ process.env.PYTHON = python; // the conventions test reads it too
 
 const mac = platform() === 'darwin';
 const suites: [string, string[], string?][] = [
-  ['hopper, setup, screenshots', ['npm', 'test', '--prefix', 'packages/hopper']],
+  ['hopper, setup, verifier screenshots', ['npm', 'test', '--prefix', 'packages/hopper']],
   ['verifier (python)', [python, 'packages/verifier/factory-verifier.test.py']],
   ['verifier (node)', ['node', '--test', 'packages/verifier/autopilot.test.mjs']],
   ['do-repo-setup adopt', [python, 'skills/do-repo-setup/adopt.test.py']],

@@ -19,6 +19,9 @@ checks in each pushed branch commit’s contract; tags and deletes are ignored.
 agents need explicit user authorization to use it. Local proof does not test a
 later merge result or replace hosted checks.
 
+[Verifier screenshots](screenshots/README.md) take screenshots of a project's app,
+for its Help articles or as a pull request's evidence.
+
 This folder also holds [agent PR autopilot](../../docs/autopilot.md), a
 workflow that marks an agent's draft PR ready for review once its checks pass.
 Nothing installs Verifier for you yet: copy `factory-verifier` to the consuming

@@ -1,6 +1,6 @@
 # Factory
 
-The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Hopper, Verifier and the Help screenshot generator.
+The toolkit: the workflow skills, contracts and configs that every factory repo shares, plus Hopper and Verifier.
 
 ## Hopper
 
@@ -75,7 +75,7 @@ _Avoid_: phase, step
 ## Verifier
 
 **Verifier**:
-The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted checks and the review (`do-review`). It is separate from Hopper. Its code's canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
+The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted checks, the review (`do-review`) and Verifier screenshots. It is separate from Hopper. Its code's canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
 _Avoid_: Verify, Factory Verify, Hopper checks
 
 **Autopilot**:
@@ -96,12 +96,12 @@ _Avoid_: path filters, watch paths
 
 ## Screenshots
 
-**Help screenshot generator**:
-Factory's tool for taking every screenshot a project's Help articles ask for in one command. It reads `.factory/screenshots.ts`, seeds and starts the app, runs the capture core with the project's installed Playwright, and always stops the app afterward. Source: `packages/screenshots/`.
-_Avoid_: screenshot script, capture tool
+**Verifier screenshots**:
+Verifier's tool for screenshots of a project's app. It reads `.factory/screenshots.ts`, seeds and starts the app, runs the capture core with the project's installed Playwright, and always stops the app afterward. It takes every screenshot a project's Help articles ask for (`run.ts`), or one-off shots for a PR's Evidence that it uploads to a bucket (`shot.ts`, `upload.ts`). Source: `packages/verifier/screenshots/`.
+_Avoid_: Help screenshot generator, screenshot script, capture tool
 
 **Screenshot config**:
-A repo's `.factory/screenshots.ts`: the TypeScript module whose default export tells the Help screenshot generator `baseURL`, `seed`, `start`, `signIn`, `articles`, `imageRoot`, and optional `defaultPerson`, `viewports` and `cropPadding`.
+A repo's `.factory/screenshots.ts`: the TypeScript module whose default export tells Verifier screenshots `baseURL`, `seed`, `start`, `signIn`, `articles`, `imageRoot`, and optional `defaultPerson`, `viewports` and `cropPadding`.
 _Avoid_: screenshot contract, capture config
 
 **Capture lines**:
@@ -109,7 +109,7 @@ The lines inside a Help article's `:::figure` block (`page:`, `as:`, `click:`, `
 _Avoid_: screenshot directives, figure metadata
 
 **Shot**:
-One image to take from a figure: a single viewport (`desktop` or `mobile`), page path, optional person (`as`), clicks, waits, crop region, crop height cap, and output path. It is the input to the article-agnostic capture core (`packages/screenshots/capture.ts`).
+One image to take from a figure: a single viewport (`desktop` or `mobile`), page path, optional person (`as`), clicks, waits, crop region, crop height cap, and output path. It is the input to the article-agnostic capture core (`packages/verifier/screenshots/capture.ts`).
 _Avoid_: figure, capture
 
 **Crop region**:
