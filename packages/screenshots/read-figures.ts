@@ -88,9 +88,10 @@ export function readFigures(article: string, markdown: string, defaults: Default
   return { shots: figures.flatMap(f => f.shots), skipped };
 }
 
-const TARGET = /^(\S+)\s+"(.+)"$/;
+/** A role and a quoted name, like `button "Menu"`. */
+export const TARGET = /^(\S+)\s+"(.+)"$/;
 
-function target(value: string): Target {
+export function target(value: string): Target {
   const [, role, name] = TARGET.exec(value)!;
   return { role, name };
 }

@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync
 import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { takeShot, type Browser, type Shot } from './capture.ts';
+import { takeShot, type Browser, type Shot, type ShotOptions } from './capture.ts';
 import { loadConfig, type ScreenshotConfig } from './config.ts';
 import { readArticleFigures, type Figure, type Skipped } from './read-figures.ts';
 
@@ -44,7 +44,6 @@ const OUTPUT_LIMIT = 4_000;
 export async function run(options: RunOptions): Promise<RunResult> {
   const root = resolve(options.root);
   const log = options.log ?? ((line: string) => console.log(line));
-  const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const config = await loadConfig(root);
   const articlePaths = resolveArticles(root, config, options.articles ?? []);
 
@@ -61,6 +60,81 @@ export async function run(options: RunOptions): Promise<RunResult> {
     skipped.push(...parsed.skipped);
   }
 
+  return await withApp(root, config, options, async (session) => {
+    const { browser, shotOptions, checkInterrupted } = session;
+    const failures: FigureFailure[] = [];
+    let shots = 0;
+    let stageCounter = 0;
+    for (const figure of figures) {
+      checkInterrupted();
+      const staged: Array<{ tmp: string; out: string }> = [];
+      let failed: FigureFailure | null = null;
+      for (const shot of figure.shots) {
+        checkInterrupted();
+        const tmp = `${shot.out}.stage-${process.pid}-${++stageCounter}`;
+        staged.push({ tmp, out: shot.out });
+        try {
+          await takeShot(browser, { ...shot, out: tmp }, shotOptions);
+        } catch (error) {
+          if (session.interrupted()) {
+            for (const entry of staged) rmSync(entry.tmp, { force: true });
+            checkInterrupted();
+          }
+          failed = {
+            article: figure.article,
+            line: figure.line,
+            viewport: shot.viewport,
+            error: error instanceof Error ? error.message : String(error),
+          };
+          break;
+        }
+      }
+      if (session.interrupted()) {
+        for (const entry of staged) rmSync(entry.tmp, { force: true });
+        checkInterrupted();
+      }
+      if (failed) {
+        for (const entry of staged) rmSync(entry.tmp, { force: true });
+        failures.push(failed);
+        continue;
+      }
+      // Rare rename errors after the first image leave earlier renamed viewports in place.
+      try {
+        for (const entry of staged) renameSync(entry.tmp, entry.out);
+        shots += staged.length;
+      } catch (error) {
+        for (const entry of staged) rmSync(entry.tmp, { force: true });
+        failures.push({
+          article: figure.article,
+          line: figure.line,
+          viewport: figure.shots[0].viewport,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    checkInterrupted();
+
+    const result: RunResult = { ok: failures.length === 0, shots, failures, skipped };
+    report(result, log);
+    return result;
+  });
+}
+
+export type AppSession = {
+  browser: Browser;
+  shotOptions: ShotOptions;
+  interrupted(): NodeJS.Signals | null;
+  checkInterrupted(): void;
+};
+
+/** Seeds, starts the app, waits for start.url, launches the browser, runs `use`, then closes the browser and stops the app. */
+export async function withApp<T>(
+  root: string,
+  config: ScreenshotConfig,
+  options: Pick<RunOptions, 'launchBrowser' | 'stopTimeoutMs'>,
+  use: (session: AppSession) => Promise<T>,
+): Promise<T> {
+  const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   let interrupted: NodeJS.Signals | null = null;
   let activeSeed: ChildProcess | null = null;
   let activeApp: ChildProcess | null = null;
@@ -103,73 +177,19 @@ export async function run(options: RunOptions): Promise<RunResult> {
       const launch = options.launchBrowser ?? (await loadProjectPlaywright(root));
       const browser = await launch();
       activeBrowser = browser;
-      const failures: FigureFailure[] = [];
-      let shots = 0;
-      const shotOptions = {
+      const shotOptions: ShotOptions = {
         baseURL: config.baseURL,
-        signIn: async (context: Parameters<ScreenshotConfig['signIn']>[0], person: string) => { await config.signIn(context, person); },
+        signIn: async (context, person) => { await config.signIn(context, person); },
         cropPadding: config.cropPadding,
         viewports: config.viewports,
       };
       try {
         checkInterrupted();
-        let stageCounter = 0;
-        for (const figure of figures) {
-          checkInterrupted();
-          const staged: Array<{ tmp: string; out: string }> = [];
-          let failed: FigureFailure | null = null;
-          for (const shot of figure.shots) {
-            checkInterrupted();
-            const tmp = `${shot.out}.stage-${process.pid}-${++stageCounter}`;
-            staged.push({ tmp, out: shot.out });
-            try {
-              await takeShot(browser, { ...shot, out: tmp }, shotOptions);
-            } catch (error) {
-              if (interrupted) {
-                for (const entry of staged) rmSync(entry.tmp, { force: true });
-                throw new Error(`Interrupted by ${interrupted}`);
-              }
-              failed = {
-                article: figure.article,
-                line: figure.line,
-                viewport: shot.viewport,
-                error: error instanceof Error ? error.message : String(error),
-              };
-              break;
-            }
-          }
-          if (interrupted) {
-            for (const entry of staged) rmSync(entry.tmp, { force: true });
-            checkInterrupted();
-          }
-          if (failed) {
-            for (const entry of staged) rmSync(entry.tmp, { force: true });
-            failures.push(failed);
-            continue;
-          }
-          // Rare rename errors after the first image leave earlier renamed viewports in place.
-          try {
-            for (const entry of staged) renameSync(entry.tmp, entry.out);
-            shots += staged.length;
-          } catch (error) {
-            for (const entry of staged) rmSync(entry.tmp, { force: true });
-            failures.push({
-              article: figure.article,
-              line: figure.line,
-              viewport: figure.shots[0].viewport,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-        checkInterrupted();
+        return await use({ browser, shotOptions, interrupted: () => interrupted, checkInterrupted });
       } finally {
         activeBrowser = null;
         await browser.close().catch(() => {});
       }
-
-      const result: RunResult = { ok: failures.length === 0, shots, failures, skipped };
-      report(result, log);
-      return result;
     } finally {
       await stopProcess(app, stopTimeoutMs);
       activeApp = null;
@@ -400,16 +420,17 @@ export async function loadProjectPlaywright(root: string): Promise<() => Promise
   return () => pw.chromium!.launch();
 }
 
-function isMain(): boolean {
+/** Whether `file` (a module's import.meta.filename) is the script node was started with. */
+export function isMain(file: string): boolean {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
+    return realpathSync(process.argv[1]) === realpathSync(file);
   } catch {
-    return process.argv[1] === import.meta.filename;
+    return process.argv[1] === file;
   }
 }
 
-if (isMain()) {
+if (isMain(import.meta.filename)) {
   try {
     const result = await run({ root: process.cwd(), articles: process.argv.slice(2) });
     process.exitCode = result.ok ? 0 : 1;
