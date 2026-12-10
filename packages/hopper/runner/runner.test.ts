@@ -56,6 +56,7 @@ const PR7 = 'https://github.com/owner/repo/pull/7';
  * The real queue and Runner API, with Linear and GitHub faked from `task`, holding session-1 on
  * issue-1: a delegation, or a closeout of a merged launch when `task.kind` says so. Linear answers
  * every read with one issue and session; `status` is what a watch reads. `settings` are the saved pool settings.
+ * `onLink` runs as Linear adds a PR link, to change `status` mid-request.
  */
 async function realInbox(task: Partial<Task> | null, settings: PoolSettings | null = pool) {
   const db = new DatabaseSync(':memory:');
@@ -64,6 +65,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   const thoughts: string[] = [];
   const responses: string[] = [];
   const links: string[] = [];
+  const hooks: { onLink?: () => void } = {};
   const status = { sessionStatus: 'active', issueState: task?.skip === 'canceled' ? 'canceled' : task?.statusType,
     pullRequests: [] as string[] };
   const linear: typeof fetch = async (input, init) => {
@@ -85,6 +87,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     }
     if (query.includes('agentSessionUpdate')) {
       links.push(variables.url);
+      hooks.onLink?.();
       return Response.json({ data: { agentSessionUpdate: { success: true } } });
     }
     if (query.includes('issueUpdate')) {
@@ -147,7 +150,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     responses.length = 0;
     issueEdits.length = 0;
   } else await delegate(1);
-  return { queue, clock, status, issueEdits, thoughts, responses, links, ops, fetch, state, delegate,
+  return { queue, clock, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
     prs: (urls: string[]) => { status.pullRequests = urls; }, lose: (n: number) => { loseLaunched = n; },
     loseThought: () => { loseThought = 1; } };
 }
@@ -231,9 +234,9 @@ test('a PR is linked before the final response, and a restart does not repeat it
   const restarted = { ...f.deps };
   await watchJobs(config, restarted);
   await watchJobs(config, { ...restarted });
-  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/pull-request',
-    'GET /jobs/session-1/watch', 'POST /jobs/session-1/updates']);
-  assert.deepEqual(f.updates, [['response', 'Opened https://github.com/owner/repo/pull/7.']]);
+  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/pull-request']);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
   assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
 });
 
@@ -264,14 +267,10 @@ for (const sessionStatus of ['complete', 'error', 'stopped']) {
 test('a session ending while its PR is linked gets no final response', async () => {
   const f = await watching();
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
-  const fetch = f.deps.fetch;
-  f.deps.fetch = async (input, init) => {
-    const response = await fetch(input, init);
-    if (String(input).includes('/pull-request')) f.status.sessionStatus = 'complete';
-    return response;
-  };
+  f.inbox.hooks.onLink = () => { f.status.sessionStatus = 'complete'; };
   await watchJobs(config, f.deps);
-  assert.deepEqual(f.updates, []);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, []);
   assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
 });
 
@@ -285,7 +284,8 @@ test('a failed link is retried after restart before posting a final response', a
   assert.deepEqual(f.updates, []);
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
   await watchJobs(config, { ...f.deps, fetch });
-  assert.equal(f.updates.length, 1);
+  await f.inbox.queue.deliver();
+  assert.equal(f.inbox.responses.length, 1);
 });
 
 test('a PR removed between checking and linking keeps the session watched', async () => {
@@ -868,7 +868,7 @@ test('a final response accepted before a lost acknowledgement is not queued twic
   inbox.prs(['https://github.com/owner/repo/pull/7']);
   f.deps.fetch = async (input, init) => {
     const response = await inbox.fetch(input, init);
-    if (String(input).includes('/updates')) throw new TypeError('lost acknowledgement');
+    if (String(input).includes('/pull-request')) throw new TypeError('lost acknowledgement');
     return response;
   };
   await watchJobs(config, f.deps);
@@ -1459,7 +1459,8 @@ test('pause prevents claims while recovery and PR watching continue, and removal
   assert.equal(status.paused, true);
   assert.equal(status.inbox.status, 'ok');
   assert.deepEqual(status.watching, []);
-  assert.equal(f.updates[0]?.[0], 'response');
+  await f.inbox.queue.deliver();
+  assert.equal(f.inbox.responses.length, 1);
   fs.unlinkSync(f.deps.paused);
   assert.equal(await poll(config, f.deps), true);
   assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).paused, false);
@@ -1778,14 +1779,10 @@ test('unreadable watches, a stale request or a corrupt request are never acknowl
 test('a PR losing ownership after linking stays watched without a success response', async () => {
   const f = await watching();
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
-  const fetch = f.deps.fetch;
-  f.deps.fetch = async (input, init) => {
-    const response = await fetch(input, init);
-    if (String(input).includes('/pull-request')) f.status.pullRequests = [];
-    return response;
-  };
+  f.inbox.hooks.onLink = () => { f.status.pullRequests = []; };
   await watchJobs(config, f.deps);
-  assert.deepEqual(f.updates, []);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, []);
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
 });
 
@@ -1822,12 +1819,7 @@ test('a watch left open logs its session and why', async () => {
   f.deps.log = (fields) => lines.push(fields);
   await watchJobs(config, f.deps);
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
-  const fetch = f.deps.fetch;
-  f.deps.fetch = async (input, init) => {
-    const response = await fetch(input, init);
-    if (String(input).includes('/pull-request')) f.status.pullRequests = [];
-    return response;
-  };
+  f.inbox.hooks.onLink = () => { f.status.pullRequests = []; };
   await watchJobs(config, f.deps);
   assert.deepEqual(lines, [
     { event: 'watch', session: 'session-1', outcome: 'no-pr-yet' },
@@ -1854,7 +1846,8 @@ test('a verified PR wins over a completed issue', async () => {
   f.status.issueState = 'completed';
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
   await watchJobs(config, f.deps);
-  assert.deepEqual(f.updates, [['response', 'Opened https://github.com/owner/repo/pull/7.']]);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
   assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
 });
 
@@ -1979,7 +1972,8 @@ for (const [label, set, body] of [
     clock.now += 10 * MINUTE;
     set(f.status as never);
     await watchJobs(config, f.deps);
-    assert.deepEqual(f.updates, [['response', body]]);
+    await f.inbox.queue.deliver();
+    assert.deepEqual(f.inbox.responses, [body]);
   });
 }
 

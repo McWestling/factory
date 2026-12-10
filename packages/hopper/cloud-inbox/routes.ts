@@ -1,7 +1,7 @@
 // Cloud Inbox's webhook route and Runner API. The Worker hands each request here with
 // a way to reach the shared queue, so `node:test` can drive the whole route.
 
-import { CONTRACT_VERSION, JOB_KINDS, type JobKind, type UpdateType } from '../contract.ts';
+import { CONTRACT_VERSION, JOB_KINDS, type JobKind, type NotOpened, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
 import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
@@ -345,9 +345,17 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     done('queued', { type: update.type });
     return new Response(null, { status: 202 });
   }
-  const result = op === 'task' ? await inbox.task(machine, id, claimId)
-    : op === 'watch' ? await inbox.watch(machine, id, claimId)
-    : await inbox.linkPullRequest(machine, id, claimId);
+  if (op === 'pull-request') {
+    const result = await inbox.linkPullRequest(machine, id, claimId);
+    if (result === 'ended' || result === 'no-pr') {
+      done(result);
+      return Response.json({ error: result } satisfies NotOpened, { status: 409 });
+    }
+    if (typeof result === 'string') return refused(result);
+    done('opened');
+    return Response.json(result);
+  }
+  const result = op === 'task' ? await inbox.task(machine, id, claimId) : await inbox.watch(machine, id, claimId);
   if (typeof result === 'string') return refused(result);
   done('ok');
   return Response.json(result);

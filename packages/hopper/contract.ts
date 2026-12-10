@@ -7,7 +7,7 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 4;
+export const CONTRACT_VERSION = 5;
 
 /** `POST /jobs/claim`'s job: the claim and the pool settings to run it with. With no settings saved, it answers 409 `{error: 'no-settings'}`. */
 export type ClaimedJob = Claim & { settings: PoolSettings };
@@ -56,6 +56,14 @@ export type Task = {
 
 /** A launch's completion state: its session, its issue's state, and the launch's own PRs. */
 export type Watch = { sessionStatus: string; issueState?: string; pullRequests: string[] };
+
+/**
+ * `POST /jobs/<id>/pull-request`: links the launch's first verified PR to the session and posts
+ * `Opened <url>.`, which ends it. It answers `Opened`, or 409 `NotOpened` when the session has
+ * ended or no PR is confirmed. Its other refusals are plain text.
+ */
+export type Opened = { url: string };
+export type NotOpened = { error: 'ended' | 'no-pr' };
 
 /** Each asked issue identifier's Linear state type, or `unknown` for one Linear doesn't know. */
 export type IssueStates = Record<string, string>;

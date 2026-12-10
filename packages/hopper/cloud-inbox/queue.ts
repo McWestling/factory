@@ -2,7 +2,7 @@
 // Cloud Inbox posts, kept in Cloud Inbox's Durable Object. Runs under Node for tests, so SQL goes through `Sql`,
 // which both Cloudflare's SqlStorage and a node:sqlite adapter satisfy.
 
-import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Opened, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
@@ -574,14 +574,8 @@ export class JobQueue {
    * `response` or `error` ends the session, so later updates are refused.
    */
   async update(machine: string, id: string, claimId: string, type: UpdateType, body: string): Promise<'queued' | Refusal> {
-    // Completion messages must pass ownership checks before ending the session.
-    if (type === 'response' && body.startsWith('Opened ')) {
-      const found = await this.watch(machine, id, claimId);
-      if (typeof found === 'string') return found;
-      if (ENDED_STATUSES.includes(found.sessionStatus)) return 'ended';
-      if (!LIVE_STATUSES.includes(found.sessionStatus)) return 'linear';
-      if (!found.pullRequests.some((url) => body === `Opened ${url}.`)) return 'no-pr';
-    }
+    // Only `linkPullRequest` posts it, once it has verified the PR.
+    if (type === 'response' && body.startsWith('Opened ')) return 'no-pr';
     if (!this.#held(machine, id, claimId)) return 'not-claimed';
     // No await from here on, so a stop can't land between the check and the write.
     if (this.#sql.exec('SELECT 1 FROM ended WHERE session_id = ?', id).toArray().length) return 'ended';
@@ -697,15 +691,33 @@ export class JobQueue {
     return (await this.#read<{ users?: { nodes?: LinearUser[] } }>(USERS, {}))?.users?.nodes;
   }
 
-  /** Links the first verified launch pull request on the session as "Pull request". */
-  async linkPullRequest(machine: string, id: string, claimId: string): Promise<{ url: string } | Refusal> {
-    const found = await this.watch(machine, id, claimId);
+  /**
+   * Links the first verified launch pull request on the session as "Pull request", then, while the
+   * session is still live and the PR still verified, posts `Opened <url>.`, ending the session.
+   */
+  async linkPullRequest(machine: string, id: string, claimId: string): Promise<Opened | Refusal> {
+    const live = async () => {
+      const found = await this.watch(machine, id, claimId);
+      if (typeof found === 'string') return found;
+      if (ENDED_STATUSES.includes(found.sessionStatus)) return 'ended';
+      return LIVE_STATUSES.includes(found.sessionStatus) ? found : 'linear';
+    };
+    const found = await live();
     if (typeof found === 'string') return found;
-    if (ENDED_STATUSES.includes(found.sessionStatus)) return 'ended';
     const url = found.pullRequests[0];
     if (!url) return 'no-pr';
     const data = await this.#read<{ agentSessionUpdate?: { success?: boolean } }>(LINK, { session: id, url });
-    return data?.agentSessionUpdate?.success === true ? { url } : 'linear';
+    if (data?.agentSessionUpdate?.success !== true) return 'linear';
+    // A stop or final reply can land while the link is being added.
+    const latest = await live();
+    if (typeof latest === 'string') return latest;
+    if (!latest.pullRequests.includes(url)) return 'no-pr';
+    // No await from here on, so a stop can't land between the check and the write.
+    if (!this.#held(machine, id, claimId)) return 'not-claimed';
+    if (this.#sql.exec('SELECT 1 FROM ended WHERE session_id = ?', id).toArray().length) return 'ended';
+    this.#end(id, `Opened ${url}.`, this.#now());
+    this.#wake();
+    return { url };
   }
 
   /**

@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type NotOpened, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
@@ -271,8 +271,14 @@ function inbox(config: RunnerConfig, deps: Deps) {
       if (!isObject(value) || !Object.values(value).every(isText)) throw new Error('cloud-inbox-states');
       return value as IssueStates;
     },
-    link: async (claim: Claim) => {
-      const value: unknown = await (await call('POST', job(claim, 'pull-request'))).json();
+    /** Links the PR and posts `Opened <url>.` in one request: the URL, or why it didn't. */
+    open: async (claim: Claim): Promise<string | NotOpened['error']> => {
+      const response = await call('POST', job(claim, 'pull-request'), undefined, [409]);
+      const value: unknown = await response.json().catch(() => null);
+      if (response.status === 409) {
+        if (isObject(value) && (value.error === 'ended' || value.error === 'no-pr')) return value.error;
+        throw new Error('cloud-inbox-409');
+      }
       if (!isObject(value) || typeof value.url !== 'string'
         || !PULL_REQUEST.test(value.url)) throw new Error('cloud-inbox-pr');
       return value.url;
@@ -636,19 +642,16 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
         throw new Error('unknown session status');
       }
       if (!job.ready) change((current) => { current[job.sessionId]!.ready = true; });
-      let body: string;
       if (status.pullRequests.length) {
-        const url = await api.link(job);
-        // A stop or final reply can land while the link is being added.
-        const latest = await api.watch(job);
-        if (ENDED_STATUSES.includes(latest.sessionStatus)) {
-          change((current) => delete current[job.sessionId]);
-          continue;
-        }
-        if (!LIVE_STATUSES.includes(latest.sessionStatus)) throw new Error('unknown session status');
-        if (!latest.pullRequests.includes(url)) { log('pr-unconfirmed'); continue; }
-        body = `Opened ${url}.`;
-      } else if (status.issueState === 'canceled') {
+        // Cloud Inbox posts the reply, unless the session ended or the PR stopped verifying meanwhile.
+        const opened = await api.open(job);
+        if (opened === 'no-pr') { log('pr-unconfirmed'); continue; }
+        change((current) => delete current[job.sessionId]);
+        log(opened === 'ended' ? 'ended' : 'finished');
+        continue;
+      }
+      let body: string;
+      if (status.issueState === 'canceled') {
         body = 'Issue canceled; stopped watching.';
       } else if (status.issueState === 'completed') {
         body = 'Issue completed; stopped watching. No PR from this launch was recognized.';
