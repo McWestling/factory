@@ -35,7 +35,7 @@ export function underBasePath(request: Request): Request | null {
 }
 
 /** The shared queue, as the Durable Object exposes it. */
-export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'report' | 'pool' | 'states' | 'settings' | 'versionedSettings' | 'saveSettings' | 'users'>;
+export type Inbox = Pick<JobQueue, 'webhook' | 'claim' | 'finish' | 'task' | 'update' | 'watch' | 'watching' | 'linkPullRequest' | 'pool' | 'states' | 'settings' | 'versionedSettings' | 'saveSettings' | 'users'>;
 
 // Logs ids and outcomes only: never bodies, headers, tokens or state.
 export const log = (fields: Record<string, string>) => console.log(JSON.stringify(fields));
@@ -223,8 +223,8 @@ async function readIdentifiers(request: Request): Promise<string[] | 'too-large'
 }
 
 /**
- * `GET /pool` for a viewer or a machine. For a machine only: `POST /issues/states`, `PUT /pool/snapshot`,
- * `POST /jobs/claim`, and named operations on a claimed job: `GET /jobs/<id>/task|watch`,
+ * `GET /pool` for a viewer or a machine. For a machine only: `POST /issues/states`,
+ * `POST /jobs/claim` with the Runner's status snapshot as its body, and named operations on a claimed job: `GET /jobs/<id>/task|watch`,
  * `POST /jobs/<id>/updates|pull-request|launched|failed`, each with `?claimId=<claimId>`.
  * The machine comes only from the bearer secret that matched, and the issue and session
  * only from the job, never from the request.
@@ -282,31 +282,24 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     return Response.json(states);
   }
 
-  if (route === 'pool') {
-    if (method !== 'PUT' || id !== 'snapshot' || op !== undefined) return text(404, 'Not found');
-    const raw = await readBounded(request, MAX_SNAPSHOT_BYTES);
-    if (!raw) return text(413, 'Payload too large');
-    let snapshot: unknown;
-    try { snapshot = JSON.parse(new TextDecoder().decode(raw)); } catch { snapshot = null; }
-    if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot)) return text(400, 'Expected a JSON object');
-    await inbox.report(machine, snapshot as Snapshot);
-    return new Response(null, { status: 204 });
-  }
-
   if (method === 'GET' && route === 'jobs' && id === 'watching' && op === undefined) {
     return Response.json(await inbox.watching(machine));
   }
 
   if (method === 'POST' && route === 'jobs' && id === 'claim' && op === undefined) {
-    // Absent or unknown kinds claim delegations, as Runners did before closeout jobs.
+    // Every poll is one claim: its snapshot marks the machine seen. Absent or unknown kinds claim nothing.
+    const raw = await readBounded(request, MAX_SNAPSHOT_BYTES);
+    if (!raw) return text(413, 'Payload too large');
+    let snapshot: unknown;
+    try { snapshot = JSON.parse(new TextDecoder().decode(raw)); } catch { snapshot = null; }
+    if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot)) return text(400, 'Expected a JSON object');
     const asked = (url.searchParams.get('kinds') ?? '').split(',').filter((kind): kind is JobKind => JOB_KINDS.includes(kind as JobKind));
+    const job = await inbox.claim(machine, snapshot as Snapshot, [...new Set(asked)]);
     // Without settings a Runner can't take a job, so the job keeps waiting. Settings are never removed, only replaced.
-    const settings = await inbox.settings();
-    if (!settings) {
+    if (job === 'no-settings') {
       log({ event: 'claim', machine, outcome: 'no-settings' });
       return Response.json({ error: 'no-settings' }, { status: 409 });
     }
-    const job = await inbox.claim(machine, asked.length ? [...new Set(asked)] : undefined);
     log({ event: 'claim', machine, outcome: job ? 'claimed' : 'empty', ...(job && { session: job.sessionId }) });
     return job ? Response.json(job) : new Response(null, { status: 204 });
   }

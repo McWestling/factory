@@ -107,7 +107,9 @@ From `packages/hopper`, run the configured Runner in the foreground:
 npm run runner
 ```
 
-Every 15 seconds it claims one job. It checks the delegate, allowed creator,
+Every 15 seconds it sends one claim, carrying this Mac's `status.json` so the
+[pool](cloud-inbox/README.md#pool-status) sees it; while paused or draining the claim
+asks for no job, so it only keeps the Mac in the pool. It checks the delegate, allowed creator,
 issue tags and branch before launching. Register one checkout per GitHub repo in
 Orca first: the Runner matches the issue's repo tag against Orca's registered
 GitHub identity. Missing or duplicate registrations refuse the job. Every
@@ -296,7 +298,7 @@ a confirmed PR, the Runner asks you to check the Orca worktree. Terminal session
 are dropped without another response.
 
 The same state directory holds disposable `status.json` for the menu and a
-`paused` flag for the Runner switch. Creating that flag pauses new claims;
+`paused` flag for the Runner switch. Creating that flag pauses new jobs;
 removing it resumes them. Keep `watching.json` private: it contains claim authority.
 
 ## Test locally

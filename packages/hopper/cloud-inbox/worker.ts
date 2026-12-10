@@ -58,14 +58,13 @@ export default {
     const stub = env.MACHINE.get(env.MACHINE.idFromName(INBOX));
     const inbox: Inbox = {
       webhook: (event) => stub.webhook(event),
-      claim: (machine, kinds) => stub.claim(machine, kinds),
+      claim: (machine, snapshot, kinds) => stub.claim(machine, snapshot, kinds),
       finish: (machine, id, claimId, outcome, launch) => stub.finish(machine, id, claimId, outcome, launch),
       task: (machine, id, claimId) => stub.task(machine, id, claimId),
       update: (machine, id, claimId, type, body) => stub.update(machine, id, claimId, type, body),
       watch: (machine, id, claimId) => stub.watch(machine, id, claimId),
       watching: (machine) => stub.watching(machine),
       linkPullRequest: (machine, id, claimId) => stub.linkPullRequest(machine, id, claimId),
-      report: (machine, snapshot) => stub.report(machine, snapshot),
       pool: (names) => stub.pool(names),
       states: (identifiers) => stub.states(identifiers),
       settings: () => stub.settings(),
@@ -149,7 +148,7 @@ export class Machine extends DurableObject<Env> {
 
   webhook(event: AgentEvent | MergeEvent | DelegatedEvent) { return this.#jobs.webhook(event); }
 
-  claim(machine: string, kinds?: readonly JobKind[]) { return this.#jobs.claim(machine, kinds); }
+  claim(machine: string, snapshot: Snapshot, kinds: readonly JobKind[]) { return this.#jobs.claim(machine, snapshot, kinds); }
 
   finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence) {
     return this.#jobs.finish(machine, id, claimId, outcome, launch);
@@ -166,8 +165,6 @@ export class Machine extends DurableObject<Env> {
   watching(machine: string) { return this.#jobs.watching(machine); }
 
   linkPullRequest(machine: string, id: string, claimId: string) { return this.#jobs.linkPullRequest(machine, id, claimId); }
-
-  report(machine: string, snapshot: Snapshot) { return this.#jobs.report(machine, snapshot); }
 
   pool(names: string[]) { return this.#jobs.pool(names); }
 

@@ -164,13 +164,14 @@ function setup(prepare?: (db: DatabaseSync, now: number) => void, githubToken?: 
     return payload;
   };
   const created = (sessionId: string, issueId = 'issue-1') => deliver(createdPayload(sessionId, issueId));
-  const runner = (method: string, path: string, bearer = BEARER, body?: unknown) =>
+  // A claim carries the Runner's snapshot; tests that don't look at it send an empty one.
+  const runner = (method: string, path: string, bearer = BEARER, body: unknown = method === 'POST' && path.startsWith('/jobs/claim') ? {} : undefined) =>
     handleRunner(new Request(`https://cloud-inbox.example${path}`, {
       method, headers: { Authorization: `Bearer ${bearer}` }, body: body === undefined ? undefined : JSON.stringify(body),
     }), config, queue);
   /** Claims a job, returning everything the runner receives. */
   const claimed = async (bearer = BEARER) => {
-    const res = await runner('POST', '/jobs/claim', bearer);
+    const res = await runner('POST', '/jobs/claim?kinds=delegation', bearer);
     await flush();
     return res.status === 204 ? undefined : await res.json() as { issueId: string; sessionId: string; claimId: string; settings: PoolSettings };
   };
@@ -468,8 +469,9 @@ test('only a claim asking for closeout jobs gets one, and only on the launching 
     return res.status === 204 ? undefined : (await res.json() as { sessionId: string }).sessionId;
   };
   assert.equal(await claim('?kinds=closeout', OTHER_BEARER), undefined);
-  assert.equal(await claim('?kinds=unknown'), 'session-3', 'unknown kinds fall back to delegations');
+  assert.equal(await claim('?kinds=unknown'), undefined, 'unknown kinds claim nothing');
   assert.equal(await claim(''), undefined);
+  assert.equal(await claim('?kinds=delegation'), 'session-3');
   assert.equal(await claim('?kinds=closeout'), 'session-created-1');
   assert.equal(await claim('?kinds=closeout,delegation'), undefined);
 });
@@ -905,7 +907,7 @@ test('a claim carries the pool settings', async () => {
 test('with no pool settings saved, a claim hands out nothing and the job keeps waiting', async () => {
   const { created, runner, rows, settingsRoute, claim } = setup(undefined, undefined, null);
   await created('session-1');
-  const res = await runner('POST', '/jobs/claim');
+  const res = await runner('POST', '/jobs/claim?kinds=delegation');
   assert.equal(res.status, 409);
   assert.deepEqual(await res.json(), { error: 'no-settings' });
   assert.equal(rows().jobs[0]!.state, 'queued');
@@ -964,16 +966,17 @@ test('history and dedupe records are kept for 30 days', async () => {
   assert.deepEqual(rows(), { jobs: [], seen: [], outbox: [], ended: [] });
 });
 
-test('the pool lists every machine with its latest snapshot, offline once unseen for five minutes', async () => {
+test('every claim stores its snapshot and marks the machine seen, whether or not it gets a job', async () => {
   const { runner, clock, created } = setup();
   await created('session-1');
   const idle = { paused: false, current: null, recent: [] };
   const paused = { paused: true, current: null, recent: [{ identifier: 'ABC-1', outcome: 'launched', time: 'earlier' }] };
-  assert.equal((await runner('PUT', '/pool/snapshot', BEARER, { ...idle, paused: true })).status, 204);
-  assert.equal((await runner('PUT', '/pool/snapshot', BEARER, idle)).status, 204);
+  assert.equal((await runner('POST', '/jobs/claim?kinds=closeout', BEARER, { ...idle, paused: true })).status, 204);
+  assert.equal((await runner('POST', '/jobs/claim?kinds=delegation', BEARER, idle)).status, 200);
   const first = new Date(clock.now).toISOString();
   clock.now += 60_000;
-  assert.equal((await runner('PUT', '/pool/snapshot', OTHER_BEARER, paused)).status, 204);
+  // A paused Runner asks for no kinds: it's marked seen and handed nothing.
+  assert.equal((await runner('POST', '/jobs/claim', OTHER_BEARER, paused)).status, 204);
   const second = new Date(clock.now).toISOString();
   clock.now += 4 * 60_000 - 1;
   const online = async () =>
@@ -983,7 +986,7 @@ test('the pool lists every machine with its latest snapshot, offline once unseen
   const res = await runner('GET', '/pool');
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual(await res.json(), {
-    queueDepth: 1,
+    queueDepth: 0,
     machines: [
       { name: 'example-machine', online: false, lastSeenAt: first, snapshot: idle },
       { name: 'other-machine', online: true, lastSeenAt: second, snapshot: paused },
@@ -991,13 +994,26 @@ test('the pool lists every machine with its latest snapshot, offline once unseen
   });
 });
 
-test('a refused snapshot leaves the previous one in place', async () => {
-  const { runner, inbox } = setup();
+test('a claim without settings still marks the machine seen', async () => {
+  const { runner } = setup(undefined, undefined, null);
+  assert.equal((await runner('POST', '/jobs/claim?kinds=delegation', BEARER, { paused: false })).status, 409);
+  const { machines } = await (await runner('GET', '/pool')).json() as { machines: { online: boolean; snapshot: unknown }[] };
+  assert.deepEqual([machines[0]!.online, machines[0]!.snapshot], [true, { paused: false }]);
+});
+
+test('the separate snapshot report is gone', async () => {
+  const { runner } = setup();
+  assert.equal((await runner('PUT', '/pool/snapshot', BEARER, { paused: false })).status, 404);
+});
+
+test('a claim with a refused snapshot is refused and leaves the previous snapshot in place', async () => {
+  const { runner, inbox, created, rows } = setup();
+  await created('session-1');
   const previous = { paused: false, current: null };
-  assert.equal((await runner('PUT', '/pool/snapshot', BEARER, previous)).status, 204);
-  const put = (body: BodyInit, headers?: Record<string, string>) =>
-    handleRunner(new Request('https://cloud-inbox.example/pool/snapshot', {
-      method: 'PUT', headers: { Authorization: `Bearer ${BEARER}`, ...headers }, body, duplex: 'half',
+  assert.equal((await runner('POST', '/jobs/claim', BEARER, previous)).status, 204);
+  const put = (body: BodyInit | undefined, headers?: Record<string, string>) =>
+    handleRunner(new Request('https://cloud-inbox.example/jobs/claim?kinds=delegation', {
+      method: 'POST', headers: { Authorization: `Bearer ${BEARER}`, ...headers }, body, duplex: 'half',
     } as RequestInit), config, inbox());
   const chunk = new Uint8Array(16 * 1024).fill(0x20);
   let pulled = 0;
@@ -1007,6 +1023,7 @@ test('a refused snapshot leaves the previous one in place', async () => {
     cancel() { cancelled = true; },
   }, { highWaterMark: 0 });
   for (const [body, status, headers] of [
+    [undefined, 400],
     ['{"paused": tru', 400],
     ['null', 400],
     ['[]', 400],
@@ -1014,24 +1031,25 @@ test('a refused snapshot leaves the previous one in place', async () => {
     [`{"pad":"${'x'.repeat(64 * 1024)}"}`, 413],
     ['{}', 413, { 'Content-Length': String(64 * 1024 + 1) }],
     [endless, 413],
-  ] as [BodyInit, number, Record<string, string>?][]) {
+  ] as [BodyInit | undefined, number, Record<string, string>?][]) {
     assert.equal((await put(body, headers)).status, status, String(body).slice(0, 20));
   }
   assert.equal(cancelled, true);
   assert.ok(pulled <= 64 * 1024 + chunk.length, `read ${pulled} bytes`);
   const { machines } = await (await runner('GET', '/pool')).json() as { machines: { snapshot: unknown }[] };
   assert.deepEqual(machines[0]!.snapshot, previous);
+  assert.deepEqual(rows().jobs.map((j) => j.state), ['queued']);
 });
 
-test('a configured machine that never reported is listed offline, and the queue depth counts waiting jobs', async () => {
-  const { runner, created, claim } = setup();
+test('a configured machine that never claimed is listed offline, and the queue depth counts waiting jobs', async () => {
+  const { runner, created, claim, clock } = setup();
   await created('session-1', 'issue-1');
   await created('session-2', 'issue-2');
   await claim();
   assert.deepEqual(await (await runner('GET', '/pool')).json(), {
     queueDepth: 1,
     machines: [
-      { name: 'example-machine', online: false, lastSeenAt: null, snapshot: null },
+      { name: 'example-machine', online: true, lastSeenAt: new Date(clock.now).toISOString(), snapshot: {} },
       { name: 'other-machine', online: false, lastSeenAt: null, snapshot: null },
     ],
   });
@@ -1044,7 +1062,6 @@ test('a viewer reads the pool and nothing else; no credential reads nothing', as
   assert.equal(pool.status, 200);
   assert.equal((await pool.json() as { queueDepth: number }).queueDepth, 1);
   assert.equal((await runner('POST', '/jobs/claim', VIEWER)).status, 403);
-  assert.equal((await runner('PUT', '/pool/snapshot', VIEWER, { paused: false })).status, 403);
   assert.equal((await runner('GET', '/jobs/watching', VIEWER)).status, 403);
   const job = await claimed();
   for (const [method, op] of [['GET', 'task'], ['POST', 'launched'], ['POST', 'failed']]) {
@@ -1259,7 +1276,7 @@ test('a claim during the token refresh cancels the queued thought before it is s
   const { waiting, release } = linear.hold();
   const delivering = flush();
   await waiting; // Linear holds the token refresh.
-  assert.equal((await runner('POST', '/jobs/claim')).status, 200);
+  assert.equal((await runner('POST', '/jobs/claim?kinds=delegation')).status, 200);
   release();
   await delivering;
   assert.equal(linear.attempts, 0);
@@ -1275,7 +1292,7 @@ test('a queued thought in flight at claim is not retried when it fails', async (
   linear.failNext = 1;
   const delivering = flush();
   await waiting; // Linear holds the queued thought.
-  assert.equal((await runner('POST', '/jobs/claim')).status, 200);
+  assert.equal((await runner('POST', '/jobs/claim?kinds=delegation')).status, 200);
   release();
   await delivering;
   clock.now += 10_000;
@@ -1806,7 +1823,7 @@ test("a queued thought in flight at claim lands before the Runner's update", asy
   const { waiting, release } = h.linear.hold();
   const delivering = h.flush();
   await waiting; // Linear holds the queued thought.
-  const { claimId } = await (await h.runner('POST', '/jobs/claim')).json();
+  const { claimId } = await (await h.runner('POST', '/jobs/claim?kinds=delegation')).json();
   await update(h, claimId, 'thought', 'Started.');
   release();
   await delivering;
@@ -2044,7 +2061,7 @@ test('a row cancelled in flight neither deletes nor blocks newer activity', asyn
   const { waiting, release } = h.linear.hold();
   const delivering = h.flush();
   await waiting; // Linear holds the token refresh for the queued thought.
-  const { claimId } = await (await h.runner('POST', '/jobs/claim')).json() as { claimId: string };
+  const { claimId } = await (await h.runner('POST', '/jobs/claim?kinds=delegation')).json() as { claimId: string };
   assert.equal((await update(h, claimId, 'thought', 'Working.')).status, 202);
   await h.send(h.createdPayload('session-2', 'issue-2'));
   release();
@@ -2273,7 +2290,7 @@ test('Worker launch acknowledgement forwards evidence through the Durable Object
   const h = setup();
   await h.created('session-1');
   const { request } = await worker(h);
-  const claim = await (await request('POST', '/jobs/claim')).json();
+  const claim = await (await request('POST', '/jobs/claim?kinds=delegation', { body: {} })).json();
   const launch = { repo: 'owner/repo', branch: 'launch-branch' };
   assert.equal((await request('POST', `/jobs/session-1/launched?claimId=${claim.claimId}`, { body: launch })).status, 204);
   const recovered = await (await request('GET', '/jobs/watching')).json();
@@ -2282,16 +2299,16 @@ test('Worker launch acknowledgement forwards evidence through the Durable Object
 
 test('the Worker saves and serves pool settings through the Durable Object to the owner only', async () => {
   const { request, owner } = await worker(setup(undefined, undefined, null));
-  assert.equal((await request('POST', '/jobs/claim')).status, 409);
+  assert.equal((await request('POST', '/jobs/claim?kinds=delegation', { body: {} })).status, 409);
   assert.equal((await request('PUT', '/settings', { body: SETTINGS })).status, 401);
   assert.equal((await request('PUT', '/settings', { body: SETTINGS, auth: owner })).status, 204);
   assert.deepEqual(await (await request('GET', '/settings', { auth: owner })).json(), SETTINGS);
-  assert.equal((await request('POST', '/jobs/claim')).status, 204);
+  assert.equal((await request('POST', '/jobs/claim?kinds=delegation', { body: {} })).status, 204);
 });
 
-test('the Worker keeps snapshots in the Durable Object and serves the pool to a viewer', async () => {
+test('the Worker keeps claim snapshots in the Durable Object and serves the pool to a viewer', async () => {
   const { request } = await worker(setup());
-  assert.equal((await request('PUT', '/pool/snapshot', { body: { paused: true } })).status, 204);
+  assert.equal((await request('POST', '/jobs/claim', { body: { paused: true } })).status, 204);
   const pool = await (await request('GET', '/pool', { auth: `Bearer ${VIEWER}` })).json();
   assert.deepEqual(pool.machines.map((m: { name: string; snapshot: unknown }) => [m.name, m.snapshot]),
     [['example-machine', { paused: true }], ['other-machine', null]]);
@@ -3246,6 +3263,7 @@ test('a claim carries the settings it was filtered with', async () => {
   decisionTicket(h);
   await h.inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning' });
   await h.created('session-1');
-  const job = await h.inbox().claim('example-machine', ['refinement']);
-  assert.equal(job?.settings.refineRepo, 'owner/planning');
+  const job = await h.inbox().claim('example-machine', {}, ['refinement']);
+  assert.ok(job && job !== 'no-settings');
+  assert.equal(job.settings.refineRepo, 'owner/planning');
 });

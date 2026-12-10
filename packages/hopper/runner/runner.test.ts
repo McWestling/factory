@@ -138,7 +138,8 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     issueId: `issue-${n}`, stop: false });
   if (task?.kind === 'closeout') {
     await queue.webhook({ action: 'created', appUserId: 'app-user', sessionId: 'launch-1', issueId: 'issue-1', stop: false });
-    const launch = (await queue.claim('example-machine'))!;
+    const launch = await queue.claim('example-machine', {}, ['delegation']);
+    assert.ok(launch && launch !== 'no-settings');
     const evidence = { repo: 'owner/repo', branch: goodTask.branchName };
     await queue.finish('example-machine', launch.sessionId, launch.claimId, 'launched', evidence);
     await queue.update('example-machine', launch.sessionId, launch.claimId, 'response', 'Done.');
@@ -164,14 +165,16 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
   const inbox = shared ?? await realInbox(task);
   const requests: string[] = [];
   const updates: [string, string][] = [];
-  const snapshots: { paused: boolean; current: { identifier: string } | null }[] = [];
+  /** Every claim's kinds and the status snapshot it carried. */
+  const claims: { kinds: string | null; snapshot: { paused: boolean; current: { identifier: string } | null; recent: { outcome: string }[] } }[] = [];
   const argv: string[][] = [];
   const stateDir = mkdtempSync(join(tmpdir(), 'runner-watch-'));
   const deps: Deps = {
     async fetch(input, init) {
-      const path = new URL(String(input)).pathname.replace('/hopper', '');
-      if (path === '/pool/snapshot') snapshots.push(JSON.parse(String(init?.body)));
-      else requests.push(`${init?.method} ${path}`);
+      const url = new URL(String(input));
+      const path = url.pathname.replace('/hopper', '');
+      requests.push(`${init?.method} ${path}`);
+      if (path === '/jobs/claim') claims.push({ kinds: url.searchParams.get('kinds'), snapshot: JSON.parse(String(init?.body)) });
       if (path.endsWith('/updates')) {
         const { type, body } = JSON.parse(String(init?.body));
         updates.push([type, body]);
@@ -194,11 +197,11 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
   };
   /** Claims the next job as this Runner, with the saved pool settings, for a test that hands it to handleJob. */
   const claim = async () => {
-    const claimed = await inbox.queue.claim('example-machine', JOB_KINDS);
-    assert.ok(claimed);
+    const claimed = await inbox.queue.claim('example-machine', {}, JOB_KINDS);
+    assert.ok(claimed && claimed !== 'no-settings');
     return { ...claimed, settings: (await inbox.queue.settings())! };
   };
-  return { deps, requests, updates, snapshots, argv, inbox, claim };
+  return { deps, requests, updates, claims, argv, inbox, claim };
 }
 
 /** Forces a task Cloud Inbox never sends, read through the recording fetch like any other. */
@@ -891,8 +894,9 @@ test('a final response accepted before a lost acknowledgement is not queued twic
 test('an upgraded Runner retains a legacy watch without evidence and never posts a contextual PR', async () => {
   const f = await fakes();
   const { inbox } = f;
-  const old = await inbox.queue.claim('example-machine');
-  await inbox.queue.finish('example-machine', old!.sessionId, old!.claimId, 'launched');
+  const old = await inbox.queue.claim('example-machine', {}, ['delegation']);
+  assert.ok(old && old !== 'no-settings');
+  await inbox.queue.finish('example-machine', old.sessionId, old.claimId, 'launched');
   inbox.prs(['https://github.com/owner/repo/pull/7']);
   await resumeWatches(config, f.deps);
   await watchJobs(config, f.deps);
@@ -1459,7 +1463,8 @@ test('pause prevents claims while recovery and PR watching continue, and removal
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
   await f.inbox.delegate(2);
   assert.equal(await poll(config, f.deps), false);
-  assert.deepEqual(f.requests, []);
+  assert.deepEqual(f.requests, ['POST /jobs/claim']);
+  assert.equal(f.claims[0]!.kinds, '');
   await resumeWatches(config, f.deps);
   await watchJobs(config, f.deps);
   const status = JSON.parse(readFileSync(f.deps.status, 'utf8'));
@@ -1473,57 +1478,25 @@ test('pause prevents claims while recovery and PR watching continue, and removal
   assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).paused, false);
 });
 
-test('each poll reports the status snapshot to Cloud Inbox, even while paused', async () => {
+test('a paused poll sends one claim asking for no kinds: it gets no job, and the Mac stays online in the pool', async () => {
   const f = await fakes();
   writeFileSync(f.deps.paused, '');
   assert.equal(await poll(config, f.deps), false);
-  assert.deepEqual(f.requests, []);
-  assert.equal(f.snapshots.length, 1);
-  assert.equal(f.snapshots[0]!.paused, true);
-  assert.deepEqual(f.snapshots[0], JSON.parse(readFileSync(f.deps.status, 'utf8')));
+  assert.deepEqual(f.requests, ['POST /jobs/claim']);
+  assert.equal(f.claims[0]!.kinds, '');
+  assert.equal(f.claims[0]!.snapshot.paused, true);
+  const { machines } = await (await f.inbox.fetch(`${config.inboxUrl}/pool`, { headers: { Authorization: `Bearer ${config.bearerSecret}` } })).json();
+  assert.deepEqual([machines[0].online, machines[0].snapshot.paused], [true, true]);
+  assert.deepEqual(f.inbox.state(), ['queued']);
 });
 
-test('a job reports its issue as current once the task is read, and a failed report never stops it', async () => {
+test('each poll sends exactly one claim, and the next poll carries the last job\'s outcome', async () => {
   const f = await fakes();
-  await poll(config, f.deps);
-  assert.deepEqual(f.snapshots.map((snapshot) => snapshot.current?.identifier ?? null), [null, 'ABC-123']);
-
-  const g = await fakes();
-  const fetch = g.deps.fetch;
-  const logged: string[] = [];
-  g.deps.log = (fields) => { logged.push(`${fields.event} ${fields.outcome}`); };
-  g.deps.fetch = async (input, init) => String(input).endsWith('/pool/snapshot')
-    ? new Response(null, { status: 404 }) : fetch(input, init);
-  assert.equal(await poll(config, g.deps), true);
-  assert.ok(logged.includes('report cloud-inbox-404'));
-  assert.deepEqual(JSON.parse(readFileSync(g.deps.status, 'utf8')).recent.map((entry: { outcome: string }) => entry.outcome), ['launched']);
-});
-
-test('reports go out one at a time, so a slow older report never lands after a newer one', async () => {
-  const f = await fakes();
-  const fetch = f.deps.fetch;
-  const arrived: { paused: boolean; current: { identifier: string } | null }[] = [];
-  let inFlight = 0;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  f.deps.fetch = async (input, init) => {
-    if (!String(input).endsWith('/pool/snapshot')) return fetch(input, init);
-    assert.equal(++inFlight, 1, 'one report at a time');
-    if (!arrived.length) await held; // The first, idle report is slow to reach Cloud Inbox.
-    arrived.push(JSON.parse(String(init?.body)));
-    inFlight--;
-    return new Response(null, { status: 204 });
-  };
-  assert.equal(await poll(config, f.deps), true, 'a slow report never holds up the job');
-  writeFileSync(f.deps.paused, '');
+  assert.equal(await poll(config, f.deps), true);
   assert.equal(await poll(config, f.deps), false);
-  release();
-  for (let i = 0; i < 50 && arrived.length < 2; i++) await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
-  // The job's report was superseded while it waited, so only the newest state follows the slow one.
-  assert.deepEqual(arrived.map((snapshot) => [snapshot.paused, snapshot.current?.identifier ?? null]),
-    [[false, null], [true, null]]);
-  assert.deepEqual(arrived[1], JSON.parse(readFileSync(f.deps.status, 'utf8')));
+  assert.equal(f.requests.filter((request) => request === 'POST /jobs/claim').length, 2);
+  assert.ok(!f.requests.some((request) => request.includes('/pool')));
+  assert.deepEqual(f.claims.map(({ snapshot }) => snapshot.recent.map((entry) => entry.outcome)), [[], ['launched']]);
 });
 
 test('a status write failure logs once without stopping polls and later writes recover', async () => {
@@ -1748,10 +1721,12 @@ test('a drain is not acknowledged while a claim is in flight behind a fresh idle
   await polling;
   acknowledgeDrain(f.deps);
   assert.deepEqual(ack(f.deps), { nonce: 'n1', pid: process.pid });
+  f.deps.fetch = fetch;
   f.requests.length = 0;
   assert.equal(await poll(config, f.deps), false);
   await checkWatches(config, f.deps);
-  assert.deepEqual(f.requests, [], 'nothing new starts while drained');
+  assert.deepEqual(f.requests, ['POST /jobs/claim'], 'nothing new starts while drained');
+  assert.equal(f.claims.at(-1)!.kinds, '', 'the claim asks for no kinds');
 });
 
 test('saved watches are acknowledged, since they resume after a restart', async () => {

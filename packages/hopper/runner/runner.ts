@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type NotOpened, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type JobKind, type NotOpened, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
@@ -227,8 +227,9 @@ function inbox(config: RunnerConfig, deps: Deps) {
   const job = (claim: Claim, op: string) =>
     `/jobs/${encodeURIComponent(claim.sessionId)}/${op}?claimId=${encodeURIComponent(claim.claimId)}`;
   return {
-    async claim(): Promise<ClaimedJob | 'no-settings' | null> {
-      const response = await call('POST', `/jobs/claim?kinds=${JOB_KINDS.join(',')}`, undefined, [409]);
+    /** Claims a job of `kinds`, sending the status snapshot that tells the pool this Mac is still in it. */
+    async claim(kinds: readonly JobKind[]): Promise<ClaimedJob | 'no-settings' | null> {
+      const response = await call('POST', `/jobs/claim?kinds=${kinds.join(',')}`, status(deps), [409]);
       if (response.status === 204) return null;
       const claim = await response.json() as Partial<ClaimedJob> & { error?: unknown };
       if (response.status === 409) {
@@ -265,7 +266,6 @@ function inbox(config: RunnerConfig, deps: Deps) {
       }
       return value as Watch;
     },
-    report: (snapshot: Status) => call('PUT', '/pool/snapshot', snapshot),
     states: async (identifiers: string[]) => {
       const value: unknown = await (await call('POST', '/issues/states', { identifiers })).json();
       if (!isObject(value) || !Object.values(value).every(isText)) throw new Error('cloud-inbox-states');
@@ -732,35 +732,6 @@ async function reportLaunch(config: RunnerConfig, api: ReturnType<typeof inbox>,
   return 'launched';
 }
 
-/** The newest snapshot waiting behind each Runner's report in flight. */
-const reports = new WeakMap<Deps, { next: Status | null }>();
-
-/**
- * Sends the status snapshot to Cloud Inbox's pool in the background, one report at a
- * time, so they usually land in order. A report sent while one is in flight replaces any
- * still waiting. A slow or lost report never holds up a claim or a job.
- *
- * shortcut: ordering is best effort within one process. A report that timed out here can
- * still land after a newer one, and two processes for one machine can interleave. Fine
- * for a status display; if the pool ever drives dispatch, have Cloud Inbox check a
- * process generation and sequence number instead.
- */
-function report(config: RunnerConfig, deps: Deps) {
-  const snapshot = structuredClone(status(deps));
-  const queued = reports.get(deps);
-  if (queued) { queued.next = snapshot; return; }
-  const state: { next: Status | null } = { next: snapshot };
-  reports.set(deps, state);
-  void (async () => {
-    for (let next; (next = state.next);) {
-      state.next = null;
-      await inbox(config, deps).report(next).catch((error: Error) =>
-        deps.log({ event: 'report', outcome: error.message.startsWith('cloud-inbox-') ? error.message : 'unreachable' }));
-    }
-    reports.delete(deps);
-  })();
-}
-
 /** Checks one claimed job, launches it if it passes, and reports the outcome. */
 export async function handleJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob): Promise<string> {
   const value = status(deps);
@@ -811,7 +782,6 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   } catch {
     return refuse('task-unreadable', `Couldn't read the issue from Cloud Inbox. Check that Cloud Inbox is connected. ${RETRY}`);
   }
-  report(config, deps);
   closeout = task.kind === 'closeout';
   const retry = closeout ? BY_HAND : RETRY;
   const description = typeof task.description === 'string' ? task.description : '';
@@ -1193,21 +1163,21 @@ async function tryUpdate(deps: Deps, inboxVersion: number): Promise<[outcome: st
   return ['started', 'Updating this Runner to match Cloud Inbox.'];
 }
 
-/** One poll: claims a job and handles it. Returns whether there was one. */
+/**
+ * One poll: one claim, which carries the status snapshot so the pool sees this Mac, and handles
+ * any job it gets. Returns whether there was one.
+ */
 export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
   writeStatus(deps);
-  report(config, deps);
   // Setup's drain request follows within seconds, so this poll claims nothing.
   // Awaited only when due: an idle poll must reach its drain check below in the same tick.
   // Busy, so a drain isn't acknowledged in the middle of the pull.
-  if (updateDue(deps) && await busy(deps, () => updateIfBehind(deps))) return false;
+  const updating = updateDue(deps) && await busy(deps, () => updateIfBehind(deps));
   const value = status(deps);
-  // Checked and counted with no await between, so a drain can't slip in before the claim.
-  if (value.paused || drainRequest(deps)) return false;
-  return busy(deps, async () => {
+  const take = async (kinds: readonly JobKind[]) => {
     let claim: ClaimedJob | 'no-settings' | null;
     try {
-      claim = await inbox(config, deps).claim();
+      claim = await inbox(config, deps).claim(kinds);
       value.inbox = { status: 'ok', lastOkAt: time(deps) };
       if (claim === 'no-settings') {
         if (!waitingForSettings.has(deps)) {
@@ -1229,7 +1199,10 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
     if (!claim) return false;
     await handleJob(config, deps, claim);
     return true;
-  });
+  };
+  // Checked and counted with no await between, so a drain can't slip in before the claim.
+  // Updating, paused or draining, the claim asks for no kinds: it only keeps this Mac in the pool.
+  return updating || value.paused || drainRequest(deps) ? take([]) : busy(deps, () => take(JOB_KINDS));
 }
 
 if (import.meta.main) {

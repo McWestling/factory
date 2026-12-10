@@ -175,7 +175,7 @@ accepts a viewer secret.
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
 | `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
 | `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
-| `POST /jobs/claim` | Claims oldest eligible delegation for 10 minutes, with the pool settings as `settings`; `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
+| `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs. |
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
@@ -183,7 +183,6 @@ accepts a viewer secret.
 | `GET /jobs/<id>/watch` | Reads session, issue and verified PR status; a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. |
 | `POST /jobs/<id>/pull-request` | Links the first verified PR from this launch, checks again that the session is live and the PR still verified, then queues the `Opened <url>.` response, which ends the session; returns `{url}`. `409 {"error":"ended"}` when the session has ended and `409 {"error":"no-pr"}` when no PR is confirmed, with no response queued. |
 | `POST /issues/states` | Reads each issue's Linear state type from `{identifiers: ["ABC-123", …]}` (1–1000 identifiers, at most 32 KiB); returns `{"ABC-123": "completed", …}`, with `unknown` for an issue Linear doesn't know. Changes nothing. |
-| `PUT /pool/snapshot` | Stores this machine's latest `status.json` (JSON object, at most 64 KiB). |
 | `GET /pool` | Lists every machine's latest snapshot, last-seen time and online state, plus queue depth. |
 
 Per-job routes require `?claimId=<claimId>` and reject another machine's claim.
@@ -224,8 +223,8 @@ two seconds so the webhook still answers in time; a read that fails or runs late
 plain delegation. Labels that change after that don't change the kind. Cloud Inbox
 queues `closeout` jobs itself, as below.
 
-A claim names the kinds it takes, and absent or unknown kinds mean `delegation`, so older
-Runners never see the newer kinds. On top of that, the pool settings withhold a kind:
+A claim names the kinds it takes; absent or unknown kinds take nothing, so a claim
+asking for none only marks the machine seen. On top of that, the pool settings withhold a kind:
 no `closeout` job while `closeouts` is `false`, and no `refinement` job while
 `refinement` is `false` or `refineRepo` is unset. Withheld jobs keep waiting and are
 handed out once the setting allows them, though a closeout still expires after 30 days;
@@ -269,14 +268,11 @@ closeout is still waiting on the create, the session becomes the closeout job.
 
 ### Pool status
 
-Each Runner poll sends its `status.json` to `PUT /pool/snapshot`, plus once when a
-job's issue is read. Cloud Inbox keeps only each machine's latest snapshot. A machine
-is offline after 5 minutes unseen, so a long job can show offline until it ends.
+Each Runner poll is one claim carrying its `status.json`, even while the Runner is paused
+or draining: then it asks for no kinds. Cloud Inbox stores the snapshot and marks the
+machine seen in the same step as the claim, keeping only each machine's latest snapshot.
+A machine is offline after 5 minutes unseen, so a long job can show offline until it ends.
 `queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Closeout jobs wait for their own machine, so they don't count.
-
-A Runner sends one report at a time and keeps only the newest waiting. Ordering is
-best effort within one process: a report the Runner timed out on, or a second Runner
-process for the same machine, can leave an older status until the next poll.
 
 `npm run inbox -- viewer <name>` prints a viewer secret once and uploads only its
 hash. A viewer secret reads `GET /pool` and gets 403 everywhere else; running the

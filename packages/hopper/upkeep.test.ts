@@ -212,6 +212,8 @@ test('stopped, paused and login-disabled choices, config and state survive a ref
   const running = machine();
   writeFileSync(join(running.stateDir, 'paused'), '');
   const runner = runnerOn(running.stateDir);
+  // A paused Runner still sends its claim, asking for no kinds.
+  runner.release();
   await runner.claiming;
   running.m.onSleep = () => acknowledgeDrain(runner.deps);
   assert.equal(await running.run(), 0);
