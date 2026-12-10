@@ -281,7 +281,8 @@ test('a failed link is retried after restart before posting a final response', a
   f.deps.fetch = async (input, init) => String(input).includes('/pull-request')
     ? new Response(null, { status: 502 }) : fetch(input, init);
   await watchJobs(config, f.deps);
-  assert.deepEqual(f.updates, []);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, []);
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
   await watchJobs(config, { ...f.deps, fetch });
   await f.inbox.queue.deliver();
@@ -291,11 +292,17 @@ test('a failed link is retried after restart before posting a final response', a
 test('a PR removed between checking and linking keeps the session watched', async () => {
   const f = await watching();
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
-  const fetch = f.deps.fetch;
-  f.deps.fetch = async (input, init) => String(input).includes('/pull-request')
-    ? new Response(null, { status: 409 }) : fetch(input, init);
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/pull-request')) f.status.pullRequests = [];
+    return fetch(input, init);
+  };
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
   await watchJobs(config, f.deps);
-  assert.deepEqual(f.updates, []);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, []);
+  assert.ok(logs.some((fields) => fields.outcome === 'pr-unconfirmed'));
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
 });
 

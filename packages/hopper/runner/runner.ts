@@ -665,7 +665,7 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
       log('finished');
     } catch (error) {
       if ((error as Error).message === 'cloud-inbox-409') {
-        // 409 can also mean the PR attachment vanished; keep an otherwise active watch.
+        // A claim that is no longer current, or a session that ended first: keep only a live watch.
         try {
           const latest = await api.watch(job);
           if (ENDED_STATUSES.includes(latest.sessionStatus)) {
