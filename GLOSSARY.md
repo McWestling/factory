@@ -75,11 +75,11 @@ _Avoid_: phase, step
 ## Verifier
 
 **Verifier**:
-The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted run and the review (`do-review`). It is separate from Hopper. Its code's canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
+The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted checks and the review (`do-review`). It is separate from Hopper. Its code's canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
 _Avoid_: Verify, Factory Verify, Hopper checks
 
 **Autopilot**:
-The part that drives a PR from opened to ready: it starts what's needed, waits on the required results, marks the PR ready, returns it to draft when something changes, and reports. Today's script only marks a draft ready once the `verifier` check passes and the PR can merge; see [`docs/autopilot.md`](docs/autopilot.md). It never merges.
+The part that drives a PR from opened to ready: it starts what's needed, waits on the required results, marks the PR ready, returns it to draft when something changes, and reports. Today's script covers only part of this; see [`docs/autopilot.md`](docs/autopilot.md). It never merges.
 _Avoid_: auto-merge, which GitHub uses for merging a PR by itself
 
 **Verifier contract**:
