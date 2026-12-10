@@ -5,6 +5,10 @@ once Factory Verifier's checks pass and the PR merges cleanly, marks the PR read
 for review so a person can merge it. If something fails, it keeps the PR a draft
 and tells the agent, through the Linear ticket, what to fix.
 
+In the [glossary](../GLOSSARY.md), Autopilot is the part that drives a PR from
+opened to ready. This page describes the script as it is today, which covers
+only part of that.
+
 ## Turning it on
 
 Nothing installs autopilot for you yet. Its two files are in
@@ -47,6 +51,7 @@ A new push to a PR removes any old `ready-to-merge` label.
 ## Limits
 
 - It never merges. A person does.
+- It doesn't wait on the review, and it never returns a ready PR to draft.
 - It does not check PRs again when main moves on, so a ready PR can fall behind.
 - It only reads GitHub's results. It does not see the agent's local test runs;
   Factory Verifier's push hook covers those.
