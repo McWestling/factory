@@ -30,7 +30,7 @@ const LEASE_MS = 10 * 60_000;
 const SETTINGS: PoolSettings = {
   allowedCreatorIds: ['user-example'],
   models: { Opus: { agent: 'claude', model: 'claude-opus-5-5', effort: 'high' } },
-  levels: { light: 'Opus', standard: 'Opus', deep: 'Opus' },
+  levels: { light: ['Opus'], standard: ['Opus'], deep: ['Opus'] },
   skill: 'do-implement',
 };
 const OWNER = `Basic ${btoa(`owner:${config.adminSecret}`)}`;
@@ -716,7 +716,10 @@ test('the owner saves pool settings and reads them back', async () => {
 test('invalid pool settings get 400 naming the key, never its value, and keep the saved ones', async () => {
   const { settingsRoute } = setup();
   for (const [body, key] of [
-    [{ ...SETTINGS, levels: { ...SETTINGS.levels, deep: 'secret-model-name' } }, '`levels.deep`'],
+    [{ ...SETTINGS, levels: { ...SETTINGS.levels, deep: ['Opus', 'secret-model-name'] } }, '`levels.deep`'],
+    [{ ...SETTINGS, levels: { ...SETTINGS.levels, light: [] } }, '`levels.light`'],
+    [{ ...SETTINGS, levels: { ...SETTINGS.levels, deep: ['Opus', 'Opus'] } }, '`levels.deep`'],
+    [{ ...SETTINGS, levels: { ...SETTINGS.levels, standard: 'Opus' } }, '`levels.standard` must be a nonempty list of configured model names, each named once, in order of preference, like "standard": ["<model name>", …]'],
     [{ ...SETTINGS, allowedCreatorIds: [] }, '`allowedCreatorIds`'],
     [{ ...SETTINGS, refineRepo: 'not a repo' }, '`refineRepo`'],
   ] as const) {
@@ -2965,7 +2968,7 @@ test('removing a model a level still lists is refused, naming Levels, with the p
   const res = await section('models', { method: 'POST', form: await modelsForm({ remove0: 'on', name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' }) });
   assert.equal(res.status, 400);
   const html = await res.text();
-  assert.match(html, /Not saved\. setting `levels\.light` must be a configured model name\. Change Levels first\. Nothing changed; your edits are still below\./);
+  assert.match(html, /Not saved\. setting `levels\.light` must be a nonempty list of configured model names, each named once, in order of preference, like &quot;light&quot;: \[&quot;&lt;model name&gt;&quot;, …\]\. Change Levels first\. Nothing changed; your edits are still below\./);
   assert.match(html, /name="name0" value="Opus"/);
   assert.match(html, /name="remove0" aria-label="Remove" checked/);
   assert.match(html, /name="name1" value="Luna"/);
@@ -3011,7 +3014,7 @@ test('a stale form is refused as stale even when it would fail against the newer
   const { section, saved, modelsForm, settingsRoute } = sectionHarness();
   const form = await modelsForm();
   // Someone else adds Luna and points a level at it; the old form doesn't list Luna.
-  const changed = { ...SETTINGS, models: { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } }, levels: { ...SETTINGS.levels, light: 'Luna' } };
+  const changed = { ...SETTINGS, models: { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } }, levels: { ...SETTINGS.levels, light: ['Luna'] } };
   assert.equal((await settingsRoute('PUT', changed)).status, 204);
   const res = await section('models', { method: 'POST', form });
   assert.equal(res.status, 409);

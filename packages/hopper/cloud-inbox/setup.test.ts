@@ -269,7 +269,7 @@ test('settings import uploads only the five pool settings from a Runner config, 
     async command(args) { return args.includes('deploy') ? 'https://factory-cloud-inbox.example.workers.dev' : args.includes('list') ? '[]' : ''; },
   };
   const pool = { allowedCreatorIds: ['user-example'], models: { One: { agent: 'claude', model: 'one' } },
-    levels: { light: 'One', standard: 'One', deep: 'One' }, skill: 'do-implement', refineRepo: 'owner/repo' };
+    levels: { light: ['One'], standard: ['One'], deep: ['One'] }, skill: 'do-implement', refineRepo: 'owner/repo' };
   try {
     await setup(file, io);
     const { config } = JSON.parse(await readFile(file, 'utf8'));
@@ -292,7 +292,7 @@ test('settings import uploads only the five pool settings from a Runner config, 
     await poolSettings(file, ['show'], say, request);
     assert.deepEqual(JSON.parse(said.join('\n')), pool);
 
-    await writeFile(runner, JSON.stringify({ ...pool, levels: { ...pool.levels, deep: 'unknown-model' } }));
+    await writeFile(runner, JSON.stringify({ ...pool, levels: { ...pool.levels, deep: ['unknown-model'] } }));
     await assert.rejects(poolSettings(file, ['import', runner], say, request), /setting `levels\.deep` must be/);
     assert.deepEqual(saved, pool, 'a bad file uploads nothing');
     for (const text of ['null', '[]']) {

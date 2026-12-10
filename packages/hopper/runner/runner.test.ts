@@ -30,7 +30,7 @@ const pool: PoolSettings = {
     'Claude Opus 5.5': { agent: 'claude', model: 'claude-opus-5-5', effort: 'high' },
     'GPT-6 Luna': { agent: 'codex', model: 'gpt-6-luna' },
   },
-  levels: { light: 'GPT-6 Luna', standard: 'Claude Opus 5.5', deep: 'Claude Opus 5.5' },
+  levels: { light: ['GPT-6 Luna', 'Claude Opus 5.5'], standard: ['Claude Opus 5.5', 'GPT-6 Luna'], deep: ['Claude Opus 5.5', 'GPT-6 Luna'] },
   skill: 'do-implement',
   refineRepo: 'owner/repo',
 };
@@ -477,7 +477,7 @@ test('a null task is refused as unreadable and never launches', async () => {
 });
 
 const refineTask: Partial<Task> = { ...goodTask, description: 'Decide which way to go.', labels: ['Factory', 'wayfinder:grilling'] };
-const refinePool: PoolSettings = { ...pool, levels: { ...pool.levels, deep: 'GPT-6 Luna' } };
+const refinePool: PoolSettings = { ...pool, levels: { ...pool.levels, deep: ['GPT-6 Luna', 'Claude Opus 5.5'] } };
 /** A refine job's fakes, with the deep level on Luna in the saved pool settings. */
 async function refineFakes(task = refineTask) {
   const f = await fakes(task);
@@ -1137,12 +1137,23 @@ test('an empty queue claims nothing more', async () => {
 
 test("each poll runs its job with the claim's pool settings, so a change reaches the next launch without a restart", async () => {
   const f = await fakes({ ...goodTask, description: '[repo=owner/repo] [level=standard]' });
-  await f.inbox.queue.saveSettings({ ...pool, levels: { ...pool.levels, standard: 'GPT-6 Luna' }, skill: 'do-other' });
+  await f.inbox.queue.saveSettings({ ...pool, levels: { ...pool.levels, standard: ['GPT-6 Luna'] }, skill: 'do-other' });
   assert.equal(await poll(config, f.deps), true);
   const create = f.argv.find((args) => args[1] === 'create')!;
   assert.equal(create[create.indexOf('--model') + 1], 'gpt-6-luna');
   assert.ok(create.includes(`--prompt=$do-other ABC-123\nDelegated run: nobody is watching this session.`));
 });
+
+for (const level of ['light', 'standard', 'deep']) {
+  test(`a ${level} launch uses the first name in its level's list`, async () => {
+    const f = await fakes({ ...goodTask, description: `[repo=owner/repo] [level=${level}]` });
+    const first = { light: ['Claude Opus 5.5', 'GPT-6 Luna'], standard: ['GPT-6 Luna', 'Claude Opus 5.5'], deep: ['GPT-6 Luna', 'Claude Opus 5.5'] };
+    await f.inbox.queue.saveSettings({ ...pool, levels: first });
+    assert.equal(await poll(config, f.deps), true);
+    const create = f.argv.find((args) => args[1] === 'create')!;
+    assert.equal(create[create.indexOf('--model') + 1], level === 'light' ? 'claude-opus-5-5' : 'gpt-6-luna');
+  });
+}
 
 test("a creator missing from the claim's allowlist is refused", async () => {
   const f = await fakes();
@@ -2129,7 +2140,7 @@ test('a closeout with its worktree launches do-closeout there with the standard 
 
 test('a Codex closeout gets a dollar prefix and the standard model settings', async () => {
   const f = await closeoutFakes();
-  await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, levels: { ...pool.levels, standard: 'GPT-6 Luna' } } });
+  await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, levels: { ...pool.levels, standard: ['GPT-6 Luna', 'Claude Opus 5.5'] } } });
   assert.deepEqual(agentLaunches(f.argv), [closeoutArgv('codex', 'gpt-6-luna', 'high', '$')]);
 });
 

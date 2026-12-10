@@ -25,7 +25,7 @@ An agent session the Runner launched, with nobody watching it; a Refinement job 
 _Avoid_: unattended run
 
 **Fable check**:
-The Runner's question, before it launches a `[level=deep]` implementation issue with no matched `[model=]` pin, of whether the work needs Fable: with Fable's usage left, it asks the `fableCheck.judge` model, a cheap `claude` entry, against `docs/fable-check.md`. Yes launches `fableCheck.model`; no, or a failed check, launches `levels.deep`.
+The Runner's question, before it launches a `[level=deep]` implementation issue with no matched `[model=]` pin, of whether the work needs Fable: with Fable's usage left, it asks the `fableCheck.judge` model, a cheap `claude` entry, against `docs/fable-check.md`. Yes launches `fableCheck.model`; no, or a failed check, launches the first name in `levels.deep`.
 _Avoid_: Fable gate, judge check
 
 **Hopper**:
@@ -141,7 +141,7 @@ The repo that holds your tracker doc and where planning sessions run; every othe
 _Avoid_: hub repo, main repo
 
 **Level**:
-One of `light`, `standard` or `deep` that tells the Runner which model in the pool settings to use for an implementation issue. The issue may also have an optional `[model=]` pin; see [`docs/issue-format.md`](docs/issue-format.md).
+One of `light`, `standard` or `deep` that tells the Runner which list of models in the pool settings to use for an implementation issue, launching the first name in it. The issue may also have an optional `[model=]` pin; see [`docs/issue-format.md`](docs/issue-format.md).
 
 **Machine setup**:
 `npm run setup` from a checkout of the home repo. It installs or refreshes the Factory and supporting skills for the chosen agents, grants them read access to the chosen read roots, updates an existing Runner, and verifies each agent can reach Linear and discover the skills. `do-repo-setup` sets up a repo; machine setup sets up a computer.

@@ -9,7 +9,7 @@ const valid: PoolSettings = {
     'Claude Opus 5.5': { agent: 'claude', model: 'claude-opus-5-5', effort: 'high' },
     'GPT-6 Luna': { agent: 'codex', model: 'gpt-6-luna' },
   },
-  levels: { light: 'GPT-6 Luna', standard: 'Claude Opus 5.5', deep: 'Claude Opus 5.5' },
+  levels: { light: ['GPT-6 Luna', 'Claude Opus 5.5'], standard: ['Claude Opus 5.5'], deep: ['Claude Opus 5.5', 'GPT-6 Luna'] },
   skill: 'do-implement',
   refineRepo: 'owner/repo',
   fableCheck: { model: 'Claude Opus 5.5' },
@@ -26,12 +26,13 @@ test('the Closeouts and Refinement switches are kept as saved, and missing means
   assert.ok(!('closeouts' in parsed) && !('refinement' in parsed));
 });
 
-test('the example is valid once its placeholders are filled, with one model at two efforts, and has every key', () => {
+test('the example is valid once its placeholders are filled, with one model at two efforts, a two-name level, and every key', () => {
   const text = readFileSync(new URL('./settings.example.json', import.meta.url), 'utf8');
   assert.deepEqual(Object.keys(JSON.parse(text)).sort(), [...SETTING_KEYS].sort());
   const { models, levels } = parseSettings(JSON.parse(text.replace(/<[^>]*>/g, 'x')));
-  const [deep, standard] = [models[levels.deep]!, models[levels.standard]!];
-  assert.notEqual(levels.deep, levels.standard);
+  assert.ok(Object.values(levels).some((names) => names.length >= 2));
+  const [deep, standard] = [models[levels.deep[0]!]!, models[levels.standard[0]!]!];
+  assert.notEqual(levels.deep[0], levels.standard[0]);
   assert.deepEqual([deep.agent, deep.model], [standard.agent, standard.model]);
   assert.notEqual(deep.effort, standard.effort);
 });
@@ -43,8 +44,11 @@ const bad: [string, unknown, string][] = [
   ['a flag-like model', { ...valid, models: { X: { agent: 'claude', model: '--danger' } } }, 'models'],
   ['no levels', { ...valid, levels: undefined }, 'levels'],
   ['empty levels', { ...valid, levels: {} }, 'levels.light'],
-  ['a level naming an unknown model', { ...valid, levels: { ...valid.levels, standard: 'unknown-model' } }, 'levels.standard'],
-  ['a level naming an inherited property', { ...valid, levels: { ...valid.levels, light: 'toString' } }, 'levels.light'],
+  ['a level given as a plain name', { ...valid, levels: { ...valid.levels, standard: 'Claude Opus 5.5' } }, 'levels.standard'],
+  ['a level given as an empty list', { ...valid, levels: { ...valid.levels, deep: [] } }, 'levels.deep'],
+  ['a level naming an unknown model', { ...valid, levels: { ...valid.levels, standard: ['Claude Opus 5.5', 'unknown-model'] } }, 'levels.standard'],
+  ['a level naming an inherited property', { ...valid, levels: { ...valid.levels, light: ['toString'] } }, 'levels.light'],
+  ['a level naming a model twice', { ...valid, levels: { ...valid.levels, deep: ['GPT-6 Luna', 'GPT-6 Luna'] } }, 'levels.deep'],
   ['a bad skill', { ...valid, skill: 'Do Implement' }, 'skill'],
   ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }, 'refineRepo'],
   ['a non-boolean closeouts', { ...valid, closeouts: 'off' }, 'closeouts'],
@@ -62,6 +66,11 @@ for (const [label, value, key] of bad) {
       error.message.startsWith(`setting \`${key}\` must be`) && !/danger|unknown-model|Do Implement|not a repo/.test(error.message));
   });
 }
+
+test('a refused level shows the list form', () => {
+  assert.throws(() => parseSettings({ ...valid, levels: { ...valid.levels, standard: 'Claude Opus 5.5' } }),
+    { message: 'setting `levels.standard` must be a nonempty list of configured model names, each named once, in order of preference, like "standard": ["<model name>", …]' });
+});
 
 test('fableCheck is optional, takes a claude judge, and keeps unknown keys inside it, for checks added later', () => {
   assert.equal(parseSettings({ ...valid, fableCheck: undefined }).fableCheck, undefined);
