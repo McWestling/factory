@@ -8,7 +8,8 @@ export type PoolSettings = {
   allowedCreatorIds: readonly string[];
   /** Model name selected by a level or [model=] pin → how Orca starts it. */
   models: Readonly<Record<string, ModelSettings>>;
-  levels: Readonly<Record<Level, string>>;
+  /** Each level's model names in order of preference. The Runner launches the first until the picker reads usage. */
+  levels: Readonly<Record<Level, readonly string[]>>;
   skill: string;
   /** The planning repo (`owner/name`) every Refinement job runs in. Refinement jobs wait while it's unset. */
   refineRepo?: string;
@@ -58,11 +59,12 @@ export function parseSettings(raw: unknown): PoolSettings {
       fail('models', 'a map of model name to {agent, model, effort?} with plain identifiers');
     }
   }
-  if (!isObject(levels)) fail('levels', 'a map of light, standard and deep to configured model names');
+  if (!isObject(levels)) fail('levels', 'a map of light, standard and deep to lists of configured model names');
   for (const level of LEVELS) {
-    const name = (levels as Record<string, unknown>)[level];
-    if (!Object.hasOwn(levels as object, level) || typeof name !== 'string' || !Object.hasOwn(models as object, name)) {
-      fail(`levels.${level}`, 'a configured model name');
+    const names = Object.hasOwn(levels as object, level) ? (levels as Record<string, unknown>)[level] : undefined;
+    if (!Array.isArray(names) || !names.length || new Set(names).size < names.length
+      || !names.every((name) => typeof name === 'string' && Object.hasOwn(models as object, name))) {
+      fail(`levels.${level}`, `a nonempty list of configured model names, each named once, in order of preference, like "${level}": ["<model name>", …]`);
     }
   }
   if (typeof skill !== 'string' || !/^[a-z0-9-]+$/.test(skill)) fail('skill', 'a name matching ^[a-z0-9-]+$');
@@ -81,7 +83,7 @@ export function parseSettings(raw: unknown): PoolSettings {
   return {
     allowedCreatorIds: allowedCreatorIds as string[],
     models: models as Record<string, ModelSettings>,
-    levels: Object.fromEntries(LEVELS.map((level) => [level, (levels as Record<string, string>)[level]])) as Record<Level, string>,
+    levels: Object.fromEntries(LEVELS.map((level) => [level, (levels as Record<string, string[]>)[level]])) as Record<Level, string[]>,
     skill: skill as string,
     ...(refineRepo === undefined ? {} : { refineRepo: refineRepo as string }),
     ...(fableCheck === undefined ? {} : { fableCheck: fableCheck as { model: string } }),

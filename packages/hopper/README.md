@@ -138,7 +138,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | --- | --- |
 | `allowedCreatorIds` | Linear user ids allowed to delegate. |
 | `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
-| `levels` | A configured model name for each of `light`, `standard` and `deep`. |
+| `levels` | For each of `light`, `standard` and `deep`, a nonempty list of configured model names in order of preference, like `"standard": ["Claude Opus 5.5 low", "GPT-6.1 Sol"]`. The Runner launches the first name until the usage picker lands; a plain name is refused. |
 | `skill` | Skill to launch; defaults to `do-implement`. |
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
