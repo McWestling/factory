@@ -19,7 +19,7 @@ Each `--page` starts a new shot, and the flags after it belong to that shot. `--
 ## upload
 
 ```sh
-node packages/screenshots/upload.ts --issue DO-123 --pr 45 \
+node packages/screenshots/upload.ts --issue ABC-123 --pr 45 \
   --page /absences --as alice /tmp/evidence/absences.png \
   /tmp/evidence/new-absence.png
 ```

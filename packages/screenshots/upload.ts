@@ -38,7 +38,7 @@ function parseArgs(args: string[]): { issue: string; pr: string; files: File[] }
     else if (arg === '--as') next.as = value;
     else throw new Error(`unknown flag ${arg}\n${USAGE}`);
   }
-  if (!/^[A-Za-z]+-\d+$/.test(issue)) throw new Error(`--issue needs an issue id like DO-123\n${USAGE}`);
+  if (!/^[A-Za-z]+-\d+$/.test(issue)) throw new Error(`--issue needs an issue id like ABC-123\n${USAGE}`);
   if (!/^[1-9]\d*$/.test(pr)) throw new Error(`--pr needs a PR number\n${USAGE}`);
   if (files.length === 0) throw new Error(USAGE);
   const seen = new Set<string>();
