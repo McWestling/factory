@@ -131,7 +131,7 @@ One numbered problem the reviewer reports: a `file:line`, a severity (`blocker`,
 _Avoid_: issue, which is a tracker ticket; comment
 
 **Verdict**:
-The reviewer's last line each round: `happy`, or `not happy until N, M are fixed`. `happy` also means the repo's full check passed on the reviewed commit.
+The reviewer's last line each round: `happy`, or `not happy until N, M are fixed`. `happy` also means the repo's full check passed on the reviewed commit. `do-review` posts each round's result as the `review` commit status on the commit it reviewed: `success` only for a `happy` Verdict with nothing left to the person under **Needs you**, otherwise `failure`.
 _Avoid_: approval, which GitHub uses for something else
 
 ## Setup
