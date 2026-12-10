@@ -17,7 +17,7 @@ You can use the skills without the other parts. They help with six steps:
 - **Triage:** review new tickets in triage with you, the human, and route each one: build it, plan it further, or drop it.
 - **Refine:** turn a big goal into a map of the decisions still open, settle them with you, the human, one at a time, then slice the settled work into small, clearly written tickets.
 - **Implement:** hand a ticket to an agent, which builds it, checks its own work and opens a pull request for you to review.
-- **Review:** an independent reviewer agent checks the pull request and works with the building agent until it's happy, before you look.
+- **Review:** an independent reviewer agent checks the pull request and works with the building agent until it's happy, before you look. Each commit it reviews gets a `review` status on GitHub, `success` only when it's happy and leaves you nothing to decide, and a later review covers only what changed since.
 - **Closeout:** after the merge, an agent confirms everything the ticket asked for was delivered, and finishes the ticket.
 
 Factory connects to and builds upon [Matt Pocock’s skills](https://github.com/mattpocock/skills) for research, design, prototyping and testing.
