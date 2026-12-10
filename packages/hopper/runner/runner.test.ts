@@ -67,14 +67,14 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   const links: string[] = [];
   const hooks: { onLink?: () => void } = {};
   const status = { sessionStatus: 'active', issueState: task?.skip === 'canceled' ? 'canceled' : task?.statusType,
-    pullRequests: [] as string[] };
+    pullRequests: [] as string[], head: goodTask.branchName };
   const linear: typeof fetch = async (input, init) => {
     if (String(input).startsWith('https://api.github.com/')) {
       // As in Workers, whose fetch throws on `redirect: 'error'`.
       if (init?.redirect === 'error') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
       if (task?.skip === 'unreadable') return new Response(null, { status: 401 });
       return Response.json({ merged: task?.skip !== 'unverified',
-        base: { repo: { full_name: 'owner/repo' } }, head: { ref: goodTask.branchName, repo: { full_name: 'owner/repo' } } });
+        base: { repo: { full_name: 'owner/repo' } }, head: { ref: status.head, repo: { full_name: 'owner/repo' } } });
     }
     const { query, variables } = JSON.parse(String(init?.body));
     if (query.includes('agentActivityCreate')) {
@@ -218,6 +218,27 @@ test('a launched job keeps its claim for completion watching after a restart', a
   assert.equal(saved.ready, true);
   assert.deepEqual(saved.launch, { repo: 'owner/repo', branch: goodTask.branchName });
 });
+
+const suffixed = `${goodTask.branchName}-2`;
+/** Orca's create reply when the asked branch was taken, as on a relaunch: the worktree is on a suffixed one. */
+const createdOn = (branch: string) => JSON.stringify({ ok: true, result: { worktree: { path: '/worktrees/abc-123-2', branch } } });
+
+test('a launch Orca put on a suffixed branch records and reports that branch, not the one asked for', async () => {
+  const f = await fakes(goodTask, [ok, createdOn(`refs/heads/${suffixed}`)]);
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+  const launch = { repo: 'owner/repo', branch: suffixed };
+  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1'].launch, launch);
+  assert.deepEqual((await f.inbox.queue.watching('example-machine'))[0]!.launch, launch);
+  assert.deepEqual(f.updates, [['thought', `🛠️ Started Claude Opus 5.5 in Orca on \`${suffixed}\`.`]]);
+});
+
+for (const branch of ['refs/heads/bad..name', 'refs/tags/v1', suffixed, 7]) {
+  test(`a create reply whose branch isn't a plain local branch (${branch}) keeps the one asked for`, async () => {
+    const f = await fakes(goodTask, [ok, createdOn(branch as string)]);
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+    assert.equal(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1'].launch.branch, goodTask.branchName);
+  });
+}
 
 async function watching() {
   const f = await fakes();
@@ -1927,6 +1948,22 @@ test('a working agent gets no reply, and working again resets the 10-minute cloc
   clock.now += MINUTE;
   await watchJobs(config, f.deps);
   assert.deepEqual(f.updates, [['response', STOPPED]]);
+});
+
+test('a PR from a relaunch on a suffixed branch is Opened, though the first launch\'s agent is long stopped', async () => {
+  const f = await fakes(goodTask, [ok, createdOn(`refs/heads/${suffixed}`)]);
+  await handleJob(config, f.deps, await f.claim());
+  const status = f.inbox.status;
+  status.issueState = 'started';
+  // The stopped first launch still holds the asked branch; the PR's head is the suffixed one.
+  const clock = agentsAre({ ...f, status }, () => []);
+  status.head = suffixed;
+  status.pullRequests = [PR7];
+  await watchJobs(config, f.deps);
+  clock.now += 10 * MINUTE;
+  await watchJobs(config, f.deps);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, [`Opened ${PR7}.`]);
 });
 
 for (const [label, output] of [

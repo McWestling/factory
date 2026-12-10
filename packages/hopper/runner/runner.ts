@@ -405,6 +405,9 @@ async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string |
       const id = result.result?.launch?.worktreeId;
       if (reply && isText(path) && isAbsolute(path) && !path.includes('\0')) reply.worktree = `path:${path}`;
       else if (reply && isText(id) && !id.includes('\0')) reply.worktree = `id:${id}`;
+      // Orca suffixes a taken branch name, as on a relaunch, so the branch it made is the launch's, not the one asked for.
+      const branch = result.result?.worktree?.branch;
+      if (reply && isText(branch) && branch.startsWith('refs/heads/')) reply.branch = branch.slice('refs/heads/'.length);
       return null;
     }
     const code = result?.error?.code;
@@ -416,7 +419,7 @@ async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string |
   }
 }
 
-type Reply = { operationId?: string; worktree?: string };
+type Reply = { operationId?: string; worktree?: string; branch?: string };
 
 /** Each stage the Runner launches, marked on its Orca workspace and Linear messages; GLOSSARY.md defines them. */
 const STAGES = { refine: '🗺️', implement: '🛠️', closeout: '🧹' } as const;
@@ -966,6 +969,9 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
   if (code) return refuse(`orca-${code}`, `Orca couldn't start the agent (\`${code}\`). Check Orca on ${config.machine}. ${retry}`);
 
+  // The watch, the merge match and closeout all go by this branch.
+  // ponytail: a reply without the worktree keeps the asked branch; read it by the launch's worktree id if a suffixed launch ever comes back that way.
+  if (!closeout && reply.branch && isLaunchEvidence({ repo: issue.repo, branch: reply.branch })) launch.branch = reply.branch;
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
   log(closeout ? 'closeout-launched' : 'launched', fableLog);

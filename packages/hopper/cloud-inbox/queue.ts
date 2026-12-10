@@ -143,7 +143,7 @@ type TaskData = {
     labels?: { nodes?: { name?: string }[] }; attachments?: { nodes?: { url?: string }[] } };
   agentSession?: { creator?: Id };
 };
-type PullRequest = { merged?: boolean; base?: { repo?: { full_name?: string } }; head?: { ref?: string; repo?: { full_name?: string } } };
+type PullRequest = { html_url?: string; merged?: boolean; base?: { repo?: { full_name?: string } }; head?: { ref?: string; repo?: { full_name?: string } } };
 type WatchData = { issue?: { state?: { type?: string }; attachments?: { nodes?: { url?: string }[] } }; agentSession?: { status?: string } };
 type LaunchData = {
   issue?: {
@@ -586,7 +586,7 @@ export class JobQueue {
     return 'queued';
   }
 
-  /** Only attachments whose authoritative repository and head match the recorded launch. */
+  /** Only PRs whose authoritative repository and head match the recorded launch, attached to the issue or not. */
   async watch(machine: string, id: string, claimId: string): Promise<Watch | Refusal> {
     const issueId = this.#held(machine, id, claimId);
     if (!issueId) return 'not-claimed';
@@ -620,22 +620,21 @@ export class JobQueue {
   }
 
   /**
-   * The GitHub PRs among `urls` whose base and head repo are the launch's repo and whose head is
-   * its branch, read from GitHub under one deadline. `unreadable` when GitHub refused one for a
-   * token problem, not a rate limit. `event` and `session` only label the log lines.
+   * The GitHub PRs whose base and head repo are the launch's repo and whose head is its branch,
+   * read from GitHub under one deadline: those among `urls`, or, when none of them is, those GitHub
+   * lists for the branch, since Linear attaches a PR only from a repo its GitHub integration covers.
+   * `unreadable` when GitHub refused a read for a token problem, not a rate limit. `event` and
+   * `session` only label the log lines.
    */
   async #launchPullRequests(event: string, session: string, urls: string[], launch: LaunchEvidence) {
     const found: { url: string; pr: PullRequest }[] = [];
     let unreadable = false;
     const repo = launch.repo.toLowerCase();
     const metadataSignal = AbortSignal.timeout(METADATA_TIMEOUT_MS);
-    for (const url of urls.filter((url) => PULL_REQUEST.test(url))) {
-      if (metadataSignal.aborted) break;
-      const path = new URL(url).pathname.split('/');
-      if (`${path[1]}/${path[2]}`.toLowerCase() !== repo) continue;
+    const read = async (path: string): Promise<unknown> => {
       try {
         // Without a token, only public repos' PRs can be read.
-        const response = await this.#fetch(`https://api.github.com/repos/${path[1]}/${path[2]}/pulls/${path[4]}`, {
+        const response = await this.#fetch(`https://api.github.com/repos/${path}`, {
           headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'factory-hopper',
             ...(this.#githubToken ? { Authorization: `Bearer ${this.#githubToken}` } : {}) },
           // Workers' fetch throws on `redirect: 'error'`; a redirect stays unverified as a non-2xx.
@@ -648,15 +647,34 @@ export class JobQueue {
           const limited = response.status === 403 && (response.headers.get('x-ratelimit-remaining') === '0'
             || response.headers.has('retry-after') || /rate limit/i.test(await response.text()));
           if ([401, 403, 404].includes(response.status) && !limited) unreadable = true;
-          continue;
+          return undefined;
         }
-        const pr = await response.json() as PullRequest;
+        const body: unknown = await response.json();
         metadataSignal.throwIfAborted();
-        if (pr.base?.repo?.full_name?.toLowerCase() === repo && pr.head?.repo?.full_name?.toLowerCase() === repo
-          && pr.head?.ref === launch.branch) found.push({ url, pr });
+        return body;
       } catch {
         // Unverifiable ownership stays unverified.
         log({ event, session, outcome: 'pr-metadata-failed' });
+        return undefined;
+      }
+    };
+    const fromLaunch = (pr: PullRequest | null | undefined) => pr?.base?.repo?.full_name?.toLowerCase() === repo
+      && pr.head?.repo?.full_name?.toLowerCase() === repo && pr.head?.ref === launch.branch;
+    for (const url of urls.filter((url) => PULL_REQUEST.test(url))) {
+      if (metadataSignal.aborted) break;
+      const path = new URL(url).pathname.split('/');
+      if (`${path[1]}/${path[2]}`.toLowerCase() !== repo) continue;
+      const pr = await read(`${path[1]}/${path[2]}/pulls/${path[4]}`) as PullRequest | undefined;
+      if (fromLaunch(pr)) found.push({ url, pr: pr! });
+    }
+    // ponytail: one GitHub read per watch check while no PR is attached, about 80 an hour per watch;
+    // ask only once the Runner reports the agent stopped if that ever nears the token's 5,000 an hour.
+    if (!found.length && !metadataSignal.aborted) {
+      const head = encodeURIComponent(`${launch.repo.split('/')[0]}:${launch.branch}`);
+      const listed = await read(`${launch.repo}/pulls?state=all&head=${head}`);
+      for (const pr of Array.isArray(listed) ? listed as (PullRequest | null)[] : []) {
+        const url = pr?.html_url;
+        if (fromLaunch(pr) && typeof url === 'string' && PULL_REQUEST.test(url)) found.push({ url, pr: pr! });
       }
     }
     return { found, unreadable };
