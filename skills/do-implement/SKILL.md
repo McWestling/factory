@@ -99,13 +99,20 @@ Make a careful pass by hand over the diff against the default branch. Fix what i
 
 Wait for the checks with the host's PR monitor if it has one, otherwise `gh pr checks <number> --watch`.
 
-- **PR autopilot** (per the repo's review rule in `AGENTS.md`): it posts a verdict for each head commit. On "ready", stop and report the PR and its verdict. On "needs a fix", follow its hand-back steps in order.
-- **No PR autopilot:** when every check passes, stop and report the PR. The maintainer reviews, marks it ready and merges.
-- **Behind the default branch:** before reporting a PR as ready, fetch and check that it contains the latest default branch (`git merge-base --is-ancestor origin/<default> HEAD`). Green checks on a PR that is behind don't count as passing: repeat step 7, push, and wait for the checks again. The report says the PR contains the default branch as of that moment. Don't keep watching after you stop.
+- **PR autopilot** (per the repo's review rule in `AGENTS.md`): it posts a verdict for each head commit. On "ready", run the [final check](#final-check), then stop and report the PR and its verdict. On "needs a fix", follow its hand-back steps in order.
+- **No PR autopilot:** when every check passes, run the [final check](#final-check), then stop and report the PR. The maintainer reviews, marks it ready and merges.
 - **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push. If the PR's Summary, Evidence or Merge Danger no longer match the change, update them.
 - After **three** fix rounds that still fail, stop. Comment on the PR and the issue with what is still failing and what you tried.
 
 A cloud session that ends before the checks finish is fine; a later session picks up from the PR.
+
+### Final check
+
+The default branch can move while the checks run, so this is the last step before any report that the PR is ready, after its checks pass:
+
+1. **Fetch** and check that the PR contains the latest default branch (`git merge-base --is-ancestor origin/<default> HEAD`). If it doesn't, green checks don't count as passing: repeat step 7, push, wait for the checks again, and start this check over.
+2. **Read GitHub's mergeable state** with `gh pr view <number> --json mergeable,headRefOid`. `UNKNOWN` means GitHub is still working it out: read again every few seconds for about a minute. Still `UNKNOWN` after that, stop and report the PR as not confirmed mergeable, naming the head and the state last seen. `CONFLICTING` means merge the default branch, repeat step 7, push, and go round again. Report ready only on `MERGEABLE`, with `headRefOid` equal to your `HEAD`; if it differs, read again, and if it still differs, pull and start this check over.
+3. **Name the head commit** you checked in the report, and say the PR contained the default branch and was mergeable as of that moment. Don't keep watching after you stop.
 
 ## After the merge
 
