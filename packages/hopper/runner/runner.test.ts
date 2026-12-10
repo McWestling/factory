@@ -1490,6 +1490,35 @@ test('a paused poll sends one claim asking for no kinds: it gets no job, and the
   assert.deepEqual(f.inbox.state(), ['queued']);
 });
 
+test('a job an older Cloud Inbox hands a paused Runner anyway is logged and never launched', async () => {
+  const f = await fakes();
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { if (fields.event === 'claim') logs.push(fields); };
+  // Contract v5 and earlier read an empty kinds list as delegations.
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => fetch(String(input).replace(/kinds=$/, 'kinds=delegation'), init);
+  writeFileSync(f.deps.paused, '');
+  assert.equal(await poll(config, f.deps), false);
+  assert.deepEqual(f.requests, ['POST /jobs/claim']);
+  assert.deepEqual(logs, [{ event: 'claim', outcome: 'unasked-job' }]);
+  assert.ok(!f.argv.some((args) => args[1] === 'create'));
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).current, null);
+});
+
+test('a paused poll keeps the no-settings error, and resuming does not log it again', async () => {
+  const inbox = await realInbox(goodTask, null);
+  const f = await fakes(goodTask, [ok, ok], inbox);
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { if (fields.event === 'claim') logs.push(fields); };
+  assert.equal(await poll(config, f.deps), false);
+  writeFileSync(f.deps.paused, '');
+  assert.equal(await poll(config, f.deps), false);
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError?.outcome, 'no-settings');
+  fs.unlinkSync(f.deps.paused);
+  assert.equal(await poll(config, f.deps), false);
+  assert.deepEqual(logs, [{ event: 'claim', outcome: 'no-settings' }]);
+});
+
 test('each poll sends exactly one claim, and the next poll carries the last job\'s outcome', async () => {
   const f = await fakes();
   assert.equal(await poll(config, f.deps), true);

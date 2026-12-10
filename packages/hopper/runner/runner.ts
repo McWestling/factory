@@ -1187,8 +1187,11 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
         }
         return false;
       }
-      waitingForSettings.delete(deps);
-      if (value.lastError?.identifier === null) value.lastError = null;
+      // A claim for no kinds is answered before Cloud Inbox looks at settings, so it says nothing about them.
+      if (kinds.length) {
+        waitingForSettings.delete(deps);
+        if (value.lastError?.identifier === null) value.lastError = null;
+      }
     } catch (error) {
       waitingForSettings.delete(deps);
       value.inbox.status = 'unreachable';
@@ -1197,6 +1200,11 @@ export async function poll(config: RunnerConfig, deps: Deps): Promise<boolean> {
       throw error;
     } finally { writeStatus(deps); }
     if (!claim) return false;
+    // An older Cloud Inbox reads no kinds as delegations. Leave its job alone: the lease expires and it waits again.
+    if (!kinds.length) {
+      deps.log({ event: 'claim', outcome: 'unasked-job' });
+      return false;
+    }
     await handleJob(config, deps, claim);
     return true;
   };

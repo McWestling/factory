@@ -202,7 +202,7 @@ config is ready. The installer also accepts `--install-runner` (app already
 installed), `--uninstall-runner`, or `--uninstall` to remove both. Logs
 (`runner.log` and `menubar.log`) are in `~/Library/Logs/factory-hopper/`.
 
-The **Runner** switch stops new claims while allowing current work and PR checks
+The **Runner** switch stops new jobs while allowing current work and PR checks
 to finish. Its setting survives restarts. Turning it on starts the Runner if needed.
 **Start at login** controls the menu bar app's LaunchAgent. The menu also opens
 logs, config and reports. Status shows readiness, current work, PR watches, connection
@@ -212,11 +212,11 @@ list and removes nothing until you confirm; **Recent** then shows the counts.
 These lines and the Runner controls appear only when a Runner is installed on this Mac;
 **Install Runner** appears only once its config exists.
 
-The **Pool** section lists every machine as working (with its job), idle, off or
-offline, then the number of jobs waiting. The app reads Cloud Inbox's `GET /pool`
-when the menu opens and at most once a minute otherwise, using the Keychain item
-setup stored, or on a Runner Mac the Runner's own config. When a fetch fails, the
-menu keeps the last result and adds the time it was fetched.
+The **Pool** section lists every machine as idle, off or offline, then the number
+of jobs waiting. The app reads Cloud Inbox's `GET /pool` when the menu opens and
+at most once a minute otherwise, using the Keychain item setup stored, or on a
+Runner Mac the Runner's own config. When a fetch fails, the menu keeps the last
+result and adds the time it was fetched.
 
 ### Reports
 
