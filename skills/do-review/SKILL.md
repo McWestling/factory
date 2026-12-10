@@ -40,7 +40,7 @@ gh api "repos/{owner}/{repo}/statuses/<sha>" -f context=review -f state=<state> 
 
 - **When a round starts:** `pending` on the commit it reviews, described as `Round <N> started`.
 - **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report has no **Needs you** heading. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
-- **Description and link:** a round that isn't the last is described by its verdict line. The last round's result is described by the report's dateline verdict, cut to GitHub's 140 characters, and links to the PR report comment as its `target_url`; it is posted with the report, per [the report](#5-report).
+- **Description and link:** every description is cut to GitHub's 140 characters. A round that isn't the last is described by its verdict line. The last round's result is described by the report's dateline verdict and links to the PR report comment as its `target_url`; it is posted with the report, per [the report](#5-report).
 - **A head past the last reviewed commit** (fixes nobody re-reviewed) gets no status.
 - **If posting fails,** the review carries on, and the report says which status wasn't posted.
 
@@ -66,7 +66,8 @@ done
 ```
 
 - **None, or the head itself** (someone asked for a re-review): the review covers the whole PR.
-- **An earlier commit:** that is the **last reviewed commit**, and the review covers the changes since it. Read the earlier report, the PR comment its status's `target_url` links to (`gh api "repos/{owner}/{repo}/issues/comments/<id>" --jq .body`, with the id after `#issuecomment-`), or the PR's newest review report when it has no link. Check whether those changes include a merge of the default branch (`git rev-list --merges <last>..HEAD`).
+- **An earlier commit:** read the earlier report, the PR comment its status's `target_url` links to (`gh api "repos/{owner}/{repo}/issues/comments/<id>" --jq .body`, with the id after `#issuecomment-`). With no link (that review ended before its report), or a report saying that round was cut short or the reviewer broke read-only, the commit wasn't really reviewed: the review covers the whole PR.
+- **Otherwise** that commit is the **last reviewed commit**, and the review covers the changes since it. Check whether those changes include a merge of the default branch (`git rev-list --first-parent --merges <last>..HEAD`).
 
 Read the issue and its comments, or the PR body when there is no ticket, and the diff against the default branch. Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
 
@@ -103,9 +104,9 @@ Leave out `--model` or `--effort` when the reviewer has no value for it. Keep th
 
 A **round** is one review by the reviewer. The first review is round 1. The loop stops when the reviewer's verdict is `happy`, or after round 3's verdict.
 
-When a verdict arrives after round 1 or 2 and isn't `happy`, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status). Then:
+After round 1 or 2, when the verdict isn't `happy`:
 
-1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. Then, before changing any code, say which findings you agree with, one line per finding.
+1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
 2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary or Evidence wrong, update them.
 3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix, and a finding about the PR's merge-risk rating, are **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.

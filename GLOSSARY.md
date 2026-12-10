@@ -119,7 +119,7 @@ _Avoid_: clip selector, screenshot anchor
 ## Review
 
 **Reviewer**:
-The independent, read-only agent `do-review` starts to check a draft PR: an Orca orchestration worker in Orca, otherwise the host's subagent. It may run checks but never edits, commits, pushes or comments.
+The independent, read-only agent `do-review` starts to check a draft PR: an Orca orchestration worker in Orca, otherwise the host's subagent. It may run checks but never edits, commits, pushes, posts statuses or comments.
 _Avoid_: review agent, auditor
 
 **Fixer**:
