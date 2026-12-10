@@ -1,0 +1,52 @@
+# Scratch: does github.token change a PR's draft state? Never merge.
+name: scratch-draft-state
+on:
+  pull_request:
+
+jobs:
+  autopilot-permissions:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_ID: ${{ github.event.pull_request.node_id }}
+      PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+    steps: &steps
+      - name: State before
+        run: gh api "$PR_API" --jq '{draft}'
+      - name: GraphQL markPullRequestReadyForReview
+        if: always()
+        run: gh api graphql -f query='mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}' -f id="$PR_ID"
+      - name: State after ready
+        if: always()
+        run: gh api "$PR_API" --jq '{draft}'
+      - name: GraphQL convertPullRequestToDraft
+        if: always()
+        run: gh api graphql -f query='mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}' -f id="$PR_ID"
+      - name: State after draft
+        if: always()
+        run: gh api "$PR_API" --jq '{draft}'
+      - name: REST PATCH draft=false
+        if: always()
+        run: gh api -X PATCH "$PR_API" -F draft=false --jq '{draft}'
+      - name: REST PATCH draft=true
+        if: always()
+        run: gh api -X PATCH "$PR_API" -F draft=true --jq '{draft}'
+  plus-contents-write:
+    needs: autopilot-permissions
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_ID: ${{ github.event.pull_request.node_id }}
+      PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+    steps: *steps
