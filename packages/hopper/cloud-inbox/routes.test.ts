@@ -2991,7 +2991,7 @@ test('values with HTML characters are escaped on every form, and only editable s
   const { section, inbox } = sectionHarness();
   const evil = '"><script>x</script>';
   await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: [evil], skill: evil, refineRepo: evil, models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
-  for (const id of ['models', 'who', 'repo']) {
+  for (const id of ['fable', 'models', 'who', 'repo']) {
     const html = await (await section(id)).text();
     assert.doesNotMatch(html, /<script/, id);
     assert.match(html, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/, id);
@@ -3001,7 +3001,53 @@ test('values with HTML characters are escaped on every form, and only editable s
   assert.doesNotMatch(await posted.text(), /<script/);
   for (const id of ['levels', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
-  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['models', 'who', 'repo']);
+  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['kinds', 'fable', 'models', 'who', 'repo']);
+});
+
+test('unchecking Closeouts saves closeouts: false and the summary shows it Off, noting Refinement waits without a planning repo', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  const summary = async () => (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  assert.match(await summary(), /<dt>Closeouts<\/dt><dd>On<\/dd><dt>Refinement<\/dt><dd>On, but waiting: no planning repo is set<\/dd>/);
+  const form = await (await section('kinds')).text();
+  assert.match(form, /<input type="checkbox" name="closeouts" checked> Closeouts/);
+  assert.match(form, /<input type="checkbox" name="refinement" checked> Refinement/);
+
+  const res = await section('kinds', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), refinement: 'on' } });
+  assert.equal(res.status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: false, refinement: true });
+  assert.match(await summary(), /<dt>Closeouts<\/dt><dd>Off<\/dd>/);
+  assert.match(await (await section('kinds')).text(), /<input type="checkbox" name="closeouts"> Closeouts/);
+
+  await inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning', refinement: false });
+  assert.match(await summary(), /<dt>Refinement<\/dt><dd>Off<\/dd>/);
+});
+
+test('the Fable check form lists every model for Fable and only Claude models as judge; Off and No judge remove keys', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  const models = { ...SETTINGS.models, Fable: { agent: 'claude', model: 'claude-fable-5-2' }, Luna: { agent: 'codex', model: 'gpt-6-luna' } };
+  await inbox().saveSettings({ ...SETTINGS, models, fableCheck: { model: 'Fable', judge: 'Opus', later: 1 } });
+  const version = async () => String((await inbox().versionedSettings()).version);
+  const summary = async () => (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  assert.match(await summary(), /<dt>Fable model<\/dt><dd>Fable<\/dd><dt>Judge<\/dt><dd>Opus<\/dd>/);
+
+  const html = await (await section('fable')).text();
+  const options = (name: string) => [...html.match(new RegExp(`<select name="${name}"[^>]*>(.*?)</select>`))![1]!.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)/g)]
+    .map(([, value, selected, label]) => `${value}${selected ? '*' : ''}=${label}`);
+  assert.deepEqual(options('model'), ['=Off', 'Opus=Opus', 'Fable*=Fable', 'Luna=Luna']);
+  assert.deepEqual(options('judge'), ['=No judge', 'Opus*=Opus', 'Fable=Fable']);
+
+  // A Codex judge posted anyway is refused on the Judge select.
+  const refused = await section('fable', { method: 'POST', form: { version: await version(), model: 'Fable', judge: 'Luna' } });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /<mark>Judge<\/mark><br><select name="judge" aria-invalid="true">/);
+
+  assert.equal((await section('fable', { method: 'POST', form: { version: await version(), model: 'Fable', judge: '' } })).status, 303);
+  assert.deepEqual((await saved())?.fableCheck, { model: 'Fable', later: 1 });
+  assert.match(await summary(), /<dt>Judge<\/dt><dd>No judge<\/dd>/);
+
+  assert.equal((await section('fable', { method: 'POST', form: { version: await version(), model: '', judge: 'Opus' } })).status, 303);
+  assert.equal('fableCheck' in (await saved())!, false);
+  assert.match(await summary(), /<h3>Fable check <a href="\/hopper\/settings\/fable">Edit<\/a><\/h3>\n<p>Off\./);
 });
 
 test('settings saved before versions existed keep their body and read as version 1', async () => {
