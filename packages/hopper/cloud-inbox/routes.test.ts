@@ -2070,15 +2070,23 @@ test('watch returns the session status and only verified GitHub pull request lin
   assert.deepEqual(h.linear.requests.map((r) => r.variables), [{ issue: 'issue-1', session: 'session-1' }]);
 });
 
-test("pull-request links the first verified pull request on the job session, and 409 without one", async () => {
+test("pull-request links the first verified pull request on the job session and posts Opened, and 409 without one", async () => {
   const h = await claimedJob();
-  assert.equal((await call(h, 'POST', 'pull-request', h.claimId)).status, 409);
+  const none = await call(h, 'POST', 'pull-request', h.claimId);
+  assert.equal(none.status, 409);
+  assert.deepEqual(await none.json(), { error: 'no-pr' });
   await call(h, 'POST', 'launched', h.claimId, { repo: 'owner/repo', branch: 'launch-branch' });
   h.linear.world.issues['issue-1']!.attachments = ['https://github.com/owner/repo/pull/7', 'https://github.com/owner/repo/pull/8'];
   const res = await call(h, 'POST', 'pull-request', h.claimId, { url: 'https://evil.example', session: 'session-2' });
   assert.deepEqual(await res.json(), { url: 'https://github.com/owner/repo/pull/7' });
   assert.deepEqual(h.linear.world.sessions['session-1']!.links, ['https://github.com/owner/repo/pull/7']);
-  assert.deepEqual(h.linear.requests.at(-1)!.variables, { session: 'session-1', url: 'https://github.com/owner/repo/pull/7' });
+  assert.deepEqual(h.linear.requests.filter((r) => 'url' in r.variables).map((r) => r.variables),
+    [{ session: 'session-1', url: 'https://github.com/owner/repo/pull/7' }]);
+  await h.flush();
+  assert.deepEqual(sent(h.posts).at(-1), ['session-1', 'response', 'Opened https://github.com/owner/repo/pull/7.']);
+  const again = await call(h, 'POST', 'pull-request', h.claimId);
+  assert.equal(again.status, 409);
+  assert.deepEqual(await again.json(), { error: 'ended' });
 });
 
 test('legacy launch evidence cannot turn an attached contextual PR into success', async () => {
@@ -2217,6 +2225,10 @@ test('terminal sessions reject PR success responses even with matching ownership
   await call(h, 'POST', 'launched', h.claimId, { repo: 'owner/repo', branch: 'launch-branch' });
   h.linear.world.issues['issue-1']!.attachments = ['https://github.com/owner/repo/pull/7'];
   h.linear.world.sessions['session-1'] = { creatorId: 'user-creator', status: 'complete', links: [] };
+  const res = await call(h, 'POST', 'pull-request', h.claimId);
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'ended' });
+  assert.deepEqual(h.linear.world.sessions['session-1']!.links, []);
   assert.equal((await update(h, h.claimId, 'response', 'Opened https://github.com/owner/repo/pull/7.')).status, 409);
 });
 
