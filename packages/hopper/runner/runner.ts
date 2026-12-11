@@ -205,8 +205,8 @@ export function logStart(config: RunnerConfig, log: Deps['log']) {
 
 class RefusalError extends Error {
   readonly reason: Refusal;
-  constructor(status: number, reason: Refusal) {
-    super(`cloud-inbox-${status}`);
+  constructor(reason: Refusal) {
+    super(`cloud-inbox-${REFUSAL_STATUS[reason]}`);
     this.reason = reason;
   }
 }
@@ -232,16 +232,15 @@ function inbox(config: RunnerConfig, deps: Deps) {
           ? await response.json().catch(() => null)
           : null;
         if (isObject(refused) && isRefusal(refused.error) && REFUSAL_STATUS[refused.error] === response.status) {
-          if (response.status === 409) status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
-          throw new RefusalError(response.status, refused.error);
+          throw new RefusalError(refused.error);
         }
         throw new Error(`cloud-inbox-${response.status}`);
       }
       status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
     } catch (error) {
-      if (!(error instanceof RefusalError && REFUSAL_STATUS[error.reason] === 409)) {
-        status(deps).inbox.status = 'unreachable';
-      }
+      // A named 409 is Cloud Inbox answering, so the menu bar doesn't show it as unreachable.
+      if (error instanceof RefusalError && REFUSAL_STATUS[error.reason] === 409) status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
+      else status(deps).inbox.status = 'unreachable';
       throw error;
     }
     return response;

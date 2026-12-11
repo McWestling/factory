@@ -340,6 +340,8 @@ test('a not-claimed watch or pull-request refusal drops the watch without a seco
   assert.deepEqual(f.requests, ['GET /jobs/session-1/watch']);
   assert.deepEqual(logs, [{ event: 'watch', session: 'session-1', outcome: 'watch-conflict' }]);
   assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+  // Cloud Inbox answered, so the menu bar doesn't show it as unreachable.
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).inbox.status, 'ok');
 
   // A claim superseded between watch and pull-request drops the watch directly too.
   const g = await watching();
