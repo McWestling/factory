@@ -645,8 +645,8 @@ for (const window of ['session', 'weekly', 'fableWeekly']) {
 for (const [label, reading] of [
   ['a failed command', orcaError('runtime_unavailable')],
   ['a status other than ok', usage({ status: 'error' })],
-  ['a missing window', usage({ weekly: null })],
-  ['a non-numeric percent', usage({ session: { usedPercent: '95' } })],
+  ['no window', usage({ session: null, weekly: null, fableWeekly: null })],
+  ['only non-numeric percents', usage({ session: { usedPercent: '95' }, weekly: { usedPercent: '95' }, fableWeekly: { usedPercent: '95' } })],
   ['an updatedAt over an hour old', usage({ updatedAt: Date.now() - 61 * 60_000 })],
   ['no claude reading', JSON.stringify({ ok: true, result: { rateLimits: {} } })],
   ['output that is not JSON', 'not json'],
@@ -816,7 +816,7 @@ test('a launch whose thought was lost keeps its Fable note for the retry', async
 const HOUR = 3_600_000;
 /** A usage window `usedPercent` used that resets `inHours` from now. */
 const win = (usedPercent: number, inHours = 100) => ({ usedPercent, resetsAt: Date.now() + inHours * HOUR });
-/** Orca's reading with every window open, as the real `rateLimits` lays it out; `over` replaces fields per provider. */
+/** Orca's reading with every window open, shaped like the real `rateLimits`; `over` replaces fields per provider. */
 const limits = (over: { claude?: Record<string, unknown>; codex?: Record<string, unknown> } = {}) => JSON.stringify({ ok: true, result: { rateLimits: {
   claude: { provider: 'claude', session: win(10, 3), weekly: win(20), fableWeekly: win(20), monthly: null, updatedAt: Date.now(), error: null, status: 'ok', ...over.claude },
   codex: { provider: 'codex', session: win(10, 3), weekly: win(20), monthly: null, updatedAt: Date.now(), error: null, status: 'ok', ...over.codex },
@@ -926,7 +926,7 @@ for (const [label, reading] of [
   ['output that is not JSON', () => 'not json'],
   ['a status other than ok', (codex: object) => limits({ codex: { ...codex, status: 'error' } })],
   ['an updatedAt over 60 minutes old', (codex: object) => limits({ codex: { ...codex, updatedAt: Date.now() - 61 * 60_000 } })],
-  ['a missing weekly window', (codex: object) => limits({ codex: { ...codex, weekly: null } })],
+  ['no usable window', () => limits({ codex: { session: null, weekly: null } })],
   ['no entry', () => JSON.stringify({ ok: true, result: { rateLimits: { claude: JSON.parse(limits()).result.rateLimits.claude, antigravityAccounts: [] } } })],
 ] as const) {
   test(`a provider with ${label} has no reading: not blocked, never use it or lose it, logged as no-reading`, async () => {
@@ -941,6 +941,28 @@ for (const [label, reading] of [
     assert.match(String(standard.picks()[0]!.candidates), /; GPT-6 Luna: no-reading$/);
   });
 }
+
+test('a provider with one window missing is still judged by the window it has', async () => {
+  const weeklyOnly = await pickFakes('light', limits({ codex: { session: null, weekly: win(95) } }));
+  assert.equal(await weeklyOnly.run(), 'launched');
+  assert.equal(weeklyOnly.model(), 'claude-opus-5-5');
+  assert.equal(weeklyOnly.why(), 'GPT-6 Luna is running out (Codex weekly 95% used, cap 70%).');
+  const sessionOnly = await pickFakes('standard', limits({ codex: { session: win(10, 3), weekly: null } }));
+  assert.equal(await sessionOnly.run(), 'launched');
+  assert.equal(sessionOnly.model(), 'claude-opus-5-5');
+  assert.match(String(sessionOnly.picks()[0]!.candidates), /; GPT-6 Luna: open \(session 10%\)$/);
+});
+
+test('another <name>Weekly window covers the models whose id contains its name', async () => {
+  const reading = limits({ claude: { opusWeekly: win(95) } });
+  const opus = await pickFakes('standard', reading);
+  assert.equal(await opus.run(), 'launched');
+  assert.equal(opus.model(), 'gpt-6-luna');
+  assert.equal(opus.why(), 'Claude Opus 5.5 is running out (Opus weekly 95% used, cap 80%).');
+  const fable = await pickFakes('standard', reading, { ...fablePool, fableCheck: undefined, levels: { ...pool.levels, standard: ['Claude Fable 5.2', 'GPT-6 Luna'] } });
+  assert.equal(await fable.run(), 'launched');
+  assert.equal(fable.model(), 'claude-fable-5-2');
+});
 
 test('a model whose agent Orca reads no usage for keeps its place in the list', async () => {
   const neon = { ...pool, models: { ...pool.models, 'Gemini 4 Neon': { agent: 'antigravity', model: 'gemini-4-neon-high' } },

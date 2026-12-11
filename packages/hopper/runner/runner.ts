@@ -306,14 +306,13 @@ const USAGE_MAX_AGE_MS = 60 * 60_000;
 
 type UsageWindow = { used: number; resetsAt?: number };
 /** Each provider Orca has a reading for, by its `rateLimits` key, which is the agent's name: the reading's age and its windows. */
-export type Usage = Map<string, { ageMs: number; windows: Record<string, UsageWindow> }>;
+type Usage = Map<string, { ageMs: number; windows: Record<string, UsageWindow> }>;
 
 /**
  * Every provider's usage windows from `orca account list --json`. A provider has no reading, and is left out, when the
- * command fails, its `status` isn't `ok`, its `updatedAt` is over an hour old, or `session` or `weekly` is missing, as for
- * Antigravity. A window whose `resetsAt` has passed counts as 0% used. The shape is undocumented, so read defensively.
+ * command fails, its `status` isn't `ok`, its `updatedAt` is over an hour old, or it has no usable window. A window whose `resetsAt` has passed counts as 0% used. The shape is undocumented, so read defensively.
  */
-export async function readUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Usage> {
+async function readUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Usage> {
   const usage: Usage = new Map();
   try {
     const reply = JSON.parse((await deps.exec('orca', ['account', 'list', '--json'], 30_000)).stdout);
@@ -331,7 +330,7 @@ export async function readUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Usage
         if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) windows[name] = { used };
         else windows[name] = resetsAt <= now ? { used: 0 } : { used, resetsAt };
       }
-      if (windows.session && windows.weekly) usage.set(provider, { ageMs, windows });
+      if (Object.keys(windows).length) usage.set(provider, { ageMs, windows });
     }
   } catch { /* No reading for any provider. */ }
   return usage;
@@ -339,7 +338,7 @@ export async function readUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Usage
 
 type Reading = { window: string; label: string; used: number; cap: number; resetsAt?: number };
 /** One model judged against a usage reading. `at` is the window that blocks it, or the weekly window about to reset. */
-export type Candidate = { name: string; verdict: 'open' | 'blocked' | 'use-or-lose' | 'no-reading'; readings: Reading[]; at?: Reading };
+type Candidate = { name: string; verdict: 'open' | 'blocked' | 'use-or-lose' | 'no-reading'; readings: Reading[]; at?: Reading };
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -349,7 +348,7 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * covering window is at or over its cap, and in use-it-or-lose-it state when it isn't blocked and its provider's
  * `weekly` window resets within 24 hours under 75% used.
  */
-export function judgeModel(usage: Usage, pool: PoolSettings, name: string, level: Level, now: number): Candidate {
+function judgeModel(usage: Usage, pool: PoolSettings, name: string, level: Level, now: number): Candidate {
   const { agent, model: id } = pool.models[name]!;
   const provider = usage.get(agent);
   if (!provider) return { name, verdict: 'no-reading', readings: [] };
@@ -362,8 +361,8 @@ export function judgeModel(usage: Usage, pool: PoolSettings, name: string, level
   }
   const over = readings.find(({ used, cap }) => used >= cap);
   if (over) return { name, verdict: 'blocked', readings, at: over };
-  const weekly = readings.find(({ window }) => window === 'weekly')!;
-  const soon = weekly.resetsAt !== undefined && weekly.resetsAt - now <= SOON_MS && weekly.used < SOON_UNDER;
+  const weekly = readings.find(({ window }) => window === 'weekly');
+  const soon = weekly?.resetsAt !== undefined && weekly.resetsAt - now <= SOON_MS && weekly.used < SOON_UNDER;
   return soon ? { name, verdict: 'use-or-lose', readings, at: weekly } : { name, verdict: 'open', readings };
 }
 
@@ -371,7 +370,7 @@ export function judgeModel(usage: Usage, pool: PoolSettings, name: string, level
  * The pick rule over a level's judged list: the first model in use-it-or-lose-it state, otherwise the first that isn't
  * blocked, otherwise the first. `reason` is the sentence the started thought ends with.
  */
-export function pickModel(candidates: Candidate[], level: Level, now: number): { model: string; reason: string } {
+function pickModel(candidates: Candidate[], level: Level, now: number): { model: string; reason: string } {
   const first = candidates[0]!;
   const soon = candidates.find(({ verdict }) => verdict === 'use-or-lose');
   const chosen = soon ?? candidates.find(({ verdict }) => verdict !== 'blocked') ?? first;
