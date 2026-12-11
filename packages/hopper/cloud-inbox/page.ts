@@ -2,6 +2,7 @@
 // who finishes an AuthKit sign-in is an owner: WorkOS decides who, with self sign-up off.
 // Without WorkOS the page asks for the owner password. Uses only fetch and WebCrypto.
 
+import { LEVELS } from '../parse-issue.ts';
 import { parseSettings, SettingsError, type PoolSettings } from '../settings.ts';
 import type { LinearUser } from './queue.ts';
 import { cookie, hex, isAdmin, ownerSession, readToken, SESSION_COOKIE, signToken, timingSafeEqual, type Config } from './auth.ts';
@@ -22,15 +23,17 @@ const sessionCookie = (value: string, maxAge: number) =>
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ENTITIES[c]!);
 
-function html(status: number, body: string, headers: [string, string][] = [], head = ''): Response {
+/** A page; `script`, if any, runs inline under a fresh nonce, the only script the policy allows. */
+function html(status: number, body: string, headers: [string, string][] = [], head = '', script = ''): Response {
+  const nonce = script && hex(crypto.getRandomValues(new Uint8Array(16)));
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloud Inbox</title>${head}</head>
 <body><h1>Cloud Inbox</h1>
 ${body}
-</body></html>
+${script && `<script nonce="${nonce}">${script}</script>\n`}</body></html>
 `, { status, headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store'],
-    ['Content-Security-Policy', "default-src 'none'; form-action 'self'; frame-ancestors 'none'"], ...headers] });
+    ['Content-Security-Policy', `default-src 'none'; ${nonce && `script-src 'nonce-${nonce}'; `}form-action 'self'; frame-ancestors 'none'`], ...headers] });
 }
 
 const failed = (reason: 'state' | 'denied' | 'exchange') => {
@@ -138,6 +141,8 @@ type Section = {
     render: (form: URLSearchParams, invalid: string | undefined, users: readonly LinearUser[], saved: Partial<PoolSettings>) => string;
     /** A key set to `undefined` removes it. */
     read: (form: URLSearchParams, saved: Partial<PoolSettings>) => Partial<PoolSettings>;
+    /** The form's inline script. Only Levels has one, and it has no no-script fallback. */
+    script?: string;
   };
 };
 
@@ -174,6 +179,59 @@ const modelSelect = (name: string, label: string, blank: string, names: string[]
   `<p><label>${marked(label, invalid)}<br><select name="${name}"${invalid ? ' aria-invalid="true"' : ''}><option value="">${blank}</option>${
     names.map((n) => `<option value="${escape(n)}"${n === form.get(name) ? ' selected' : ''}>${escape(n)}</option>`).join('')}</select>${hint}</label></p>`;
 
+const LEVEL_HINTS = { light: 'Small, well-specified changes.', standard: 'Most issues.', deep: 'Hard or risky changes.' };
+/** One of a level's models: its hidden input posts the name, in the order the list shows. */
+const levelRow = (level: string, name: string) => `<li draggable="true"><input type="hidden" name="${level}" value="${escape(name)}"><span aria-hidden="true">⋮⋮</span> <span>${
+  escape(name)}</span> <button type="button" data-move="up" aria-label="Move ${escape(name)} up">↑</button><button type="button" data-move="down" aria-label="Move ${
+  escape(name)} down">↓</button><button type="button" data-move="remove" aria-label="Remove ${escape(name)}">×</button></li>`;
+/** Drag, ↑ ↓, × and Add model… for each level's list. Native drag and drop; the hidden inputs move with their rows. */
+const LEVELS_SCRIPT = `
+const template = document.getElementById('level-row');
+let dragged = null;
+for (const ul of document.querySelectorAll('ul[data-level]')) {
+  const level = ul.dataset.level;
+  const add = document.querySelector('select[data-level="' + level + '"]');
+  const sync = () => {
+    const names = [...ul.querySelectorAll('input')].map((input) => input.value);
+    for (const option of add.options) if (option.value) option.hidden = names.includes(option.value);
+  };
+  ul.addEventListener('dragstart', (e) => { dragged = e.target.closest('li'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); });
+  ul.addEventListener('dragend', () => { dragged = null; });
+  ul.addEventListener('dragover', (e) => {
+    if (!dragged || dragged.parentElement !== ul) return;
+    e.preventDefault();
+    const after = [...ul.children].find((li) => li !== dragged && e.clientY < li.getBoundingClientRect().top + li.offsetHeight / 2);
+    if (after !== dragged.nextElementSibling) ul.insertBefore(dragged, after ?? null);
+  });
+  ul.addEventListener('drop', (e) => e.preventDefault());
+  ul.addEventListener('click', (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const li = button.closest('li');
+    if (button.dataset.move === 'remove') { li.remove(); sync(); add.focus(); return; }
+    const up = button.dataset.move === 'up';
+    const sibling = up ? li.previousElementSibling : li.nextElementSibling;
+    if (sibling) ul.insertBefore(li, up ? sibling : sibling.nextElementSibling);
+    button.focus();
+  });
+  add.addEventListener('change', () => {
+    const name = add.value;
+    if (!name) return;
+    const li = template.content.firstElementChild.cloneNode(true);
+    const input = li.querySelector('input');
+    input.name = level;
+    input.value = name;
+    li.querySelectorAll('span')[1].textContent = name;
+    const [up, down, remove] = li.querySelectorAll('button');
+    up.setAttribute('aria-label', 'Move ' + name + ' up');
+    down.setAttribute('aria-label', 'Move ' + name + ' down');
+    remove.setAttribute('aria-label', 'Remove ' + name);
+    ul.append(li);
+    add.value = '';
+    sync();
+  });
+}`;
+
 const SECTIONS: Record<string, Section> = {
   kinds: {
     title: 'Job kinds',
@@ -187,7 +245,26 @@ const SECTIONS: Record<string, Section> = {
       read: (form) => Object.fromEntries(KINDS.map(([key]) => [key, form.has(key)])),
     },
   },
-  levels: { title: 'Levels', keys: ['levels'] },
+  levels: {
+    title: 'Levels',
+    keys: ['levels'],
+    edit: {
+      fields: ({ levels }) => LEVELS.flatMap((level) => (levels?.[level] ?? []).map((name) => [level, name] as [string, string])),
+      render: (form, invalid, _users, { models = {} }) => `<p>Drag models, or use ↑ ↓, to set the order: most preferred first. The Runner uses the first for now.</p>
+${LEVELS.map((level) => {
+    const names = form.getAll(level);
+    return `<fieldset><legend>${marked(level, invalid === `levels.${level}`)}</legend>
+<p>${LEVEL_HINTS[level]}</p>
+<ul data-level="${level}">${names.map((name) => levelRow(level, name)).join('')}</ul>
+<p><select data-level="${level}" aria-label="Add a model to ${level}"><option value="">Add model…</option>${Object.keys(models).map((name) =>
+    `<option value="${escape(name)}"${names.includes(name) ? ' hidden' : ''}>${escape(name)}</option>`).join('')}</select></p>
+</fieldset>`;
+  }).join('\n')}
+<template id="level-row">${levelRow('', '')}</template>`,
+      read: (form) => ({ levels: { light: form.getAll('light'), standard: form.getAll('standard'), deep: form.getAll('deep') } }),
+      script: LEVELS_SCRIPT,
+    },
+  },
   fable: {
     title: 'Fable check',
     keys: ['fableCheck'],
@@ -307,7 +384,7 @@ ${banner}
 <input type="hidden" name="version" value="${escape(fields.get('version') ?? '')}">
 ${edit.render(fields, invalid, users, current.settings ?? {})}
 <p><button>Save ${title.toLowerCase()}</button> <a href="${BASE_PATH}/">Cancel</a></p>
-</form>`);
+</form>`, [], '', edit.script);
   if (request.method === 'GET') {
     return form(200, new URLSearchParams([['version', String(current.version)], ...edit.fields(current.settings ?? {})]));
   }
