@@ -1,11 +1,11 @@
 // Cloud Inbox's webhook route and Runner API. The Worker hands each request here with
 // a way to reach the shared queue, so `node:test` can drive the whole route.
 
-import { CONTRACT_VERSION, JOB_KINDS, type JobKind, type NotOpened, type UpdateType } from '../contract.ts';
+import { CONTRACT_VERSION, JOB_KINDS, REFUSAL_STATUS, type JobKind, type Refusal, type RefusalBody, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
 import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
-import { MAX_UPDATE_CHARS, type AgentEvent, type DelegatedEvent, type JobQueue, type MergeEvent, type Refusal, type Snapshot } from './queue.ts';
+import { MAX_UPDATE_CHARS, type AgentEvent, type DelegatedEvent, type JobQueue, type MergeEvent, type Snapshot } from './queue.ts';
 
 const TIMESTAMP_WINDOW_MS = 60_000;
 /** Far above any agent session event; anything larger is refused before it's parsed. */
@@ -186,12 +186,7 @@ export async function handleWebhook(request: Request, config: Config, inbox: Inb
   return result === 'app-user' ? text(403, 'Forbidden') : text(200, 'OK');
 }
 
-const REFUSED: Record<Refusal, [number, string]> = {
-  'not-claimed': [409, 'Claim is not current'],
-  ended: [409, 'Session has ended'],
-  'no-pr': [409, 'No pull request on the issue'],
-  linear: [502, 'Linear request failed'],
-};
+const refusal = (error: Refusal) => Response.json({ error } satisfies RefusalBody, { status: REFUSAL_STATUS[error] });
 const UPDATE_TYPES: readonly string[] = ['thought', 'response', 'error'] satisfies UpdateType[];
 
 /** A status update's `{type, body}`, or null. Any other field is ignored. */
@@ -275,7 +270,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     const states = await inbox.states(identifiers);
     if (!states) {
       log({ event: 'states', machine, outcome: 'linear' });
-      return text(...REFUSED.linear);
+      return refusal('linear');
     }
     const unknown = Object.values(states).filter((state) => state === 'unknown').length;
     log({ event: 'states', machine, outcome: 'ok', asked: String(identifiers.length), unknown: String(unknown) });
@@ -298,7 +293,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     // Without settings a Runner can't take a job, so the job keeps waiting. Settings are never removed, only replaced.
     if (job === 'no-settings') {
       log({ event: 'claim', machine, outcome: 'no-settings' });
-      return Response.json({ error: 'no-settings' }, { status: 409 });
+      return refusal('no-settings');
     }
     log({ event: 'claim', machine, outcome: job ? 'claimed' : 'empty', ...(job && { session: job.sessionId }) });
     return job ? Response.json(job) : new Response(null, { status: 204 });
@@ -312,7 +307,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     log({ event: op!, machine: machine!, session: id, outcome, ...extra });
   const refused = (reason: Refusal) => {
     done(reason);
-    return text(...REFUSED[reason]);
+    return refusal(reason);
   };
 
   if (op === 'launched' || op === 'failed') {
@@ -340,10 +335,6 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
   }
   if (op === 'pull-request') {
     const result = await inbox.linkPullRequest(machine, id, claimId);
-    if (result === 'ended' || result === 'no-pr') {
-      done(result);
-      return Response.json({ error: result } satisfies NotOpened, { status: 409 });
-    }
     if (typeof result === 'string') return refused(result);
     done('opened');
     return Response.json(result);

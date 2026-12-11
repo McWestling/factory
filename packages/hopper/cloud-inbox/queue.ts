@@ -2,7 +2,7 @@
 // Cloud Inbox posts, kept in Cloud Inbox's Durable Object. Runs under Node for tests, so SQL goes through `Sql`,
 // which both Cloudflare's SqlStorage and a node:sqlite adapter satisfy.
 
-import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Opened, type Outcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, PULL_REQUEST, type IssueStates, type JobKind, type Opened, type Outcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
@@ -128,8 +128,8 @@ export type WebhookResult = 'queued' | 'duplicate' | 'no-match' | 'own-session' 
  */
 type RowType = UpdateType | 'launch' | 'release' | 'closeout' | 'delegation';
 
-/** Why a Runner operation was refused: no current claim, an ended session, no PR, or Linear failed. */
-export type Refusal = 'not-claimed' | 'ended' | 'no-pr' | 'linear';
+/** Why a job operation was refused: no current claim, an ended session, no PR, or Linear failed. */
+type JobRefusal = Exclude<Refusal, 'no-settings'>;
 /** What a Runner last reported, as it writes its local `status.json`. Cloud Inbox doesn't read it. */
 export type Snapshot = Record<string, unknown>;
 /** A Linear workspace member, as the owner page names them. */
@@ -540,7 +540,7 @@ export class JobQueue {
   }
 
   /** Reads what the Runner checks before launch, from the job's own issue and session. */
-  async task(machine: string, id: string, claimId: string): Promise<Task | Refusal> {
+  async task(machine: string, id: string, claimId: string): Promise<Task | JobRefusal> {
     const issueId = this.#held(machine, id, claimId);
     if (!issueId) return 'not-claimed';
     // A closeout's launch is the job it closes, kept as long as the closeout.
@@ -577,7 +577,7 @@ export class JobQueue {
    * Queues a status update on the job's session, behind its earlier activities. A
    * `response` or `error` ends the session, so later updates are refused.
    */
-  async update(machine: string, id: string, claimId: string, type: UpdateType, body: string): Promise<'queued' | Refusal> {
+  async update(machine: string, id: string, claimId: string, type: UpdateType, body: string): Promise<'queued' | JobRefusal> {
     // Only `linkPullRequest` posts it, once it has verified the PR.
     if (type === 'response' && body.startsWith('Opened ')) return 'no-pr';
     if (!this.#held(machine, id, claimId)) return 'not-claimed';
@@ -591,7 +591,7 @@ export class JobQueue {
   }
 
   /** Only PRs whose authoritative repository and head match the recorded launch, attached to the issue or not. */
-  async watch(machine: string, id: string, claimId: string): Promise<Watch | Refusal> {
+  async watch(machine: string, id: string, claimId: string): Promise<Watch | JobRefusal> {
     const issueId = this.#held(machine, id, claimId);
     if (!issueId) return 'not-claimed';
     const data = await this.#read<WatchData>(WATCH, { issue: issueId, session: id });
@@ -723,7 +723,7 @@ export class JobQueue {
    * Links the first verified launch pull request on the session as "Pull request", then, while the
    * session is still live and the PR still verified, posts `Opened <url>.`, ending the session.
    */
-  async linkPullRequest(machine: string, id: string, claimId: string): Promise<Opened | Refusal> {
+  async linkPullRequest(machine: string, id: string, claimId: string): Promise<Opened | JobRefusal> {
     const live = async () => {
       const found = await this.watch(machine, id, claimId);
       if (typeof found === 'string') return found;
