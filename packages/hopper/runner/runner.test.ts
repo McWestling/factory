@@ -332,6 +332,114 @@ test('a PR removed between checking and linking keeps the session watched', asyn
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
 });
 
+test('a not-claimed watch or pull-request refusal drops the watch without a second watch call', async () => {
+  const f = await watching();
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  // Superseding the issue makes Cloud Inbox answer GET /watch with 409 {error: 'not-claimed'}.
+  await f.inbox.queue.webhook({ action: 'created', appUserId: 'app-user', sessionId: 'session-2', issueId: 'issue-1', stop: false });
+  await watchJobs(config, f.deps);
+  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch']);
+  assert.deepEqual(logs, [{ event: 'watch', session: 'session-1', outcome: 'watch-conflict' }]);
+  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+  // Cloud Inbox answered, so the menu bar doesn't show it as unreachable.
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).inbox.status, 'ok');
+
+  // A claim superseded between watch and pull-request drops the watch directly too.
+  const g = await watching();
+  const gLogs: Record<string, string | number>[] = [];
+  g.deps.log = (fields) => { gLogs.push(fields); };
+  g.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
+  const gFetch = g.inbox.fetch;
+  g.inbox.fetch = async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/pull-request')) {
+      await g.inbox.queue.webhook({ action: 'created', appUserId: 'app-user', sessionId: 'session-2', issueId: 'issue-1', stop: false });
+    }
+    return gFetch(input, init);
+  };
+  await watchJobs(config, g.deps);
+  assert.deepEqual(g.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/pull-request']);
+  assert.deepEqual(gLogs, [{ event: 'watch', session: 'session-1', outcome: 'watch-conflict' }]);
+  assert.deepEqual(JSON.parse(readFileSync(g.deps.watches, 'utf8')), {});
+});
+
+test('an ended refusal on a watch update drops the watch without a second watch call', async () => {
+  const f = await watching();
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  f.status.issueState = 'canceled';
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/updates')) {
+      await f.inbox.queue.webhook({ action: 'prompted', appUserId: 'app-user', sessionId: 'session-1', stop: true });
+    }
+    return fetch(input, init);
+  };
+  await watchJobs(config, f.deps);
+  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/updates']);
+  assert.deepEqual(logs, [{ event: 'watch', session: 'session-1', outcome: 'watch-conflict' }]);
+  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+});
+
+test('a linear refusal keeps the watch for retry', async () => {
+  const f = await watching();
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => new URL(String(input)).pathname.endsWith('/watch')
+    ? Response.json({ error: 'linear' }, { status: 502 }) : fetch(input, init);
+  await watchJobs(config, f.deps);
+  assert.deepEqual(logs, [{ event: 'watch', session: 'session-1', outcome: 'watch-retry' }]);
+  assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
+});
+
+for (const [label, body] of [
+  ['an unknown refusal name', JSON.stringify({ error: 'something-else' })],
+  ['an unreadable 409 body', 'Claim is not current'],
+] as const) {
+  test(`${label} throws on claim and keeps watches for retry on every watch operation`, async () => {
+    // On claim, poll throws and marks the inbox error.
+    const claimF = await fakes();
+    claimF.deps.fetch = async () => new Response(body, { status: 409, headers: { 'Content-Type': 'application/json' } });
+    await assert.rejects(() => poll(config, claimF.deps), /cloud-inbox-409/);
+    assert.equal(JSON.parse(readFileSync(claimF.deps.status, 'utf8')).lastError.outcome, 'cloud-inbox-409');
+
+    // On watch, pull-request, updates and unready launched, the watch is kept and logged as watch-retry.
+    for (const [op, prepare] of [
+      ['/watch', () => {}],
+      ['/pull-request', (f: Awaited<ReturnType<typeof watching>>) => { f.status.pullRequests = ['https://github.com/owner/repo/pull/7']; }],
+      ['/updates', (f: Awaited<ReturnType<typeof watching>>) => { f.status.issueState = 'canceled'; }],
+      ['/launched', (f: Awaited<ReturnType<typeof watching>>) => {
+        const watches = JSON.parse(readFileSync(f.deps.watches, 'utf8'));
+        watches['session-1'].ready = false;
+        writeFileSync(f.deps.watches, JSON.stringify(watches));
+      }],
+    ] as const) {
+      const f = await watching();
+      prepare(f);
+      const logs: Record<string, string | number>[] = [];
+      f.deps.log = (fields) => { logs.push(fields); };
+      const fetch = f.inbox.fetch;
+      f.inbox.fetch = async (input, init) => new URL(String(input)).pathname.endsWith(op)
+        ? new Response(body, { status: 409 }) : fetch(input, init);
+      await watchJobs(config, f.deps);
+      assert.deepEqual(logs, [{ event: 'watch', session: 'session-1', outcome: 'watch-retry' }], `${label} on ${op}`);
+      const saved = JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1'];
+      assert.ok(saved, `${label} on ${op}`);
+      if (op === '/launched') {
+        assert.equal(saved.ready, false);
+        assert.deepEqual(f.requests, ['POST /jobs/session-1/launched']);
+      }
+    }
+  });
+}
+
+test('a known refusal name on the wrong route (not-claimed on claim) still throws', async () => {
+  const f = await fakes();
+  f.deps.fetch = async () => Response.json({ error: 'not-claimed' }, { status: 409 });
+  await assert.rejects(() => poll(config, f.deps), /cloud-inbox-409/);
+});
+
 test('unknown status and malformed PR URLs never produce a final response', async () => {
   const f = await watching();
   f.status.sessionStatus = 'unexpected';
