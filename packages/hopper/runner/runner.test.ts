@@ -438,7 +438,7 @@ test('an issue no longer delegated is dropped silently', async () => {
 test('Orca still unavailable after one retry gets the Orca-down error', async () => {
   const f = await fakes(goodTask, [ok, orcaError('runtime_unavailable'), orcaError('runtime_unavailable')]);
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'orca-unavailable');
-  assert.equal(f.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 2);
+  assert.equal(f.argv.length, 6);
   assert.deepEqual(f.updates, [['error', "Orca isn't running on Example Mac. Open Orca and delegate again to retry."]]);
   assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
 });
@@ -446,7 +446,7 @@ test('Orca still unavailable after one retry gets the Orca-down error', async ()
 test('Orca becoming available on the retry launches', async () => {
   const f = await fakes(goodTask, [orcaError('runtime_unavailable'), orcaError('runtime_unavailable'), ok]);
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
-  assert.equal(f.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 2);
+  assert.equal(f.argv.length, 6);
 });
 
 const orcaFailures: [string | Error, string][] = [
@@ -459,7 +459,7 @@ for (const [failure, message] of orcaFailures) {
   test(`an Orca failure is reported, not retried: ${message.slice(0, 40)}`, async () => {
     const f = await fakes(goodTask, [ok, failure]);
     assert.notEqual(await handleJob(config, f.deps, await f.claim()), 'launched');
-    assert.equal(f.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
+    assert.equal(f.argv.length, 5);
     assert.deepEqual(f.updates, [['error', message]]);
     assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
   });
@@ -1132,7 +1132,12 @@ test('a failed intent write refuses before a worktree can be created', async () 
   const f = await fakes();
   f.deps.launches = join(f.deps.launches, 'missing', 'launches.json');
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'launch-record-failed');
-  assert.ok(!f.argv.some((args) => (args[0] === 'worktree' && args[1] === 'create') || args[0] === 'agent'));
+  assert.deepEqual(f.argv, [
+    ['open', '--json'],
+    ['repo', 'list', '--json'],
+    ['repo', 'show', '--repo', 'path:/repos/repo', '--json'],
+    ['worktree', 'list', '--repo', 'path:/repos/repo', '--limit', '10000', '--json'],
+  ]);
   assert.deepEqual(f.requests.slice(-2), ['POST /jobs/session-1/updates', 'POST /jobs/session-1/failed']);
 });
 
@@ -1906,7 +1911,7 @@ test('a started issue without a PR keeps its watch before 24 hours', async () =>
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
 });
 
-const STOPPED = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release, or undelegate, then delegate again to retry.';
+const STOPPED = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release; delegate again after that to retry.';
 const psOutput = (worktrees: unknown[]) => JSON.stringify({ ok: true, result: { worktrees } });
 const row = (repoId: string, agents: unknown[], hostId = 'local', branch = goodTask.branchName) =>
   ({ repoId, hostId, branch: `refs/heads/${branch}`, agents });
@@ -2400,7 +2405,7 @@ test('a relaunch whose outcome write was skipped does not falsely recover from t
   }
   const intent = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
   assert.equal(intent?.launched, false);
-  assert.equal(intent?.relaunch, true);
+  assert.equal(intent?.reused, true);
 
   // On reclaim, the pre-existing worktree still has a working agent, so the Runner refuses rather than double-launching or faking recovery.
   const restarted = await retryFakes({ ps: psOutput([row('repo-1', [{ state: 'working' }])]), shared: f.inbox });

@@ -116,9 +116,8 @@ GitHub identity. Missing or duplicate registrations refuse the job. Every
 registered GitHub repo is eligible for an allowed creator; there is no separate
 repo allowlist. After fixing a refusal, delegate again to retry; after a stop
 without a PR, undelegate first, then delegate again. When the claiming machine
-still has the earlier run's worktree on the issue's branch, a retry picks up
-there instead of creating a new worktree, unless an agent is still working in
-it.
+already has an existing worktree on the issue's branch, a retry picks up there
+instead of creating a new worktree, unless an agent is still working in it.
 
 A successful launch posts a thought and reports `launched`; Cloud Inbox queues
 the started status whose name begins with the stage's emoji (`🗺️` for a
@@ -278,7 +277,8 @@ They claim no jobs.
 Before creating a worktree, the Runner saves launch intent in `launches.json`
 beside its config. Lost launch reports can be recovered on this machine without
 creating another worktree. Recovery checks an interrupted intent against the
-exact local Orca checkout and branch. A matching worktree proves neither agent
+exact local Orca checkout and branch (a retry into an existing worktree is not
+recovered this way, because the worktree already existed). A matching worktree proves neither agent
 startup nor that the agent is still running. Keep launch state private and backed
 up: corrupt state is treated as empty, losing recovery. A lost response can cause
 a repeated thought; delivery is at least once.
@@ -292,15 +292,17 @@ neither merges the PR nor marks the issue Done. It checks the PRs attached to th
 issue, and when none of them is the launch's, asks GitHub for the branch's PRs, so a
 repo Linear's GitHub integration doesn't cover still gets its reply, up to five minutes
 later when no GitHub token is set. The branch is the
-one Orca made, which carries a numeric suffix when the name was taken, as on a relaunch.
+one Orca made, which carries a numeric suffix when the name was taken without a
+reusable worktree on this machine.
 GitHub checks use its public API, unauthenticated
 unless the optional [GitHub token](cloud-inbox/README.md#secrets) is set; without it
 private PRs can't be confirmed, and with a token that can't read the PR the Runner
 says so once. Rate limits and outages also prevent confirmation. When `orca worktree ps`
 shows the watch's agent stopped (every agent `done`, or none left) for 10 minutes
 without a PR, the Runner replies that the agent stopped and ends the watch. It
-counts only the one worktree on this Mac in the repo's one registered checkout, at
-the watch's exact branch; anything else waits for the 24 h reply. The
+counts only the one local, linked, unarchived worktree on this Mac in the repo's
+one registered checkout, at the watch's exact branch (excluding the primary
+checkout and archived worktrees); anything else waits for the 24 h reply. The
 stopped time is kept in memory, so a restart starts it over. Otherwise, after 24 hours without
 a confirmed PR, the Runner asks you to check the Orca worktree. Terminal sessions
 are dropped without another response.

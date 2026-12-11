@@ -385,8 +385,8 @@ function agentLaunchArgs(pool: PoolSettings, worktree: string, model: string, id
 }
 
 /** Runs `orca`, returning null on success or Orca's error code; a lost launch reply's id, or a created worktree's selector, goes in `reply`. */
-// Open, create and its retry stay well inside Cloud Inbox's 10-minute lease. A closeout's worst case
-// (open, lookups, launch, retry and replay) comes near it; an expired lease stays on this machine and its record recovers it.
+// Open, create and its retry stay well inside Cloud Inbox's 10-minute lease. A closeout's or retry's worst case
+// (open, lookups, judge, ps, launch, retry and replay) comes near or slightly over it; an expired lease stays on this machine and its record recovers it.
 // ponytail: a create killed at its timeout may leave a worktree behind; the job still fails.
 async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string | null> {
   let stdout: string;
@@ -405,7 +405,7 @@ async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string |
       const id = result.result?.launch?.worktreeId;
       if (reply && isText(path) && isAbsolute(path) && !path.includes('\0')) reply.worktree = `path:${path}`;
       else if (reply && isText(id) && !id.includes('\0')) reply.worktree = `id:${id}`;
-      // Orca suffixes a taken branch name, as on a relaunch, so the branch it made is the launch's, not the one asked for.
+      // Orca suffixes a taken branch name (such as when the branch exists without a reusable worktree), so the branch it made is the launch's, not the one asked for.
       const branch = result.result?.worktree?.branch;
       if (reply && isText(branch) && branch.startsWith('refs/heads/')) reply.branch = branch.slice('refs/heads/'.length);
       return null;
@@ -441,7 +441,7 @@ type Launch = {
   /** A closeout launch: like refine, it responds at launch and is never watched. */
   closeout?: boolean;
   /** A retry launched into an existing worktree, which therefore can't prove an interrupted launch. */
-  relaunch?: boolean;
+  reused?: boolean;
   /** A sentence the started thought ends with, like why Fable was skipped. */
   note?: string;
 };
@@ -459,7 +459,7 @@ function readLaunches(deps: Deps): Launches {
         && isText(entry.model) && typeof entry.launched === 'boolean' && typeof entry.thoughtPosted === 'boolean'
         && (entry.refine === undefined || typeof entry.refine === 'boolean')
         && (entry.closeout === undefined || typeof entry.closeout === 'boolean')
-        && (entry.relaunch === undefined || typeof entry.relaunch === 'boolean')
+        && (entry.reused === undefined || typeof entry.reused === 'boolean')
         && (entry.note === undefined || typeof entry.note === 'string')
     )) throw new Error('invalid launch record');
     return launches as Launches;
@@ -667,7 +667,7 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
       } else if (status.issueState === 'completed') {
         body = 'Issue completed; stopped watching. No PR from this launch was recognized.';
       } else if (await stoppedLong(job)) {
-        body = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release, or undelegate, then delegate again to retry.';
+        body = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release; delegate again after that to retry.';
       } else if ((deps.now ?? Date.now)() - job.at >= 24 * 60 * 60_000) {
         body = 'No PR after 24 h; check the Orca worktree.';
       } else { log('no-pr-yet'); continue; }
@@ -904,22 +904,16 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
   const repoPath = paths[0]!;
 
-  // A closeout or relaunch's worktree exists before it launches, so it can't show an interrupted launch.
+  // A closeout or existing-worktree retry's worktree exists before it launches, so it can't show an interrupted launch.
   // shortcut: a worktree does not prove agent startup; use a durable caller-supplied launch id when Orca supports one.
   // ponytail: a Runner killed mid-launch relaunches closeout on reclaim; save Orca's operation id before launching if Orca ever takes one.
-  const canRecoverCreate = !closeout && !saved?.relaunch && saved && saved.repo === repoPath
+  const canRecoverCreate = !closeout && !saved?.reused && saved && saved.repo === repoPath
     && saved.branch === branchName && Object.hasOwn(pool.models, saved.model);
-  let checkedWorktree = false;
-  let foundWorktree: Record<string, unknown> | undefined;
-  if (canRecoverCreate) {
-    foundWorktree = await findWorktree(deps, saved.repo, saved.branch);
-    checkedWorktree = true;
-    if (foundWorktree) {
-      saved.launched = true;
-      record(deps, log, (launches) => { launches[claim.sessionId] = saved; });
-      log('launch-recovered');
-      return reportLaunch(config, api, deps, claim, log, saved);
-    }
+  if (canRecoverCreate && await findWorktree(deps, saved.repo, saved.branch)) {
+    saved.launched = true;
+    record(deps, log, (launches) => { launches[claim.sessionId] = saved; });
+    log('launch-recovered');
+    return reportLaunch(config, api, deps, claim, log, saved);
   }
 
   let worktree: string | undefined;
@@ -930,7 +924,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     }
     worktree = path;
   } else if (!refine) {
-    const existing = checkedWorktree ? foundWorktree : await findWorktree(deps, repoPath, branchName);
+    const existing = canRecoverCreate ? undefined : await findWorktree(deps, repoPath, branchName);
     if (existing && isText(existing.path) && isAbsolute(existing.path) && !existing.path.includes('\0')) {
       const ps = await worktreePs(deps);
       const done = ps ? agentsDone({ repos, worktrees: ps }, { repo: issue.repo, branch: branchName }) : undefined;
@@ -946,7 +940,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
 
   const launch: Launch = { at: (deps.now ?? Date.now)(), repo: repoPath, branch: branchName, model, launched: false, thoughtPosted: false,
     ...(closeout ? { closeout } : { githubRepo: issue.repo }), ...(refine ? { refine } : {}),
-    ...(!closeout && worktree ? { relaunch: true } : {}), ...(note ? { note } : {}) };
+    ...(!closeout && worktree ? { reused: true } : {}), ...(note ? { note } : {}) };
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
@@ -977,7 +971,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
 
   // The watch, the merge match and closeout all go by this branch.
   // ponytail: a reply without the worktree, or a Runner killed before the record below, keeps the asked branch,
-  // which on a relaunch is the first launch's; read the branch by the launch's worktree id if either ever happens.
+  // which when Orca suffixed a taken branch is the earlier branch; read the branch by the launch's worktree id if either ever happens.
   if (!worktree && reply.branch && isLaunchEvidence({ repo: issue.repo, branch: reply.branch })) launch.branch = reply.branch;
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
