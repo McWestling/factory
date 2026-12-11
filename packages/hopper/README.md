@@ -114,7 +114,11 @@ issue tags and branch before launching. Register one checkout per GitHub repo in
 Orca first: the Runner matches the issue's repo tag against Orca's registered
 GitHub identity. Missing or duplicate registrations refuse the job. Every
 registered GitHub repo is eligible for an allowed creator; there is no separate
-repo allowlist. After fixing a refusal, delegate again to retry.
+repo allowlist. After fixing a refusal, delegate again to retry; after a stop
+without a PR, undelegate first, then delegate again. When the claiming machine
+still has the earlier run's worktree on the issue's branch, a retry picks up
+there instead of creating a new worktree, unless an agent is still working in
+it.
 
 A successful launch posts a thought and reports `launched`; Cloud Inbox queues
 the started status whose name begins with the stage's emoji (`🗺️` for a
