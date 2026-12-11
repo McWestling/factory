@@ -498,6 +498,15 @@ test('a skill other than do-implement skips setup and Luna still gets high effor
     '--setup', 'skip', '--linear-issue', 'ABC-123', '--json']);
 });
 
+test('launchArgs reads the stage for the skill, prompt and setup flag', () => {
+  const refine = launchArgs(pool, '/repos/repo', 'GPT-6 Luna', goodTask, 'refine');
+  assert.ok(refine.includes(`--prompt=$do-refine ABC-123\n${attended}`));
+  assert.equal(refine[refine.indexOf('--setup') + 1], 'skip');
+  const implement = launchArgs(pool, '/repos/repo', 'GPT-6 Luna', goodTask, 'implement');
+  assert.ok(implement.includes('--prompt=$do-implement ABC-123\nDelegated run: nobody is watching this session.'));
+  assert.equal(implement[implement.indexOf('--setup') + 1], 'run');
+});
+
 // Cloud Inbox's `launched` write-back makes the field changes (status unless already
 // started/completed/canceled, Orca label, assignee); see "launched keeps the status of
 // an issue" in cloud-inbox/routes.test.ts. The Runner's requests don't vary with status.
@@ -906,13 +915,29 @@ test('the real exec passes input through stdin without a shell, so nothing in it
 
 test('a relaunch of an unfinished deep launch reuses its saved model and asks the judge once', async () => {
   const f = await judgeFakes('yes\nHard.');
-  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'Claude Fable 5.2', launched: false,
+  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'Claude Fable 5.2', stage: 'implement', launched: false,
     thoughtPosted: false, githubRepo: 'owner/repo', note: 'Fable check: yes — Hard.' };
   writeFileSync(f.deps.launches, JSON.stringify({ 'session-1': saved }));
   assert.equal(await f.run(), 'launched');
   assert.deepEqual(f.judged, []);
   assert.equal(f.model(), 'claude-fable-5-2');
   assert.match(f.updates[0]![1], /\. Fable check: yes — Hard\.$/);
+});
+
+test('each stage saves its decided stage on the launch record, without stage booleans', async () => {
+  for (const [expected, setup] of [
+    ['implement', () => fakes()],
+    ['refine', () => refineFakes()],
+    ['closeout', () => closeoutFakes()],
+  ] as const) {
+    const f = await setup();
+    f.inbox.loseThought();
+    await handleJob(config, f.deps, { ...await f.claim(), settings: expected === 'refine' ? refinePool : pool });
+    const saved = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
+    assert.equal(saved.stage, expected);
+    assert.equal('refine' in saved, false);
+    assert.equal('closeout' in saved, false);
+  }
 });
 
 test('a launch whose thought was lost keeps its Fable note for the retry', async () => {
@@ -1148,7 +1173,7 @@ test('a deep issue the judge approves reads usage once and logs the Fable entry 
 
 test('a relaunch of an unfinished launch reuses its saved model and note, and the picker never runs again', async () => {
   const f = await pickFakes('standard', limits());
-  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: false,
+  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', stage: 'implement', launched: false,
     thoughtPosted: false, githubRepo: 'owner/repo', note: 'Codex weekly resets in 9 h with 40% used.' };
   writeFileSync(f.deps.launches, JSON.stringify({ 'session-1': saved }));
   assert.equal(await f.run(), 'launched');
@@ -1446,7 +1471,11 @@ test('recovery posts a lost thought once and remembers it across another reclaim
   assert.deepEqual(inbox.state(), ['launched']);
 });
 
-for (const contents of ['{broken', 'null', '{"session-1":42}', '{"session-1":{"at":42}}']) {
+for (const contents of [
+  '{broken', 'null', '{"session-1":42}', '{"session-1":{"at":42}}',
+  JSON.stringify({ 'session-1': { at: 42, repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: true, thoughtPosted: false, refine: true } }),
+  JSON.stringify({ 'session-1': { at: 42, repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: true, thoughtPosted: false, stage: 'review' } }),
+]) {
   test(`a corrupt launch file logs once per read without throwing: ${contents}`, async () => {
     const f = await fakes(null);
     const logs: Record<string, string | number>[] = [];

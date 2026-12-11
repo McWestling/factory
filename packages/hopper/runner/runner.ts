@@ -446,9 +446,9 @@ export async function askJudge(deps: Pick<Deps, 'exec' | 'criteria'>, judge: Mod
 }
 
 /** The exact argv for `orca worktree create`, per docs/issue-format.md. */
-export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, refine = false) {
+export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, stage: Exclude<Stage, 'closeout'> = 'implement') {
   const { agent, id, effort } = settings(pool, model);
-  const skill = refine ? 'do-refine' : pool.skill;
+  const skill = stage === 'refine' ? 'do-refine' : pool.skill;
   return [
     'worktree', 'create',
     '--name', task.branchName.split('/').pop()!,
@@ -457,7 +457,7 @@ export function launchArgs(pool: PoolSettings, repoPath: string, model: string, 
     '--agent', agent,
     '--model', id,
     ...(effort ? ['--effort', effort] : []),
-    `--prompt=${agent === 'codex' ? '$' : '/'}${skill} ${task.identifier}\n${refine ? ATTENDED : DELEGATED}`,
+    `--prompt=${agent === 'codex' ? '$' : '/'}${skill} ${task.identifier}\n${stage === 'refine' ? ATTENDED : DELEGATED}`,
     '--setup', skill === 'do-implement' ? 'run' : 'skip',
     '--linear-issue', task.identifier,
     '--json',
@@ -511,23 +511,22 @@ type Reply = { operationId?: string; worktree?: string; branch?: string };
 
 /** Each stage the Runner launches, marked on its Orca workspace and Linear messages; GLOSSARY.md defines them. */
 const STAGES = { refine: '🗺️', implement: '🛠️', closeout: '🧹' } as const;
-type Stage = keyof typeof STAGES;
-const stageOf = (launch: Pick<Launch, 'refine' | 'closeout'>): Stage =>
-  launch.closeout ? 'closeout' : launch.refine ? 'refine' : 'implement';
-const stage = (launch: Pick<Launch, 'refine' | 'closeout'>) => STAGES[stageOf(launch)];
+export type Stage = keyof typeof STAGES;
+const isStage = (value: unknown): value is Stage => typeof value === 'string' && Object.hasOwn(STAGES, value);
+/** Decides the stage once when the Runner takes a Job. */
+const stageOf = (task: Partial<Task>): Stage => task.kind === 'closeout' ? 'closeout'
+  : Array.isArray(task.labels) && task.labels.some((label) => typeof label === 'string' && label.startsWith('wayfinder:')) ? 'refine'
+  : 'implement';
 
 type Launch = {
   at: number;
   repo: string;
   branch: string;
   model: string;
+  stage: Stage;
   launched: boolean;
   thoughtPosted: boolean;
   githubRepo?: string;
-  /** A refine launch: it responds at launch and is never watched for a PR. */
-  refine?: boolean;
-  /** A closeout launch: like refine, it responds at launch and is never watched. */
-  closeout?: boolean;
   /** A retry launched into an existing worktree, which therefore can't prove an interrupted launch. */
   reused?: boolean;
   /** What the started thought ends with: any Fable check clause, then why this model was picked. */
@@ -544,9 +543,7 @@ function readLaunches(deps: Deps): Launches {
         && typeof entry.repo === 'string' && isAbsolute(entry.repo)
         && typeof entry.branch === 'string' && entry.branch.length <= 200 && BRANCH.test(entry.branch) && !entry.branch.includes('..')
         && (entry.githubRepo === undefined || isLaunchEvidence({ repo: entry.githubRepo, branch: entry.branch }))
-        && isText(entry.model) && typeof entry.launched === 'boolean' && typeof entry.thoughtPosted === 'boolean'
-        && (entry.refine === undefined || typeof entry.refine === 'boolean')
-        && (entry.closeout === undefined || typeof entry.closeout === 'boolean')
+        && isText(entry.model) && isStage(entry.stage) && typeof entry.launched === 'boolean' && typeof entry.thoughtPosted === 'boolean'
         && (entry.reused === undefined || typeof entry.reused === 'boolean')
         && (entry.note === undefined || typeof entry.note === 'string')
     )) throw new Error('invalid launch record');
@@ -717,9 +714,9 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
     });
     try {
       const saved = launches[job.sessionId];
-      if (saved?.refine || saved?.closeout) {
+      if (saved && saved.stage !== 'implement') {
         // Its launched report landed but the response didn't: post that instead of watching.
-        await api.update(job, 'response', saved.closeout ? closing(config) : refining(config));
+        await api.update(job, 'response', stageResponse(saved.stage, config));
         change((current) => delete current[job.sessionId]);
         record(deps, log, (current) => delete current[job.sessionId]);
         log('finished');
@@ -772,14 +769,15 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
   }
 }
 
-const refining = (config: RunnerConfig) => `${STAGES.refine} Refining in Orca on ${config.machine}; continue there.`;
-const closing = (config: RunnerConfig) => `${STAGES.closeout} Closing out in Orca on ${config.machine}; its completion comment lists anything still open.`;
+const stageResponse = (stage: Exclude<Stage, 'implement'>, config: RunnerConfig) => stage === 'closeout'
+  ? `${STAGES.closeout} Closing out in Orca on ${config.machine}; its completion comment lists anything still open.`
+  : `${STAGES.refine} Refining in Orca on ${config.machine}; continue there.`;
 
-/** Reports a recorded launch, retaining its claim for completion watching unless it's a refine or closeout launch. */
+/** Reports a recorded launch, retaining its claim for completion watching only for implement launches. */
 async function reportLaunch(config: RunnerConfig, api: ReturnType<typeof inbox>, deps: Deps, claim: Claim, log: (outcome: string) => void, launch: Launch) {
-  const launched = launch.closeout ? 'closeout-launched' : 'launched';
+  const launched = launch.stage === 'closeout' ? 'closeout-launched' : 'launched';
   if (!launch.thoughtPosted) {
-    const posted = await api.update(claim, 'thought', `${stage(launch)} Started ${launch.model} in Orca on \`${launch.branch}\`${launch.closeout ? ' for closeout' : ''}.${launch.note ? ` ${launch.note}` : ''}`)
+    const posted = await api.update(claim, 'thought', `${STAGES[launch.stage]} Started ${launch.model} in Orca on \`${launch.branch}\`${launch.stage === 'closeout' ? ' for closeout' : ''}.${launch.note ? ` ${launch.note}` : ''}`)
       .then(() => true, () => false);
     if (!posted) {
       // Keep the claim recoverable until its thought can be queued too.
@@ -789,21 +787,21 @@ async function reportLaunch(config: RunnerConfig, api: ReturnType<typeof inbox>,
     launch.thoughtPosted = true;
     record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
   }
-  // A refine launch sends none, so no merge queues a closeout for it.
-  const evidence = launch.githubRepo && !launch.refine ? { repo: launch.githubRepo, branch: launch.branch } : undefined;
-  if (launch.refine || launch.closeout) {
+  if (launch.stage !== 'implement') {
+    // Only implement launches send evidence, so no refine or closeout merge queues a closeout.
     // A lost report leaves the launch record: a reclaim, or watch recovery once launched, finishes it.
-    if (!await api.finish(claim, 'launched', evidence).then(() => true, () => false)) log('launched-report-failed');
-    else if (!await api.update(claim, 'response', launch.closeout ? closing(config) : refining(config)).then(() => true, () => false)) log('response-failed');
+    if (!await api.finish(claim, 'launched').then(() => true, () => false)) log('launched-report-failed');
+    else if (!await api.update(claim, 'response', stageResponse(launch.stage, config)).then(() => true, () => false)) log('response-failed');
     else record(deps, log, (launches) => delete launches[claim.sessionId]);
     return launched;
   }
+  const evidence = launch.githubRepo ? { repo: launch.githubRepo, branch: launch.branch } : undefined;
   try {
     changeWatches(deps, (watches) => {
       if (watches[claim.sessionId]?.claimId !== claim.claimId) {
         const identifier = status(deps).current?.identifier;
         watches[claim.sessionId] = { ...claim, at: launch.at, ready: false,
-          ...(launch.githubRepo ? { launch: { repo: launch.githubRepo, branch: launch.branch } } : {}),
+          ...(evidence ? { launch: evidence } : {}),
           ...(identifier && IDENTIFIER.test(identifier) ? { identifier } : {}) };
       }
     });
@@ -843,9 +841,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   const api = inbox(config, deps);
   const pool = claim.settings;
   const log = (outcome: string, fields: Record<string, string> = {}) => deps.log({ event: 'job', session: claim.sessionId, outcome, ...fields });
-  let closeout = false;
   const refuse = async (outcome: string, message: string, type: 'error' | 'response' = 'error') => {
-    if (closeout) outcome = `closeout-${outcome}`;
+    if (job.stage === 'closeout') outcome = `closeout-${outcome}`;
     log(outcome);
     // Each report is tried even if the one before it failed; a lost report leaves the lease to expire.
     await api.update(claim, type, message).catch(() => log(`${type}-update-failed`));
@@ -857,7 +854,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   if (saved?.launched) {
     // Launched under an earlier claim whose report was lost: the agent is already running.
     log('launch-recovered');
-    job.stage = stageOf(saved);
+    job.stage = saved.stage;
     return reportLaunch(config, api, deps, claim, log, saved);
   }
 
@@ -871,14 +868,13 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   } catch {
     return refuse('task-unreadable', `Couldn't read the issue from Cloud Inbox. Check that Cloud Inbox is connected. ${RETRY}`);
   }
-  closeout = task.kind === 'closeout';
-  const retry = closeout ? BY_HAND : RETRY;
+  const stage = stageOf(task);
+  job.stage = stage;
+  const retry = stage === 'closeout' ? BY_HAND : RETRY;
   const description = typeof task.description === 'string' ? task.description : '';
-  const refine = !closeout && Array.isArray(task.labels) && task.labels.some((label) => typeof label === 'string' && label.startsWith('wayfinder:'));
-  job.stage = stageOf({ closeout, refine });
   let issue: HopperIssue;
   let branchName = task.branchName;
-  if (closeout) {
+  if (stage === 'closeout') {
     // Cloud Inbox made this session itself and verified the launch, so the delegate and creator don't apply.
     if (task.skip === 'canceled') return refuse('canceled', 'Issue canceled; no closeout launched.', 'response');
     if (task.skip === 'unreadable') {
@@ -896,7 +892,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     return 'undelegated';
   } else if (!isText(task.creatorId) || !pool.allowedCreatorIds.includes(task.creatorId)) {
     return refuse('creator-refused', NOT_ALLOWED);
-  } else if (refine) {
+  } else if (stage === 'refine') {
     // Decision tickets carry no level or repo tag: they run in the planning repo with the deep model.
     // Cloud Inbox withholds Refinement jobs while these settings forbid them; one arrives here when, for example, its label read failed.
     if (pool.refinement === false || !pool.refineRepo) {
@@ -926,8 +922,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   let note: string | undefined;
   const fableLog: Record<string, string> = {};
   const { level } = issue;
-  const judge = !refine && !closeout && level === 'deep' ? pool.fableCheck?.judge : undefined;
-  const again = saved && saved.branch === branchName && Object.hasOwn(pool.models, saved.model) ? saved : undefined;
+  const judge = stage === 'implement' && level === 'deep' ? pool.fableCheck?.judge : undefined;
+  const again = saved && saved.stage === stage && saved.branch === branchName && Object.hasOwn(pool.models, saved.model) ? saved : undefined;
   if (matched !== undefined) {
     model = matched;
     note = 'Pinned.';
@@ -941,7 +937,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     const notes: string[] = [];
     let fable: Candidate | undefined;
     let useFable = false;
-    if (pool.fableCheck && (refine || judge)) {
+    if (pool.fableCheck && (stage === 'refine' || judge)) {
       fable = judgeModel(usage, pool, pool.fableCheck.model, level, now);
       if (fable.verdict === 'blocked') {
         const reason = `${fable.at!.window} ${Math.round(fable.at!.used)}%`;
@@ -1003,7 +999,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   // A closeout or existing-worktree retry's worktree exists before it launches, so it can't show an interrupted launch.
   // shortcut: a worktree does not prove agent startup; use a durable caller-supplied launch id when Orca supports one.
   // ponytail: a Runner killed mid-launch relaunches closeout on reclaim; save Orca's operation id before launching if Orca ever takes one.
-  const canRecoverCreate = !closeout && !saved?.reused && saved && saved.repo === repoPath
+  const canRecoverCreate = stage !== 'closeout' && !saved?.reused && saved && saved.stage === stage && saved.repo === repoPath
     && saved.branch === branchName && Object.hasOwn(pool.models, saved.model);
   if (canRecoverCreate && await findWorktree(deps, saved.repo, saved.branch)) {
     saved.launched = true;
@@ -1013,13 +1009,13 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
 
   let worktree: string | undefined;
-  if (closeout) {
+  if (stage === 'closeout') {
     const path = (await findWorktree(deps, repoPath, branchName))?.path;
     if (!isText(path) || !isAbsolute(path) || path.includes('\0')) {
       return refuse('no-worktree', `The worktree for ${branchName} is gone on ${config.machine}; nothing launched. ${BY_HAND}`, 'response');
     }
     worktree = path;
-  } else if (!refine) {
+  } else if (stage === 'implement') {
     const existing = canRecoverCreate ? undefined : await findWorktree(deps, repoPath, branchName);
     if (existing && isText(existing.path) && isAbsolute(existing.path) && !existing.path.includes('\0')) {
       const ps = await worktreePs(deps);
@@ -1034,14 +1030,15 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     }
   }
 
-  const launch: Launch = { at: (deps.now ?? Date.now)(), repo: repoPath, branch: branchName, model, launched: false, thoughtPosted: false,
-    ...(closeout ? { closeout } : { githubRepo: issue.repo }), ...(refine ? { refine } : {}),
-    ...(!closeout && worktree ? { reused: true } : {}), ...(note ? { note } : {}) };
+  const launch: Launch = { at: (deps.now ?? Date.now)(), repo: repoPath, branch: branchName, model, stage, launched: false, thoughtPosted: false,
+    ...(stage === 'implement' ? { githubRepo: issue.repo } : {}),
+    ...(stage === 'implement' && worktree ? { reused: true } : {}), ...(note ? { note } : {}) };
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
-  const args = worktree ? agentLaunchArgs(pool, worktree, model, identifier, closeout ? 'do-closeout' : pool.skill)
-    : launchArgs(pool, repoPath, model, { identifier, branchName }, refine);
+  const args = stage === 'closeout' ? agentLaunchArgs(pool, worktree!, model, identifier, 'do-closeout')
+    : worktree ? agentLaunchArgs(pool, worktree, model, identifier, pool.skill)
+    : launchArgs(pool, repoPath, model, { identifier, branchName }, stage);
   const reply: Reply = {};
   let code = await orca(deps.exec, args, reply);
   if (code === 'runtime_unavailable') code = await orca(deps.exec, args, reply);
@@ -1050,7 +1047,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     code = await orca(deps.exec, [...args, '--retry-launch', reply.operationId]);
   }
   if (code === 'runtime_unavailable') {
-    return refuse('orca-unavailable', `Orca isn't running on ${config.machine}. ${closeout ? `Open Orca. ${BY_HAND}` : 'Open Orca and delegate again to retry.'}`);
+    return refuse('orca-unavailable', `Orca isn't running on ${config.machine}. ${stage === 'closeout' ? `Open Orca. ${BY_HAND}` : 'Open Orca and delegate again to retry.'}`);
   }
   if (code === 'orca_not_found') {
     return refuse('orca-not-found', `The Runner can't find the \`orca\` command on ${config.machine}. Put Orca's CLI on its PATH. ${retry}`);
@@ -1059,7 +1056,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     return refuse('orca-repo_not_found', `Orca doesn't know ${issue.repo}'s checkout on ${config.machine}. Check its registration in Orca. ${retry}`);
   }
   if (worktree && code === 'agent_session_operation_unknown') {
-    return refuse(`orca-${code}`, closeout
+    return refuse(`orca-${code}`, stage === 'closeout'
       ? `Orca lost the launch reply, so the closeout may have started. Check the worktree for ${branchName} on ${config.machine} before you run do-closeout by hand.`
       : `Orca lost the launch reply, so the agent may have started. Check the worktree for ${branchName} on ${config.machine} before you delegate again.`);
   }
@@ -1071,11 +1068,11 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   if (!worktree && reply.branch && isLaunchEvidence({ repo: issue.repo, branch: reply.branch })) launch.branch = reply.branch;
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
-  log(closeout ? 'closeout-launched' : 'launched', fableLog);
+  log(stage === 'closeout' ? 'closeout-launched' : 'launched', fableLog);
   const outcome = await reportLaunch(config, api, deps, claim, log, launch);
   // Cosmetic, after the report: a failed rename is only logged, and a recovered launch keeps whatever name it has.
   const selector = worktree ? `path:${worktree}` : reply.worktree;
-  const name = `${stage(launch)} ${branchName.split('/').pop()}`;
+  const name = `${STAGES[stage]} ${branchName.split('/').pop()}`;
   if (!selector || await orca(deps.exec, ['worktree', 'set', '--worktree', selector, '--display-name', name, '--json'])) log('rename-failed');
   return outcome;
 }
