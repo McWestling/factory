@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, type ClaimedJob, type IssueStates, type JobKind, type NotOpened, type Outcome as JobOutcome, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, REFUSAL_STATUS, type ClaimedJob, type IssueStates, type JobKind, type Outcome as JobOutcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
@@ -203,9 +203,20 @@ export function logStart(config: RunnerConfig, log: Deps['log']) {
   log({ event: 'start', outcome: 'ok' });
 }
 
+class RefusalError extends Error {
+  readonly reason: Refusal;
+  constructor(reason: Refusal) {
+    super(`cloud-inbox-${REFUSAL_STATUS[reason]}`);
+    this.reason = reason;
+  }
+}
+
+const isRefusal = (value: unknown): value is Refusal =>
+  typeof value === 'string' && Object.hasOwn(REFUSAL_STATUS, value);
+
 /** The Runner API from Cloud Inbox. Every operation on a job carries its claim id. */
 function inbox(config: RunnerConfig, deps: Deps) {
-  const call = async (method: string, path: string, body?: unknown, accept: number[] = []) => {
+  const call = async (method: string, path: string, body?: unknown) => {
     let response: Response;
     try {
       response = await deps.fetch(`${config.inboxUrl}${path}`, {
@@ -216,10 +227,20 @@ function inbox(config: RunnerConfig, deps: Deps) {
       });
       const version = response.headers.get('Factory-Contract-Version') ?? '';
       versions(deps).inbox = /^\d+$/.test(version) ? Number(version) : null;
-      if (!response.ok && !accept.includes(response.status)) throw new Error(`cloud-inbox-${response.status}`);
+      if (!response.ok) {
+        const refused: unknown = response.status === 409 || response.status === 502
+          ? await response.json().catch(() => null)
+          : null;
+        if (isObject(refused) && isRefusal(refused.error) && REFUSAL_STATUS[refused.error] === response.status) {
+          throw new RefusalError(refused.error);
+        }
+        throw new Error(`cloud-inbox-${response.status}`);
+      }
       status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
     } catch (error) {
-      status(deps).inbox.status = 'unreachable';
+      // A named 409 is Cloud Inbox answering, so the menu bar doesn't show it as unreachable.
+      if (error instanceof RefusalError && REFUSAL_STATUS[error.reason] === 409) status(deps).inbox = { status: 'ok', lastOkAt: time(deps) };
+      else status(deps).inbox.status = 'unreachable';
       throw error;
     }
     return response;
@@ -229,13 +250,15 @@ function inbox(config: RunnerConfig, deps: Deps) {
   return {
     /** Claims a job of `kinds`, sending the status snapshot that tells the pool this Mac is still in it. */
     async claim(kinds: readonly JobKind[]): Promise<ClaimedJob | 'no-settings' | null> {
-      const response = await call('POST', `/jobs/claim?kinds=${kinds.join(',')}`, status(deps), [409]);
-      if (response.status === 204) return null;
-      const claim = await response.json() as Partial<ClaimedJob> & { error?: unknown };
-      if (response.status === 409) {
-        if (claim.error === 'no-settings') return 'no-settings';
-        throw new Error('cloud-inbox-409');
+      let response: Response;
+      try {
+        response = await call('POST', `/jobs/claim?kinds=${kinds.join(',')}`, status(deps));
+      } catch (error) {
+        if (error instanceof RefusalError && error.reason === 'no-settings') return 'no-settings';
+        throw error;
       }
+      if (response.status === 204) return null;
+      const claim = await response.json() as Partial<ClaimedJob>;
       if (!isText(claim.issueId) || !isText(claim.sessionId) || !isText(claim.claimId)) throw new Error('cloud-inbox-claim');
       // Checked again here: model ids and the skill reach argv.
       let settings: PoolSettings;
@@ -272,13 +295,15 @@ function inbox(config: RunnerConfig, deps: Deps) {
       return value as IssueStates;
     },
     /** Links the PR and posts `Opened <url>.` in one request: the URL, or why it didn't. */
-    open: async (claim: Claim): Promise<string | NotOpened['error']> => {
-      const response = await call('POST', job(claim, 'pull-request'), undefined, [409]);
-      const value: unknown = await response.json().catch(() => null);
-      if (response.status === 409) {
-        if (isObject(value) && (value.error === 'ended' || value.error === 'no-pr')) return value.error;
-        throw new Error('cloud-inbox-409');
+    open: async (claim: Claim): Promise<string | 'ended' | 'no-pr'> => {
+      let response: Response;
+      try {
+        response = await call('POST', job(claim, 'pull-request'));
+      } catch (error) {
+        if (error instanceof RefusalError && (error.reason === 'ended' || error.reason === 'no-pr')) return error.reason;
+        throw error;
       }
+      const value: unknown = await response.json().catch(() => null);
       if (!isObject(value) || typeof value.url !== 'string'
         || !PULL_REQUEST.test(value.url)) throw new Error('cloud-inbox-pr');
       return value.url;
@@ -631,8 +656,8 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
       }
       if (!job.ready) {
         // A lost launch acknowledgement may already have committed; watch verifies the claim below.
-        await api.finish(job, 'launched', job.launch).catch((error: Error) => {
-          if (error.message !== 'cloud-inbox-409') throw error;
+        await api.finish(job, 'launched', job.launch).catch((error: unknown) => {
+          if (!(error instanceof RefusalError && error.reason === 'not-claimed')) throw error;
         });
       }
       const status = await api.watch(job);
@@ -667,19 +692,9 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
       change((current) => delete current[job.sessionId]);
       log('finished');
     } catch (error) {
-      if ((error as Error).message === 'cloud-inbox-409') {
-        // A claim that is no longer current, or a session that ended first: keep only a live watch.
-        try {
-          const latest = await api.watch(job);
-          if (ENDED_STATUSES.includes(latest.sessionStatus)) {
-            change((current) => delete current[job.sessionId]);
-          }
-        } catch (retryError) {
-          if ((retryError as Error).message === 'cloud-inbox-409') {
-            try { change((current) => delete current[job.sessionId]); }
-            catch { log('watch-save-failed'); }
-          }
-        }
+      if (error instanceof RefusalError && (error.reason === 'not-claimed' || error.reason === 'ended')) {
+        try { change((current) => delete current[job.sessionId]); }
+        catch { log('watch-save-failed'); }
         log('watch-conflict');
       } else log('watch-retry');
     } finally { writeStatus(deps); }

@@ -7,9 +7,23 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 6;
+export const CONTRACT_VERSION = 7;
 
-/** `POST /jobs/claim`'s job: the claim and the pool settings to run it with. With no settings saved, it answers 409 `{error: 'no-settings'}`. */
+/**
+ * Why Cloud Inbox refused a Runner request, sent as JSON `{error: <name>}` with this status.
+ * `no-settings` comes from `POST /jobs/claim`; the rest come from job routes and `POST /issues/states`.
+ */
+export const REFUSAL_STATUS = {
+  'no-settings': 409,
+  'not-claimed': 409,
+  ended: 409,
+  'no-pr': 409,
+  linear: 502,
+} as const;
+export type Refusal = keyof typeof REFUSAL_STATUS;
+export type RefusalBody = { error: Refusal };
+
+/** `POST /jobs/claim`'s job: the claim and the pool settings to run it with. With no settings saved, it refuses with `no-settings`. */
 export type ClaimedJob = Claim & { settings: PoolSettings };
 
 /** Linear agent session statuses: an ended session gets no more activities. */
@@ -59,11 +73,10 @@ export type Watch = { sessionStatus: string; issueState?: string; pullRequests: 
 
 /**
  * `POST /jobs/<id>/pull-request`: links the launch's first verified PR to the session and posts
- * `Opened <url>.`, which ends it. It answers `Opened`, or 409 `NotOpened` when the session has
- * ended or no PR is confirmed. Its other refusals are plain text.
+ * `Opened <url>.`, which ends it. It answers `Opened`, or a `RefusalBody` refusal (`ended`,
+ * `no-pr`, `not-claimed` or `linear`).
  */
 export type Opened = { url: string };
-export type NotOpened = { error: 'ended' | 'no-pr' };
 
 /** Each asked issue identifier's Linear state type, or `unknown` for one Linear doesn't know. */
 export type IssueStates = Record<string, string>;

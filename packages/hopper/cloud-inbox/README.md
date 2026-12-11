@@ -190,7 +190,7 @@ accepts a viewer secret.
 | `POST /issues/states` | Reads each issue's Linear state type from `{identifiers: ["ABC-123", …]}` (1–1000 identifiers, at most 32 KiB); returns `{"ABC-123": "completed", …}`, with `unknown` for an issue Linear doesn't know. Changes nothing. |
 | `GET /pool` | Lists every machine's latest snapshot, last-seen time and online state, plus queue depth. |
 
-Per-job routes require `?claimId=<claimId>` and reject another machine's claim.
+Per-job routes require `?claimId=<claimId>` and reject another machine's claim. Runner refusals answer JSON `{"error":"<reason>"}`: 409 for `no-settings`, `not-claimed`, `ended` and `no-pr`, and 502 for `linear`.
 Expired leases return to the same machine only. Stop or delegate again if that
 machine cannot return. Webhook activities and field writes retry through a durable
 outbox; delivery is at least once. There is no token-sharing endpoint.

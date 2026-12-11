@@ -1549,14 +1549,23 @@ for (const [method, op, body] of OPERATIONS) {
     const h = await claimedJob();
     assert.equal((await call(h, method, op, h.claimId, body, 'session-1', 'x'.repeat(32))).status, 401);
     assert.equal((await h.runner(method, `/jobs/session-1/${op}`, BEARER, body)).status, 400);
-    assert.equal((await call(h, method, op, 'not-the-claim', body)).status, 409);
-    // Another machine's bearer secret can't use this machine's claim, even with its id.
-    assert.equal((await call(h, method, op, h.claimId, body, 'session-1', OTHER_BEARER)).status, 409);
+    for (const res of [
+      await call(h, method, op, 'not-the-claim', body),
+      // Another machine's bearer secret can't use this machine's claim, even with its id.
+      await call(h, method, op, h.claimId, body, 'session-1', OTHER_BEARER),
+    ]) {
+      assert.equal(res.status, 409);
+      assert.deepEqual(await res.json(), { error: 'not-claimed' });
+    }
     // An unclaimed job, and a claim past its lease, are refused too.
     await h.created('session-2', 'issue-2');
-    assert.equal((await call(h, method, op, h.claimId, body, 'session-2')).status, 409);
+    const unclaimed = await call(h, method, op, h.claimId, body, 'session-2');
+    assert.equal(unclaimed.status, 409);
+    assert.deepEqual(await unclaimed.json(), { error: 'not-claimed' });
     h.clock.now += LEASE_MS;
-    assert.equal((await call(h, method, op, h.claimId, body)).status, 409);
+    const expired = await call(h, method, op, h.claimId, body);
+    assert.equal(expired.status, 409);
+    assert.deepEqual(await expired.json(), { error: 'not-claimed' });
     await h.flush();
     assert.deepEqual(sent(h.posts), [['session-2', 'thought', QUEUED]]); // From session-2's own delegation.
     assert.deepEqual(h.linear.requests, []);
@@ -1665,14 +1674,19 @@ test('issue states take only POST /issues/states', async () => {
 test('issue states answer 502 when Linear fails', async () => {
   const { states, linear } = withStates();
   linear.failNext = 1;
-  assert.equal((await states({ identifiers: ['ABC-1'] })).status, 502);
+  const res = await states({ identifiers: ['ABC-1'] });
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'linear' });
 });
 
-test('task and watch answer 502 when Linear fails', async () => {
+test('task, watch and pull-request answer 502 when Linear fails', async () => {
   const h = await claimedJob();
-  h.linear.failNext = 2;
-  assert.equal((await call(h, 'GET', 'task', h.claimId)).status, 502);
-  assert.equal((await call(h, 'GET', 'watch', h.claimId)).status, 502);
+  h.linear.failNext = 3;
+  for (const [method, op] of [['GET', 'task'], ['GET', 'watch'], ['POST', 'pull-request']] as const) {
+    const res = await call(h, method, op, h.claimId);
+    assert.equal(res.status, 502, `${method} ${op}`);
+    assert.deepEqual(await res.json(), { error: 'linear' }, `${method} ${op}`);
+  }
 });
 
 /** GitHub's view of the launch's PR, merged unless changed. */
@@ -1837,7 +1851,9 @@ for (const type of ['response', 'error']) {
   test(`a ${type} ends the session, so later updates are refused`, async () => {
     const h = await claimedJob();
     assert.equal((await update(h, h.claimId, type, 'Done.')).status, 202);
-    assert.equal((await update(h, h.claimId, 'thought', 'Late.')).status, 409);
+    const late = await update(h, h.claimId, 'thought', 'Late.');
+    assert.equal(late.status, 409);
+    assert.deepEqual(await late.json(), { error: 'ended' });
     await h.flush();
     assert.deepEqual(sent(h.posts), [['session-1', type, 'Done.']]);
   });
@@ -1846,7 +1862,9 @@ for (const type of ['response', 'error']) {
 test('a stopped session refuses status updates', async () => {
   const h = await claimedJob();
   await h.deliver(h.stoppedPayload('session-1'));
-  assert.equal((await update(h, h.claimId, 'thought', 'Started.')).status, 409);
+  const res = await update(h, h.claimId, 'thought', 'Started.');
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'ended' });
 });
 
 test('a launched job still takes updates and watch calls from the claim that launched it', async () => {
@@ -2286,7 +2304,9 @@ for (const interrupt of ['stop', 'replace']) {
     if (interrupt === 'stop') await h.send(h.stoppedPayload('session-1'));
     else await h.created('session-2');
     release();
-    assert.equal((await linking).status, 409);
+    const res = await linking;
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: interrupt === 'stop' ? 'ended' : 'not-claimed' });
     assert.deepEqual(h.linear.world.sessions['session-1']!.links, []);
   });
 }
@@ -2300,7 +2320,9 @@ test('terminal sessions reject PR success responses even with matching ownership
   assert.equal(res.status, 409);
   assert.deepEqual(await res.json(), { error: 'ended' });
   assert.deepEqual(h.linear.world.sessions['session-1']!.links, []);
-  assert.equal((await update(h, h.claimId, 'response', 'Opened https://github.com/owner/repo/pull/7.')).status, 409);
+  const opened = await update(h, h.claimId, 'response', 'Opened https://github.com/owner/repo/pull/7.');
+  assert.equal(opened.status, 409);
+  assert.deepEqual(await opened.json(), { error: 'no-pr' });
 });
 
 for (const launch of [{ repo: 'owner/repo' }, { repo: 'https://example.com/repo', branch: 'launch' }, { repo: 'owner/repo', branch: '../context' }]) {
