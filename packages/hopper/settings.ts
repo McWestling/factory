@@ -8,7 +8,7 @@ export type PoolSettings = {
   allowedCreatorIds: readonly string[];
   /** Model name selected by a level or [model=] pin → how Orca starts it. */
   models: Readonly<Record<string, ModelSettings>>;
-  /** Each level's model names in order of preference. The Runner launches the first until the picker reads usage. */
+  /** Each level's model names in order of preference. The Runner's picker chooses one per launch from Orca's usage. */
   levels: Readonly<Record<Level, readonly string[]>>;
   skill: string;
   /** The planning repo (`owner/name`) every Refinement job runs in. Refinement jobs wait while it's unset. */

@@ -26,7 +26,7 @@ Level words are case-insensitive. A missing or unknown level is refused even whe
 - `[model=astra]` optionally pins a model. Pins are rare: add one only when the work needs that model's strength, and explain why in the sentence after the tags.
 - Matching lowercases the pin and configured model names and keeps only letters and digits. An exact normalized match wins; otherwise the pin must be a substring of exactly one name. `GPT-6 Astra`, `gpt6astra` and `astra` all match `GPT-6 Astra`; `gpt6` is ambiguous when both Astra and Luna are configured.
 - A matched pin also skips the [Fable check](#fable-check).
-- Pins are never refused. If a pin is unknown or ambiguous, the Runner first posts a thought naming the attempted pin, fallback level and model, then launches the level's model. The started thought names the model actually launched.
+- Pins are never refused. If a pin is unknown or ambiguous, the Runner first posts a thought naming the attempted pin, fallback level and model, then launches the model the [Picker](#picker) chooses for the level. The started thought names the model actually launched.
 - The parser does not read the retired fenced metadata format or fall back to it.
 
 ## Pool settings
@@ -43,7 +43,28 @@ The pool's settings, which Cloud Inbox keeps and sends with every claim, hold a 
 }
 ```
 
-The Runner launches the first name in a level's list. The other names wait for the usage picker. Wherever this page says a launch uses a level, such as `levels.deep`, it means that first name.
+Wherever this page says a launch uses a level, such as `levels.deep`, the [Picker](#picker) chooses one name from that level's list.
+
+### Picker
+
+Before each launch without a matched `[model=]` pin, the Runner reads `orca account list --json` once and picks from the level's list:
+
+1. **Use it or lose it.** The first model whose provider's `weekly` window resets within 24 hours with under 75% used wins, unless it's running out.
+2. **Preference order.** Otherwise the first model that isn't running out wins.
+3. **All running out.** If every model is running out, the first one launches anyway.
+
+A model is running out when one of its windows is at or past its cap:
+
+| Window | Cap |
+| --- | --- |
+| `session` (five-hour) | 90% at every level |
+| `weekly`, and a model's own weekly window | 70% for `light`, 80% for `standard`, 90% for `deep` |
+
+The windows are those of the model's agent (`claude` or `codex`). A window named `<name>Weekly`, such as `fableWeekly`, also counts for models whose identifier contains `<name>`. A window whose reset time has passed counts as 0% used.
+
+A model has no reading when the command fails, its provider is missing from the answer, the provider's `status` isn't `ok`, it has no usable window, or its `updatedAt` is over an hour old. A provider with one window missing is judged by the windows it has. A model with no reading isn't running out and never wins on use it or lose it; it keeps its place in the order.
+
+The started thought ends with the reason, except when Fable launches, where the [Fable check](#fable-check) clause is the reason: `First choice for <level>.`, `<first> is running out (<window> <percent>% used, cap <cap>%).`, `<window> resets in <hours> h with <percent>% used.`, `Every <level> model is running out; launched the first.`, or `Pinned.` for a matched pin, which reads no usage. `runner.log` records one `pick` line per launch with the level, each candidate's verdict and readings, the reading's age, the choice and the reason. A relaunch of a launch that didn't finish reuses the model it saved.
 
 To run one model at more than one effort, give it one `models` entry per effort under free-form names, such as `"Claude Opus 5.5 medium"` with effort `medium` for `deep` and `"Claude Opus 5.5 low"` with effort `low` for `standard`. A `[model=]` pin must then name the full entry: pins match names by normalized substring, so `[model=opus]` or `[model=Claude Opus 5.5]` matches both entries, is ambiguous, and falls back to the level.
 
@@ -61,7 +82,7 @@ The optional `fableCheck` pool setting is an object whose required `model` names
 
 A `[level=deep]` implementation issue with no matched `[model=]` pin launches `levels.deep` unless `fableCheck.judge` is set. With it, the Runner checks whether the work deserves Fable before launch:
 
-1. It reads Claude usage as [Refinement jobs](#refinement-jobs) do. Out of usage, it launches `levels.deep` without asking the judge; the thought and `runner.log` say so the same way. An unreadable reading counts as usage left, and the thought adds `Fable usage unreadable.`
+1. It checks Fable's usage as [Refinement jobs](#refinement-jobs) do. Out of usage, it launches `levels.deep` without asking the judge; the thought and `runner.log` say so the same way. No reading counts as usage left, and the thought adds `Fable usage unreadable.`
 2. It asks the judge: one `claude -p` with the judge entry's model id, no tools, settings or MCP servers, run from a temporary directory and stopped after 60 seconds. The prompt, sent on stdin and never through a shell, is [`docs/fable-check.md`](fable-check.md) from the Runner's Factory checkout, then the issue's title, description and project description.
 3. The judge answers `yes` or `no` on its first line, then a one-line reason. Yes launches `fableCheck.model`; no launches `levels.deep`. The started thought ends `Fable check: <yes|no> — <reason>.`, and `runner.log` records `fableCheck` as `yes` or `no` and the reason as `fableCheckReason`.
 4. A timeout, nonzero exit, an answer that doesn't start with `yes` or `no`, or a missing criteria file fails the check and launches `levels.deep`. The thought ends `Fable check failed (<timeout | exit | unreadable answer | no criteria>).`, and `runner.log` records `fableCheck: "error"` with that reason.
@@ -77,8 +98,8 @@ A delegated issue with any label whose name starts with `wayfinder:` is a decisi
 - It skips the `[level=]` and `[repo=]` tags. A `[model=]` pin still applies.
 - It runs in the `refineRepo` checkout, matched in Orca like a repo tag.
 - If Cloud Inbox couldn't read the labels in time, it queued a plain delegation; the Runner still spots the label, and refuses while the `refinement` setting is off or `refineRepo` is unset.
-- It uses the first model that `levels.deep` lists, unless `fableCheck` is set and no `[model=]` pin matched. Then the Runner reads Claude usage with `orca account list --json` and uses `fableCheck.model` unless Fable is out of usage: the `session` (five-hour), `weekly` or `fableWeekly` window is at or above 90%. Out of usage, it uses `levels.deep` and its started thought ends `Fable out of usage (<window> <percent>%).`; `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
-- A usage reading is unreadable when the command fails, its `status` isn't `ok`, a window is missing, or its `updatedAt` is over an hour old. An unreadable reading counts as usage left: the launch uses `fableCheck.model`, its thought ends `Fable usage unreadable.`, and `runner.log` records `fableCheckReason: "unreadable"`.
+- It uses `levels.deep`, unless `fableCheck` is set and no `[model=]` pin matched. Then it uses `fableCheck.model` unless Fable is out of usage: the [Picker](#picker) says it's running out at the `deep` caps. Out of usage, it uses `levels.deep`; its started thought says `Fable out of usage (<window> <percent>%).` before the Picker's reason, and `runner.log` records `fableCheck: "out-of-usage"` and the window as `fableCheckReason`.
+- No reading for Fable counts as usage left: the launch uses `fableCheck.model`, its thought ends `Fable usage unreadable.`, and `runner.log` records `fableCheckReason: "unreadable"`.
 - It prompts `<prefix>do-refine <issue id>` with the attended line `Attended run: a person will join this session in Orca. Ask every question with your question tool (AskUserQuestion) and wait for the answer.`, and skips Orca setup.
 - Once launched, it replies `Refining in Orca on <machine>; continue there.` and isn't watched for a PR.
 

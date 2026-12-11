@@ -138,12 +138,12 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | --- | --- |
 | `allowedCreatorIds` | Linear user ids allowed to delegate. |
 | `models` | Model names mapped to Orca `agent`, `model` and optional `effort`. |
-| `levels` | For each of `light`, `standard` and `deep`, a nonempty list of configured model names in order of preference, like `"standard": ["Claude Opus 5.5 low", "GPT-6.1 Sol"]`. The Runner launches the first name until the usage picker lands; a plain name is refused. |
+| `levels` | For each of `light`, `standard` and `deep`, a nonempty list of configured model names in order of preference, like `"standard": ["Claude Opus 5.5 low", "GPT-6.1 Sol"]`. Before each launch the Runner reads Orca's usage and picks one: a model whose weekly usage resets within 24 hours with under 75% used goes first, then the first model that isn't running out (five-hour window at 90%, or a weekly window at 70% for `light`, 80% for `standard`, 90% for `deep`). A model with no usage reading keeps its place. See [Picker](../../docs/issue-format.md#picker). A plain name is refused. |
 | `skill` | Skill to launch; defaults to `do-implement`. |
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
 | `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
-| `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless Orca reports a Claude usage window at 90% or more. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |
+| `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless the Picker says Fable is running out. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
 

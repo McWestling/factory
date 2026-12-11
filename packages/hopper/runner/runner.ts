@@ -12,7 +12,7 @@ import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, REFUSAL_STATUS, type ClaimedJob, type IssueStates, type JobKind, type Outcome as JobOutcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
-import { matchModel, parseIssue, readTag, type HopperIssue } from '../parse-issue.ts';
+import { matchModel, parseIssue, readTag, type HopperIssue, type Level } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
 
 export const CONFIG_PATH = join(homedir(), '.config', 'factory-hopper', 'config.json');
@@ -319,39 +319,102 @@ function settings(pool: PoolSettings, model: string) {
   return { agent, id, effort };
 }
 
-/** Fable is out of usage when any Claude window reaches this percent. */
-const FABLE_CAP = 90;
-/** A usage reading older than this is unreadable. */
+/** A `session` window blocks its provider's models at this percent, for every launch. */
+const SESSION_CAP = 90;
+/** Weekly windows block at these percents, so lower levels leave a reserve for higher ones. Refine launches and the Fable entry run at `deep`. */
+const WEEKLY_CAP: Record<Level, number> = { light: 70, standard: 80, deep: 90 };
+/** Use it or lose it: a provider's `weekly` window that resets within this long, and is under this percent used. */
+const SOON_MS = 24 * 60 * 60_000;
+const SOON_UNDER = 75;
+/** A provider's reading older than this is no reading. */
 const USAGE_MAX_AGE_MS = 60 * 60_000;
 
+type UsageWindow = { used: number; resetsAt?: number };
+/** Each provider Orca has a reading for, by its `rateLimits` key, which is the agent's name: the reading's age and its windows. */
+type Usage = Map<string, { ageMs: number; windows: Record<string, UsageWindow> }>;
+
 /**
- * Claude's used percent per window from `orca account list --json`, or `unreadable` when the command fails,
- * Orca's reading isn't `ok`, a window is missing or it's over an hour old. The shape is undocumented, so read defensively.
+ * Every provider's usage windows from `orca account list --json`. A provider has no reading, and is left out, when the
+ * command fails, its `status` isn't `ok`, its `updatedAt` is over an hour old, or it has no usable window. A window whose `resetsAt` has passed counts as 0% used. The shape is undocumented, so read defensively.
  */
-export async function readClaudeUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Record<'session' | 'weekly' | 'fableWeekly', number> | 'unreadable'> {
+async function readUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<Usage> {
+  const usage: Usage = new Map();
   try {
     const reply = JSON.parse((await deps.exec('orca', ['account', 'list', '--json'], 30_000)).stdout);
-    const claude = reply?.ok === true ? reply.result?.rateLimits?.claude : undefined;
-    const age = (deps.now ?? Date.now)() - claude?.updatedAt;
-    if (claude?.status !== 'ok' || !(age <= USAGE_MAX_AGE_MS)) return 'unreadable';
-    const percent = (window: string): number => {
-      const used = claude[window]?.usedPercent;
-      if (typeof used !== 'number' || !Number.isFinite(used)) throw new Error('missing window');
-      return used;
-    };
-    return { session: percent('session'), weekly: percent('weekly'), fableWeekly: percent('fableWeekly') };
-  } catch {
-    return 'unreadable';
-  }
+    const limits: unknown = reply?.ok === true ? reply.result?.rateLimits : undefined;
+    const now = (deps.now ?? Date.now)();
+    for (const [provider, reading] of Object.entries(isObject(limits) ? limits : {})) {
+      if (!isObject(reading) || reading.status !== 'ok' || typeof reading.updatedAt !== 'number') continue;
+      const ageMs = now - reading.updatedAt;
+      if (!(ageMs <= USAGE_MAX_AGE_MS)) continue;
+      const windows: Record<string, UsageWindow> = {};
+      for (const [name, window] of Object.entries(reading)) {
+        if (!/^(session|weekly|.+Weekly)$/.test(name) || !isObject(window)) continue;
+        const { usedPercent: used, resetsAt } = window;
+        if (typeof used !== 'number' || !Number.isFinite(used)) continue;
+        if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt)) windows[name] = { used };
+        else windows[name] = resetsAt <= now ? { used: 0 } : { used, resetsAt };
+      }
+      if (Object.keys(windows).length) usage.set(provider, { ageMs, windows });
+    }
+  } catch { /* No reading for any provider. */ }
+  return usage;
 }
 
-export type FableUsage = { state: 'ok' | 'unreadable' } | { state: 'out'; window: string; percent: number };
-/** Whether Fable has usage left: `out` names the first window at or over the cap. */
-export async function fableUsage(deps: Pick<Deps, 'exec' | 'now'>): Promise<FableUsage> {
-  const used = await readClaudeUsage(deps);
-  if (used === 'unreadable') return { state: 'unreadable' };
-  const out = Object.entries(used).find(([, percent]) => percent >= FABLE_CAP);
-  return out ? { state: 'out', window: out[0], percent: out[1] } : { state: 'ok' };
+type Reading = { window: string; label: string; used: number; cap: number; resetsAt?: number };
+/** One model judged against a usage reading. `at` is the window that blocks it, or the weekly window about to reset. */
+type Candidate = { name: string; verdict: 'open' | 'blocked' | 'use-or-lose' | 'no-reading'; readings: Reading[]; at?: Reading };
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Judges a configured model at a level. Its provider's `session` and `weekly` windows cover it, and so does a
+ * `<name>Weekly` window when the model's id contains `<name>`: `fableWeekly` covers Fable. It is blocked when any
+ * covering window is at or over its cap, and in use-it-or-lose-it state when it isn't blocked and its provider's
+ * `weekly` window resets within 24 hours under 75% used.
+ */
+function judgeModel(usage: Usage, pool: PoolSettings, name: string, level: Level, now: number): Candidate {
+  const { agent, model: id } = pool.models[name]!;
+  const provider = usage.get(agent);
+  if (!provider) return { name, verdict: 'no-reading', readings: [] };
+  const readings: Reading[] = [];
+  for (const [window, { used, resetsAt }] of Object.entries(provider.windows)) {
+    const own = /^(.+)Weekly$/.exec(window)?.[1];
+    if (own && !id.toLowerCase().includes(own.toLowerCase())) continue;
+    readings.push({ window, label: `${capitalize(own ?? agent)} ${own ? 'weekly' : window}`, used,
+      cap: window === 'session' ? SESSION_CAP : WEEKLY_CAP[level], resetsAt });
+  }
+  const over = readings.find(({ used, cap }) => used >= cap);
+  if (over) return { name, verdict: 'blocked', readings, at: over };
+  const weekly = readings.find(({ window }) => window === 'weekly');
+  const soon = weekly?.resetsAt !== undefined && weekly.resetsAt - now <= SOON_MS && weekly.used < SOON_UNDER;
+  return soon ? { name, verdict: 'use-or-lose', readings, at: weekly } : { name, verdict: 'open', readings };
+}
+
+/**
+ * The pick rule over a level's judged list: the first model in use-it-or-lose-it state, otherwise the first that isn't
+ * blocked, otherwise the first. `reason` is the sentence the started thought ends with.
+ */
+function pickModel(candidates: Candidate[], level: Level, now: number): { model: string; reason: string } {
+  const first = candidates[0]!;
+  const soon = candidates.find(({ verdict }) => verdict === 'use-or-lose');
+  const chosen = soon ?? candidates.find(({ verdict }) => verdict !== 'blocked') ?? first;
+  const percent = (reading: Reading) => `${Math.round(reading.used)}%`;
+  let reason = `First choice for ${level}.`;
+  if (chosen.verdict === 'blocked') reason = `Every ${level} model is running out; launched the first.`;
+  else if (chosen !== first && soon) {
+    reason = `${soon.at!.label} resets in ${Math.ceil((soon.at!.resetsAt! - now) / 3_600_000)} h with ${percent(soon.at!)} used.`;
+  } else if (chosen !== first) reason = `${first.name} is running out (${first.at!.label} ${percent(first.at!)} used, cap ${first.at!.cap}%).`;
+  return { model: chosen.name, reason };
+}
+
+/** The `pick` log line's fields: every candidate's readings and verdict, and each provider's reading age. */
+function pickLog(usage: Usage, candidates: Candidate[]) {
+  return {
+    candidates: candidates.map(({ name, verdict, readings }) =>
+      `${name}: ${verdict}${readings.length ? ` (${readings.map(({ window, used }) => `${window} ${Math.round(used)}%`).join(', ')})` : ''}`).join('; '),
+    age: [...usage].map(([provider, { ageMs }]) => `${provider} ${Math.round(ageMs / 60_000)} min`).join('; ') || 'no reading',
+  };
 }
 
 const JUDGE_TIMEOUT_MS = 60_000;
@@ -465,7 +528,7 @@ type Launch = {
   refine?: boolean;
   /** A closeout launch: like refine, it responds at launch and is never watched. */
   closeout?: boolean;
-  /** A sentence the started thought ends with, like why Fable was skipped. */
+  /** What the started thought ends with: any Fable check clause, then why this model was picked. */
   note?: string;
 };
 type Launches = Record<string, Launch>;
@@ -848,38 +911,56 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
 
   const matched = issue.model === undefined ? undefined : matchModel(issue.model, Object.keys(pool.models));
-  // A level launches its first name until the usage picker chooses among the list.
-  let model = matched ?? pool.levels[issue.level][0]!;
-  // Without a matched pin, a refine launch uses the Fable entry while Fable has usage left, and a deep implementation
-  // issue does too when the judge says yes. Read before `orca open`: an Orca that isn't up yet reads as unreadable, which still allows Fable.
+  // A matched pin launches its model with no usage reading. Otherwise the picker chooses from the level's list, after a
+  // refine launch or a deep implementation issue the judge approves has tried the Fable entry.
+  // Read before `orca open`: an Orca that isn't up yet gives no reading, which blocks nothing.
+  let model: string;
   let note: string | undefined;
   const fableLog: Record<string, string> = {};
-  const judge = !refine && !closeout && issue.level === 'deep' ? pool.fableCheck?.judge : undefined;
+  const { level } = issue;
+  const judge = !refine && !closeout && level === 'deep' ? pool.fableCheck?.judge : undefined;
   const again = saved && saved.branch === branchName && Object.hasOwn(pool.models, saved.model) ? saved : undefined;
-  if (pool.fableCheck && matched === undefined && (refine || judge) && again) {
-    // A relaunch of an unfinished launch keeps the model it chose; the check never runs twice for one launch.
+  if (matched !== undefined) {
+    model = matched;
+    note = 'Pinned.';
+    log('pick', { level, choice: model, reason: note });
+  } else if (again) {
+    // A relaunch of an unfinished launch keeps the model it chose; the check and the picker never run twice for one launch.
     ({ model, note } = again);
-  } else if (pool.fableCheck && matched === undefined && (refine || judge)) {
-    const usage = await fableUsage(deps);
-    if (usage.state === 'out') {
-      const reason = `${usage.window} ${Math.round(usage.percent)}%`;
-      note = `Fable out of usage (${reason}).`;
-      Object.assign(fableLog, { fableCheck: 'out-of-usage', fableCheckReason: reason });
-    } else {
-      const notes = usage.state === 'unreadable' ? ['Fable usage unreadable.'] : [];
-      if (judge) {
-        const verdict = await askJudge(deps, pool.models[judge]!, task);
-        if (verdict.answer === 'yes') model = pool.fableCheck.model;
-        notes.push(verdict.answer === 'error' ? `Fable check failed (${verdict.reason}).`
-          : `Fable check: ${verdict.answer}${verdict.reason ? ` — ${verdict.reason}` : ''}.`);
-        Object.assign(fableLog, { fableCheck: verdict.answer, fableCheckReason: verdict.reason });
+  } else {
+    const usage = await readUsage(deps);
+    const now = (deps.now ?? Date.now)();
+    const notes: string[] = [];
+    let fable: Candidate | undefined;
+    let useFable = false;
+    if (pool.fableCheck && (refine || judge)) {
+      fable = judgeModel(usage, pool, pool.fableCheck.model, level, now);
+      if (fable.verdict === 'blocked') {
+        const reason = `${fable.at!.window} ${Math.round(fable.at!.used)}%`;
+        notes.push(`Fable out of usage (${reason}).`);
+        Object.assign(fableLog, { fableCheck: 'out-of-usage', fableCheckReason: reason });
       } else {
-        model = pool.fableCheck.model;
-        if (usage.state === 'unreadable') fableLog.fableCheckReason = 'unreadable';
-        else fableLog.fableCheck = 'ok';
+        if (fable.verdict === 'no-reading') notes.push('Fable usage unreadable.');
+        if (judge) {
+          const verdict = await askJudge(deps, pool.models[judge]!, task);
+          useFable = verdict.answer === 'yes';
+          notes.push(verdict.answer === 'error' ? `Fable check failed (${verdict.reason}).`
+            : `Fable check: ${verdict.answer}${verdict.reason ? ` — ${verdict.reason}` : ''}.`);
+          Object.assign(fableLog, { fableCheck: verdict.answer, fableCheckReason: verdict.reason });
+        } else {
+          useFable = true;
+          if (fable.verdict === 'no-reading') fableLog.fableCheckReason = 'unreadable';
+          else fableLog.fableCheck = 'ok';
+        }
       }
-      note = notes.join(' ') || undefined;
     }
+    const candidates = pool.levels[level].map((name) => judgeModel(usage, pool, name, level, now));
+    const picked = useFable ? { model: fable!.name, reason: 'Fable check.' } : pickModel(candidates, level, now);
+    model = picked.model;
+    // The Fable check clause already says why Fable launched.
+    if (!useFable) notes.push(picked.reason);
+    note = notes.join(' ') || undefined;
+    log('pick', { level, ...pickLog(usage, useFable ? [fable!] : fable && !pool.levels[level].includes(fable.name) ? [fable, ...candidates] : candidates), choice: model, reason: picked.reason });
   }
   if (issue.model !== undefined && matched === undefined) {
     await api.update(claim, 'thought', `Couldn't match model pin \`${issue.model}\`; using level \`${issue.level}\` with ${model}.`);
