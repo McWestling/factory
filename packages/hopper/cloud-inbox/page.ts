@@ -181,7 +181,7 @@ const modelSelect = (name: string, label: string, blank: string, names: string[]
 
 const LEVEL_HINTS = { light: 'Small, well-specified changes.', standard: 'Most issues.', deep: 'Hard or risky changes.' };
 /** One of a level's models: its hidden input posts the name, in the order the list shows. */
-const levelRow = (level: string, name: string) => `<li draggable="true"><input type="hidden" name="${level}" value="${escape(name)}"><span aria-hidden="true">⋮⋮</span> <span>${
+const levelRow = (level: string, name: string) => `<li draggable="true"><input type="hidden" name="${level}" value="${escape(name)}"><span aria-hidden="true">⋮⋮</span> <span data-name>${
   escape(name)}</span> <button type="button" data-move="up" aria-label="Move ${escape(name)} up">↑</button><button type="button" data-move="down" aria-label="Move ${
   escape(name)} down">↓</button><button type="button" data-move="remove" aria-label="Remove ${escape(name)}">×</button></li>`;
 /** Drag, ↑ ↓, × and Add model… for each level's list. Native drag and drop; the hidden inputs move with their rows. */
@@ -193,9 +193,10 @@ for (const ul of document.querySelectorAll('ul[data-level]')) {
   const add = document.querySelector('select[data-level="' + level + '"]');
   const sync = () => {
     const names = [...ul.querySelectorAll('input')].map((input) => input.value);
-    for (const option of add.options) if (option.value) option.hidden = names.includes(option.value);
+    // Safari ignores hidden on an option, so it's disabled too.
+    for (const option of add.options) if (option.value) option.hidden = option.disabled = names.includes(option.value);
   };
-  ul.addEventListener('dragstart', (e) => { dragged = e.target.closest('li'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); });
+  ul.addEventListener('dragstart', (e) => { dragged = e.target.closest?.('li') ?? null; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); });
   ul.addEventListener('dragend', () => { dragged = null; });
   ul.addEventListener('dragover', (e) => {
     if (!dragged || dragged.parentElement !== ul) return;
@@ -217,15 +218,13 @@ for (const ul of document.querySelectorAll('ul[data-level]')) {
   add.addEventListener('change', () => {
     const name = add.value;
     if (!name) return;
+    // The template is levelRow with a {name} placeholder; fill it without parsing the name as markup.
     const li = template.content.firstElementChild.cloneNode(true);
     const input = li.querySelector('input');
     input.name = level;
     input.value = name;
-    li.querySelectorAll('span')[1].textContent = name;
-    const [up, down, remove] = li.querySelectorAll('button');
-    up.setAttribute('aria-label', 'Move ' + name + ' up');
-    down.setAttribute('aria-label', 'Move ' + name + ' down');
-    remove.setAttribute('aria-label', 'Remove ' + name);
+    li.querySelector('[data-name]').textContent = name;
+    for (const button of li.querySelectorAll('button')) button.setAttribute('aria-label', button.getAttribute('aria-label').replace('{name}', () => name));
     ul.append(li);
     add.value = '';
     sync();
@@ -257,10 +256,10 @@ ${LEVELS.map((level) => {
 <p>${LEVEL_HINTS[level]}</p>
 <ul data-level="${level}">${names.map((name) => levelRow(level, name)).join('')}</ul>
 <p><select data-level="${level}" aria-label="Add a model to ${level}"><option value="">Add model…</option>${Object.keys(models).map((name) =>
-    `<option value="${escape(name)}"${names.includes(name) ? ' hidden' : ''}>${escape(name)}</option>`).join('')}</select></p>
+    `<option value="${escape(name)}"${names.includes(name) ? ' hidden disabled' : ''}>${escape(name)}</option>`).join('')}</select></p>
 </fieldset>`;
   }).join('\n')}
-<template id="level-row">${levelRow('', '')}</template>`,
+<template id="level-row">${levelRow('', '{name}')}</template>`,
       read: (form) => ({ levels: { light: form.getAll('light'), standard: form.getAll('standard'), deep: form.getAll('deep') } }),
       script: LEVELS_SCRIPT,
     },

@@ -3080,10 +3080,12 @@ test('the Levels form lists each level\'s models in order with ↑ ↓ ×, offer
   assert.deepEqual(list('deep'), ['deep=Opus', 'deep=Luna', 'deep=Fable']);
   assert.match(html, /<li draggable="true">.*<button type="button" data-move="up" aria-label="Move Luna up">↑<\/button><button type="button" data-move="down" aria-label="Move Luna down">↓<\/button><button type="button" data-move="remove" aria-label="Remove Luna">×<\/button><\/li>/);
   // The add select posts nothing; it offers the configured models a level doesn't list yet.
-  const offered = (level: string) => [...html.match(new RegExp(`<select data-level="${level}"[^>]*>(.*?)</select>`))![1]!.matchAll(/<option value="([^"]*)"( hidden)?>/g)]
+  const offered = (level: string) => [...html.match(new RegExp(`<select data-level="${level}"[^>]*>(.*?)</select>`))![1]!.matchAll(/<option value="([^"]*)"( hidden disabled)?>/g)]
     .filter(([, , hidden]) => !hidden).map(([, value]) => value);
   assert.deepEqual(offered('light'), ['', 'Luna', 'Fable']);
   assert.deepEqual(offered('deep'), ['']);
+  // Safari ignores hidden on an option, so a listed model is disabled too.
+  assert.match(html, /<select data-level="deep"[^>]*><option value="">Add model…<\/option><option value="Opus" hidden disabled>/);
   assert.doesNotMatch(html, /<select name=/);
   const nonce = html.match(/<script nonce="([0-9a-f]{32})">/)![1];
   assert.match(res.headers.get('Content-Security-Policy')!, new RegExp(`default-src 'none'; script-src 'nonce-${nonce}';`));
