@@ -183,6 +183,8 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
     },
     async exec(file, args) {
       assert.equal(file, 'orca');
+      // No usage reading unless a test gives one: the picker then goes by preference order. Kept out of `argv`.
+      if (args[0] === 'account') return { stdout: ok };
       argv.push(args);
       if (args[0] === 'repo' && args[1] === 'list') return { stdout: repoList() };
       if (args[0] === 'repo' && args[1] === 'show') return { stdout: repoInfo };
@@ -234,7 +236,7 @@ test('a launch Orca put on a suffixed branch records and reports that branch, no
   const launch = { repo: 'owner/repo', branch: suffixed };
   assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1'].launch, launch);
   assert.deepEqual((await f.inbox.queue.watching('example-machine'))[0]!.launch, launch);
-  assert.deepEqual(f.updates, [['thought', `🛠️ Started Claude Opus 5.5 in Orca on \`${suffixed}\`.`]]);
+  assert.deepEqual(f.updates, [['thought', `🛠️ Started Claude Opus 5.5 in Orca on \`${suffixed}\`. Pinned.`]]);
 });
 
 for (const branch of ['refs/heads/bad..name', 'refs/tags/v1', suffixed, 7]) {
@@ -509,7 +511,7 @@ for (const statusType of ['unstarted', 'started', 'completed']) {
       'POST /jobs/session-1/updates',
       'POST /jobs/session-1/launched',
     ]);
-    assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']]);
+    assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']]);
   });
 }
 
@@ -626,7 +628,7 @@ test('a failed rename is logged but leaves the outcome, lastError and messages a
   assert.deepEqual(f.argv.filter((args) => args[1] === 'set').length, 1);
   assert.ok(outcomes.includes('rename-failed'));
   assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
-  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']]);
+  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']]);
 });
 
 test('a rename gets a short timeout, so a hung Orca holds the job for 30 seconds at most', async () => {
@@ -698,7 +700,8 @@ for (const [label, settings] of [
   });
 }
 
-const fablePool: PoolSettings = { ...refinePool, fableCheck: { model: 'Claude Opus 5.5' } };
+const fablePool: PoolSettings = { ...refinePool, models: { ...pool.models, 'Claude Fable 5.2': { agent: 'claude', model: 'claude-fable-5-2' } },
+  fableCheck: { model: 'Claude Fable 5.2' } };
 const usage = (claude: Record<string, unknown> = {}) => JSON.stringify({ ok: true, result: { rateLimits: { claude: {
   session: { usedPercent: 10 }, weekly: { usedPercent: 20 }, fableWeekly: { usedPercent: 89.9 },
   updatedAt: Date.now(), status: 'ok', error: null, ...claude } } } });
@@ -722,11 +725,10 @@ async function fableFakes(reading: string | Error, task = refineTask, settings: 
   return { ...f, logs, run, model, read, launched };
 }
 
-test('without fableCheck, a refine launch uses levels.deep and never reads usage', async () => {
+test('without fableCheck, a refine launch picks from levels.deep', async () => {
   const f = await fableFakes(usage(), refineTask, refinePool);
   assert.equal(await f.run(), 'launched');
   assert.equal(f.model(), 'gpt-6-luna');
-  assert.equal(f.read(), false);
   assert.equal(f.launched().fableCheck, undefined);
 });
 
@@ -734,8 +736,8 @@ test('with fableCheck and every window under 90%, a refine launch uses the Fable
   const f = await fableFakes(usage());
   assert.equal(await f.run(), 'launched');
   assert.deepEqual(f.argv.find((args) => args[0] === 'account'), ['account', 'list', '--json']);
-  assert.equal(f.model(), 'claude-opus-5-5');
-  assert.equal(f.updates[0]![1], '🗺️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.');
+  assert.equal(f.model(), 'claude-fable-5-2');
+  assert.equal(f.updates[0]![1], '🗺️ Started Claude Fable 5.2 in Orca on `someone/abc-123-do-the-thing`.');
   assert.equal(f.launched().fableCheck, 'ok');
 });
 
@@ -746,7 +748,7 @@ for (const window of ['session', 'weekly', 'fableWeekly']) {
     assert.equal(f.model(), 'gpt-6-luna');
     const percent = window === 'fableWeekly' ? 97 : 90;
     assert.equal(f.updates[0]![1],
-      `🗺️ Started GPT-6 Luna in Orca on \`someone/abc-123-do-the-thing\`. Fable out of usage (${window} ${percent}%).`);
+      `🗺️ Started GPT-6 Luna in Orca on \`someone/abc-123-do-the-thing\`. Fable out of usage (${window} ${percent}%). First choice for deep.`);
     assert.equal(f.launched().fableCheck, 'out-of-usage');
     assert.equal(f.launched().fableCheckReason, `${window} ${percent}%`);
   });
@@ -755,8 +757,8 @@ for (const window of ['session', 'weekly', 'fableWeekly']) {
 for (const [label, reading] of [
   ['a failed command', orcaError('runtime_unavailable')],
   ['a status other than ok', usage({ status: 'error' })],
-  ['a missing window', usage({ weekly: null })],
-  ['a non-numeric percent', usage({ session: { usedPercent: '95' } })],
+  ['no window', usage({ session: null, weekly: null, fableWeekly: null })],
+  ['only non-numeric percents', usage({ session: { usedPercent: '95' }, weekly: { usedPercent: '95' }, fableWeekly: { usedPercent: '95' } })],
   ['an updatedAt over an hour old', usage({ updatedAt: Date.now() - 61 * 60_000 })],
   ['no claude reading', JSON.stringify({ ok: true, result: { rateLimits: {} } })],
   ['output that is not JSON', 'not json'],
@@ -764,7 +766,7 @@ for (const [label, reading] of [
   test(`${label} counts as usage left: the refine launch uses the Fable model and says usage was unreadable`, async () => {
     const f = await fableFakes(reading);
     assert.equal(await f.run(), 'launched');
-    assert.equal(f.model(), 'claude-opus-5-5');
+    assert.equal(f.model(), 'claude-fable-5-2');
     assert.match(f.updates[0]![1], /\. Fable usage unreadable\.$/);
     assert.equal(f.launched().fableCheckReason, 'unreadable');
   });
@@ -777,16 +779,15 @@ test('a refine launch with a matched model pin uses the pin and reads no usage',
   assert.equal(f.read(), false);
 });
 
-test('without fableCheck.judge, a deep implementation issue launches levels.deep and reads no usage', async () => {
+test('without fableCheck.judge, a deep implementation issue picks from levels.deep', async () => {
   const f = await fableFakes(usage(), { ...goodTask, description: '[repo=owner/repo] [level=deep]' });
   assert.equal(await f.run(), 'launched');
   assert.equal(f.model(), 'gpt-6-luna');
-  assert.equal(f.read(), false);
 });
 
 const judgePool: PoolSettings = { ...fablePool,
   models: { ...fablePool.models, 'Claude Haiku': { agent: 'claude', model: 'claude-haiku-5-5' } },
-  fableCheck: { model: 'Claude Opus 5.5', judge: 'Claude Haiku' } };
+  fableCheck: { model: 'Claude Fable 5.2', judge: 'Claude Haiku' } };
 const deepTask: Partial<Task> = { ...goodTask, title: 'Rework the queue', description: '[repo=owner/repo] [level=deep]', projectDescription: 'The map.' };
 const criteria = (() => { const path = join(mkdtempSync(join(tmpdir(), 'fable-check-')), 'fable-check.md'); writeFileSync(path, 'Criteria.'); return path; })();
 /** A deep job with a judge saved: Orca reads `reading` for usage, and the judge answers `answer`, recorded with its input. */
@@ -807,14 +808,14 @@ async function judgeFakes(answer: string | Error, { reading = usage(), task = de
 test('a deep issue the judge says yes to launches the Fable model, with the verdict in the thought and log', async () => {
   const f = await judgeFakes('Yes\nIt leaves the queue design open.\n');
   assert.equal(await f.run(), 'launched');
-  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.model(), 'claude-fable-5-2');
   assert.deepEqual(f.judged.map(({ args, input, timeout }) => ({ args, input, timeout })), [{
     args: ['-p', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence'],
     input: 'Criteria.\n\n# Issue title\n\nRework the queue\n\n# Issue description\n\n[repo=owner/repo] [level=deep]\n\n# Project description\n\nThe map.\n',
     timeout: 60_000,
   }]);
   assert.equal(f.judged[0]!.cwd, tmpdir());
-  assert.equal(f.updates[0]![1], '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Fable check: yes — It leaves the queue design open.');
+  assert.equal(f.updates[0]![1], '🛠️ Started Claude Fable 5.2 in Orca on `someone/abc-123-do-the-thing`. Fable check: yes — It leaves the queue design open.');
   assert.equal(f.launched().fableCheck, 'yes');
   assert.equal(f.launched().fableCheckReason, 'It leaves the queue design open');
 });
@@ -823,7 +824,7 @@ test('a deep issue the judge says no to launches levels.deep, with the reason', 
   const f = await judgeFakes('no — a contained change with a clear brief.');
   assert.equal(await f.run(), 'launched');
   assert.equal(f.model(), 'gpt-6-luna');
-  assert.equal(f.updates[0]![1], '🛠️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`. Fable check: no — a contained change with a clear brief.');
+  assert.equal(f.updates[0]![1], '🛠️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`. Fable check: no — a contained change with a clear brief. First choice for deep.');
   assert.equal(f.launched().fableCheck, 'no');
   assert.equal(f.launched().fableCheckReason, 'a contained change with a clear brief');
 });
@@ -832,7 +833,7 @@ test('a task from an older Cloud Inbox, without title or project, still reaches 
   const f = await judgeFakes('yes\nHard.');
   forceTask(f, { ...goodTask, description: '[repo=owner/repo] [level=deep]' });
   assert.equal(await f.run(), 'launched');
-  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.model(), 'claude-fable-5-2');
   assert.match(f.judged[0]!.input!, /# Issue title\n\n\n\n# Issue description\n\n\[repo=owner\/repo\] \[level=deep\]\n\n# Project description\n\n\n$/);
 });
 
@@ -849,7 +850,7 @@ for (const [label, answer, reason, setup] of [
     setup?.(f.deps);
     assert.equal(await f.run(), 'launched');
     assert.equal(f.model(), 'gpt-6-luna');
-    assert.match(f.updates[0]![1], new RegExp(`\\. Fable check failed \\(${reason}\\)\\.$`));
+    assert.match(f.updates[0]![1], new RegExp(`\\. Fable check failed \\(${reason}\\)\\. First choice for deep\\.$`));
     assert.equal(f.launched().fableCheck, 'error');
     assert.equal(f.launched().fableCheckReason, reason);
   });
@@ -860,14 +861,14 @@ test('with Fable out of usage, a deep issue launches levels.deep and the judge n
   assert.equal(await f.run(), 'launched');
   assert.equal(f.model(), 'gpt-6-luna');
   assert.deepEqual(f.judged, []);
-  assert.match(f.updates[0]![1], /\. Fable out of usage \(fableWeekly 97%\)\.$/);
+  assert.match(f.updates[0]![1], /\. Fable out of usage \(fableWeekly 97%\)\. First choice for deep\.$/);
   assert.equal(f.launched().fableCheck, 'out-of-usage');
 });
 
 test('with usage unreadable, the judge still decides and the thought says both', async () => {
   const f = await judgeFakes('yes\nHard.', { reading: 'not json' });
   assert.equal(await f.run(), 'launched');
-  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.model(), 'claude-fable-5-2');
   assert.match(f.updates[0]![1], /\. Fable usage unreadable\. Fable check: yes — Hard\.$/);
   assert.equal(f.launched().fableCheck, 'yes');
 });
@@ -905,12 +906,12 @@ test('the real exec passes input through stdin without a shell, so nothing in it
 
 test('a relaunch of an unfinished deep launch reuses its saved model and asks the judge once', async () => {
   const f = await judgeFakes('yes\nHard.');
-  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'Claude Opus 5.5', launched: false,
+  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'Claude Fable 5.2', launched: false,
     thoughtPosted: false, githubRepo: 'owner/repo', note: 'Fable check: yes — Hard.' };
   writeFileSync(f.deps.launches, JSON.stringify({ 'session-1': saved }));
   assert.equal(await f.run(), 'launched');
   assert.deepEqual(f.judged, []);
-  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.model(), 'claude-fable-5-2');
   assert.match(f.updates[0]![1], /\. Fable check: yes — Hard\.$/);
 });
 
@@ -920,16 +921,249 @@ test('a launch whose thought was lost keeps its Fable note for the retry', async
   await f.run();
   const saved = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
   assert.equal(saved.thoughtPosted, false);
-  assert.equal(saved.note, 'Fable out of usage (session 95%).');
+  assert.equal(saved.note, 'Fable out of usage (session 95%). First choice for deep.');
 });
 
+
+const HOUR = 3_600_000;
+/** A usage window `usedPercent` used that resets `inHours` from now. */
+const win = (usedPercent: number, inHours = 100) => ({ usedPercent, resetsAt: Date.now() + inHours * HOUR });
+/** Orca's reading with every window open, shaped like the real `rateLimits`; `over` replaces fields per provider. */
+const limits = (over: { claude?: Record<string, unknown>; codex?: Record<string, unknown> } = {}) => JSON.stringify({ ok: true, result: { rateLimits: {
+  claude: { provider: 'claude', session: win(10, 3), weekly: win(20), fableWeekly: win(20), monthly: null, updatedAt: Date.now(), error: null, status: 'ok', ...over.claude },
+  codex: { provider: 'codex', session: win(10, 3), weekly: win(20), monthly: null, updatedAt: Date.now(), error: null, status: 'ok', ...over.codex },
+  gemini: { provider: 'gemini', session: null, weekly: null, updatedAt: 0, error: null, status: 'unavailable' },
+  antigravityAccounts: [],
+} } });
+/** An unpinned implementation job at `level` with Orca reading `reading`: the launched model's name, the thought's last sentence and the `pick` log lines. */
+async function pickFakes(level: string, reading: string | Error, settings: PoolSettings = pool) {
+  const f = await fableFakes(reading, { ...goodTask, description: `[repo=owner/repo] [level=${level}]` }, settings);
+  const why = () => f.updates[0]![1].replace(/^.*?`\. /, '');
+  const picks = () => f.logs.filter((fields) => fields.outcome === 'pick');
+  return { ...f, why, picks };
+}
+
+for (const [level, id] of [['light', 'gpt-6-luna'], ['standard', 'claude-opus-5-5'], ['deep', 'claude-opus-5-5']] as const) {
+  test(`with every window open, a ${level} issue launches the first name in its list and says so`, async () => {
+    const f = await pickFakes(level, limits());
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), id);
+    assert.equal(f.why(), `First choice for ${level}.`);
+  });
+}
+
+for (const [level, cap, why, next] of [
+  ['light', 70, 'GPT-6 Luna is running out (Codex weekly 70% used, cap 70%).', 'claude-opus-5-5'],
+  ['standard', 80, 'Claude Opus 5.5 is running out (Claude weekly 80% used, cap 80%).', 'gpt-6-luna'],
+  ['deep', 90, 'Claude Opus 5.5 is running out (Claude weekly 90% used, cap 90%).', 'gpt-6-luna'],
+] as const) {
+  const provider = level === 'light' ? 'codex' : 'claude';
+  test(`a ${level} first choice with its weekly window at ${cap}% is skipped for the next name, and the thought says why`, async () => {
+    const f = await pickFakes(level, limits({ [provider]: { weekly: win(cap) } }));
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), next);
+    assert.equal(f.why(), why);
+  });
+  test(`a ${level} first choice with its weekly window just under ${cap}% still launches`, async () => {
+    const f = await pickFakes(level, limits({ [provider]: { weekly: win(cap - 0.5) } }));
+    assert.equal(await f.run(), 'launched');
+    assert.notEqual(f.model(), next);
+    assert.equal(f.why(), `First choice for ${level}.`);
+  });
+}
+
+for (const level of ['light', 'standard', 'deep']) {
+  test(`a session window at 90% blocks that provider's models at ${level}`, async () => {
+    const provider = level === 'light' ? 'codex' : 'claude';
+    const f = await pickFakes(level, limits({ [provider]: { session: win(90, 3) } }));
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), level === 'light' ? 'claude-opus-5-5' : 'gpt-6-luna');
+    assert.match(f.why(), / is running out \((Codex|Claude) session 90% used, cap 90%\)\.$/);
+  });
+}
+
+test('fableWeekly blocks a Fable model and not an Opus model', async () => {
+  const reading = limits({ claude: { fableWeekly: win(95) } });
+  const fableFirst = { ...fablePool, fableCheck: undefined, levels: { ...pool.levels, standard: ['Claude Fable 5.2', 'GPT-6 Luna'] } };
+  const fable = await pickFakes('standard', reading, fableFirst);
+  assert.equal(await fable.run(), 'launched');
+  assert.equal(fable.model(), 'gpt-6-luna');
+  assert.equal(fable.why(), 'Claude Fable 5.2 is running out (Fable weekly 95% used, cap 80%).');
+  const opus = await pickFakes('standard', reading);
+  assert.equal(await opus.run(), 'launched');
+  assert.equal(opus.model(), 'claude-opus-5-5');
+  assert.match(String(opus.picks()[0]!.candidates), /^Claude Opus 5\.5: open \(session 10%, weekly 20%\);/);
+});
+
+test('a later name whose weekly window resets within 24 hours under 75% used wins over an open first choice', async () => {
+  const f = await pickFakes('standard', limits({ codex: { weekly: win(40, 9) } }));
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.why(), 'Codex weekly resets in 9 h with 40% used.');
+});
+
+for (const [label, codex] of [
+  ['its weekly window at 75%', { weekly: win(75, 9) }],
+  ['its weekly window resetting in 25 hours', { weekly: win(40, 25) }],
+  ['only its session window near reset', { session: win(40, 1) }],
+  ['its session window at the cap', { weekly: win(40, 9), session: win(90, 3) }],
+] as const) {
+  test(`a later name with ${label} does not win by use it or lose it`, async () => {
+    const f = await pickFakes('standard', limits({ codex }));
+    assert.equal(await f.run(), 'launched');
+    assert.equal(f.model(), 'claude-opus-5-5');
+    assert.equal(f.why(), 'First choice for standard.');
+  });
+}
+
+test('a window whose resetsAt has passed counts as 0% used', async () => {
+  const f = await pickFakes('standard', limits({ claude: { weekly: win(99, -1), session: win(99, -1) } }));
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.match(String(f.picks()[0]!.candidates), /^Claude Opus 5\.5: open \(session 0%, weekly 0%\);/);
+});
+
+test('with every name blocked, the first launches and the thought says every model was running out', async () => {
+  const f = await pickFakes('standard', limits({ claude: { weekly: win(85) }, codex: { session: win(95, 3) } }));
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.why(), 'Every standard model is running out; launched the first.');
+});
+
+// Codex would be blocked at light, and would win at standard by use it or lose it, if its reading counted.
+const spent = { session: win(99, 3), weekly: win(99) };
+const resetting = { weekly: win(40, 9) };
+for (const [label, reading] of [
+  ['a failed command', () => orcaError('runtime_unavailable')],
+  ['output that is not JSON', () => 'not json'],
+  ['a status other than ok', (codex: object) => limits({ codex: { ...codex, status: 'error' } })],
+  ['an updatedAt over 60 minutes old', (codex: object) => limits({ codex: { ...codex, updatedAt: Date.now() - 61 * 60_000 } })],
+  ['no usable window', () => limits({ codex: { session: null, weekly: null } })],
+  ['no entry', () => JSON.stringify({ ok: true, result: { rateLimits: { claude: JSON.parse(limits()).result.rateLimits.claude, antigravityAccounts: [] } } })],
+] as const) {
+  test(`a provider with ${label} has no reading: not blocked, never use it or lose it, logged as no-reading`, async () => {
+    const light = await pickFakes('light', reading(spent));
+    assert.equal(await light.run(), 'launched');
+    assert.equal(light.model(), 'gpt-6-luna');
+    assert.equal(light.why(), 'First choice for light.');
+    assert.match(String(light.picks()[0]!.candidates), /^GPT-6 Luna: no-reading;/);
+    const standard = await pickFakes('standard', reading(resetting));
+    assert.equal(await standard.run(), 'launched');
+    assert.equal(standard.model(), 'claude-opus-5-5');
+    assert.match(String(standard.picks()[0]!.candidates), /; GPT-6 Luna: no-reading$/);
+  });
+}
+
+test('a provider with one window missing is still judged by the window it has', async () => {
+  const weeklyOnly = await pickFakes('light', limits({ codex: { session: null, weekly: win(95) } }));
+  assert.equal(await weeklyOnly.run(), 'launched');
+  assert.equal(weeklyOnly.model(), 'claude-opus-5-5');
+  assert.equal(weeklyOnly.why(), 'GPT-6 Luna is running out (Codex weekly 95% used, cap 70%).');
+  const sessionOnly = await pickFakes('standard', limits({ codex: { session: win(10, 3), weekly: null } }));
+  assert.equal(await sessionOnly.run(), 'launched');
+  assert.equal(sessionOnly.model(), 'claude-opus-5-5');
+  assert.match(String(sessionOnly.picks()[0]!.candidates), /; GPT-6 Luna: open \(session 10%\)$/);
+});
+
+test('another <name>Weekly window covers the models whose id contains its name', async () => {
+  const reading = limits({ claude: { opusWeekly: win(95) } });
+  const opus = await pickFakes('standard', reading);
+  assert.equal(await opus.run(), 'launched');
+  assert.equal(opus.model(), 'gpt-6-luna');
+  assert.equal(opus.why(), 'Claude Opus 5.5 is running out (Opus weekly 95% used, cap 80%).');
+  const fable = await pickFakes('standard', reading, { ...fablePool, fableCheck: undefined, levels: { ...pool.levels, standard: ['Claude Fable 5.2', 'GPT-6 Luna'] } });
+  assert.equal(await fable.run(), 'launched');
+  assert.equal(fable.model(), 'claude-fable-5-2');
+});
+
+test('a model whose agent Orca reads no usage for keeps its place in the list', async () => {
+  const neon = { ...pool, models: { ...pool.models, 'Gemini 4 Neon': { agent: 'antigravity', model: 'gemini-4-neon-high' } },
+    levels: { ...pool.levels, standard: ['Gemini 4 Neon', 'Claude Opus 5.5'] } };
+  const f = await pickFakes('standard', limits(), neon);
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gemini-4-neon-high');
+  assert.equal(f.picks()[0]!.candidates, 'Gemini 4 Neon: no-reading; Claude Opus 5.5: open (session 10%, weekly 20%)');
+});
+
+test('a matched pin launches its model, says Pinned and never reads usage', async () => {
+  const f = await fableFakes(limits({ codex: spent }), { ...goodTask, description: description('GPT-6 Luna') }, pool);
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.read(), false);
+  assert.match(f.updates[0]![1], /\. Pinned\.$/);
+  assert.deepEqual(f.logs.filter((fields) => fields.outcome === 'pick'),
+    [{ event: 'job', session: 'session-1', outcome: 'pick', level: 'standard', choice: 'GPT-6 Luna', reason: 'Pinned.' }]);
+});
+
+test('an unknown pin posts its thought, then goes through the picker', async () => {
+  const f = await fableFakes(limits({ claude: { weekly: win(85) } }), { ...goodTask, description: description('unknown') }, pool);
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.deepEqual(f.updates.map(([, body]) => body), [
+    "Couldn't match model pin `unknown`; using level `standard` with GPT-6 Luna.",
+    '🛠️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`. Claude Opus 5.5 is running out (Claude weekly 85% used, cap 80%).',
+  ]);
+});
+
+test('a closeout launch picks from the standard list', async () => {
+  const f = await closeoutFakes();
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => args[0] === 'account'
+    ? { stdout: limits({ claude: { weekly: win(85) } }) } : exec(file, args, timeout);
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'closeout-launched');
+  assert.deepEqual(agentLaunches(f.argv), [['agent', 'launch', '--agent', 'codex', '--worktree', 'path:/worktrees/abc-123', '--model', 'gpt-6-luna',
+    '--effort', 'high', '--prompt', '$do-closeout ABC-123\nDelegated run: nobody is watching this session.', '--json']]);
+  assert.equal(f.updates[0]![1],
+    '🧹 Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing` for closeout. Claude Opus 5.5 is running out (Claude weekly 85% used, cap 80%).');
+});
+
+test('a refine launch with Fable blocked picks from the deep list, not always its first name', async () => {
+  const f = await fableFakes(limits({ claude: { fableWeekly: win(97) }, codex: { session: win(95, 3) } }));
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-opus-5-5');
+  assert.equal(f.updates[0]![1], '🗺️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. '
+    + 'Fable out of usage (fableWeekly 97%). GPT-6 Luna is running out (Codex session 95% used, cap 90%).');
+  assert.equal(f.launched().fableCheck, 'out-of-usage');
+});
+
+test('each launch writes one pick line with every candidate\'s readings and verdict, the reading\'s age, the choice and the reason', async () => {
+  const f = await pickFakes('standard', limits({ claude: { weekly: win(84), updatedAt: Date.now() - 12 * 60_000 }, codex: { weekly: win(40, 9) } }));
+  assert.equal(await f.run(), 'launched');
+  assert.deepEqual(f.picks(), [{ event: 'job', session: 'session-1', outcome: 'pick', level: 'standard',
+    candidates: 'Claude Opus 5.5: blocked (session 10%, weekly 84%); GPT-6 Luna: use-or-lose (session 10%, weekly 40%)',
+    age: 'claude 12 min; codex 0 min', choice: 'GPT-6 Luna', reason: 'Codex weekly resets in 9 h with 40% used.' }]);
+  assert.equal(f.argv.filter((args) => args[0] === 'account').length, 1);
+});
+
+test('a deep issue the judge approves reads usage once and logs the Fable entry as its pick', async () => {
+  const f = await judgeFakes('yes\nHard.', { reading: limits() });
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'claude-fable-5-2');
+  assert.equal(f.argv.filter((args) => args[0] === 'account').length, 1);
+  const picks = f.logs.filter((fields) => fields.outcome === 'pick');
+  assert.equal(picks.length, 1);
+  assert.equal(picks[0]!.candidates, 'Claude Fable 5.2: open (session 10%, weekly 20%, fableWeekly 20%)');
+  assert.equal(picks[0]!.choice, 'Claude Fable 5.2');
+});
+
+test('a relaunch of an unfinished launch reuses its saved model and note, and the picker never runs again', async () => {
+  const f = await pickFakes('standard', limits());
+  const saved = { at: Date.now(), repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: false,
+    thoughtPosted: false, githubRepo: 'owner/repo', note: 'Codex weekly resets in 9 h with 40% used.' };
+  writeFileSync(f.deps.launches, JSON.stringify({ 'session-1': saved }));
+  assert.equal(await f.run(), 'launched');
+  assert.equal(f.model(), 'gpt-6-luna');
+  assert.equal(f.read(), false);
+  assert.deepEqual(f.picks(), []);
+  assert.equal(f.why(), 'Codex weekly resets in 9 h with 40% used.');
+});
 
 test('a refine launch posts its response after reporting launched, and is never watched', async () => {
   const f = await refineFakes();
   await poll(config, f.deps);
   assert.deepEqual(f.requests, ['POST /jobs/claim', 'GET /jobs/session-1/task', 'POST /jobs/session-1/updates',
     'POST /jobs/session-1/launched', 'POST /jobs/session-1/updates']);
-  assert.deepEqual(f.updates, [['thought', '🗺️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`.'], ['response', refining]]);
+  assert.deepEqual(f.updates, [['thought', '🗺️ Started GPT-6 Luna in Orca on `someone/abc-123-do-the-thing`. First choice for deep.'], ['response', refining]]);
   assert.deepEqual(readWatches(f.deps), {});
   assert.equal(readFileSync(f.deps.launches, 'utf8'), '{}');
 });
@@ -1092,7 +1326,7 @@ for (const restart of [false, true]) {
     assert.ok(!inbox.ops.includes('failed'));
     assert.ok(inbox.issueEdits.length > 0 && inbox.issueEdits.every((edit) => !('delegateId' in edit)));
     assert.equal(readFileSync(f.deps.launches, 'utf8'), '{}');
-    assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']);
+    assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
   });
 }
 
@@ -1119,7 +1353,7 @@ test("another machine can't relaunch a job whose launch report was lost; the ori
   assert.equal(a.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
   assert.equal(readFileSync(a.deps.launches, 'utf8'), '{}');
   assert.equal(JSON.parse(readFileSync(a.deps.watches, 'utf8'))['session-1'].ready, true);
-  assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']);
+  assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
   assert.equal(await poll(other, b.deps), false);
   assert.deepEqual(b.argv, []);
 });
@@ -1208,7 +1442,7 @@ test('recovery posts a lost thought once and remembers it across another reclaim
     await inbox.queue.deliver();
     assert.deepEqual(restarted.argv, []);
   }
-  assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']);
+  assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
   assert.deepEqual(inbox.state(), ['launched']);
 });
 
@@ -1797,7 +2031,7 @@ for (const [pin, model, id] of [
     assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, models } }), 'launched');
     const create = f.argv.find((args) => args[1] === 'create')!;
     assert.equal(create[create.indexOf('--model') + 1], id);
-    assert.equal(f.updates.at(-1)?.[1], `🛠️ Started ${model} in Orca on \`someone/abc-123-do-the-thing\`.`);
+    assert.equal(f.updates.at(-1)?.[1], `🛠️ Started ${model} in Orca on \`someone/abc-123-do-the-thing\`. ${pin === 'luna' ? 'Pinned.' : 'First choice for standard.'}`);
     assert.equal(f.updates.length, pin === 'luna' ? 1 : 2);
   });
 }
@@ -2250,7 +2484,7 @@ test('a closeout with its worktree launches do-closeout there with the standard 
   const f = await closeoutFakes();
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'closeout-launched');
   assert.deepEqual(agentLaunches(f.argv), [closeoutArgv('claude', 'claude-opus-5-5', 'high', '/')]);
-  assert.deepEqual(f.updates, [['thought', '🧹 Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing` for closeout.'], ['response', closing]]);
+  assert.deepEqual(f.updates, [['thought', '🧹 Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing` for closeout. First choice for standard.'], ['response', closing]]);
   assert.deepEqual(f.requests, ['GET /jobs/session-1/task', 'POST /jobs/session-1/updates',
     'POST /jobs/session-1/launched', 'POST /jobs/session-1/updates']);
   assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
@@ -2335,7 +2569,7 @@ test('a closeout whose launched report was lost is reported on reclaim without r
     return fetch(input, init);
   };
   await handleJob(config, f.deps, await f.claim());
-  assert.deepEqual(f.updates, [['thought', '🧹 Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing` for closeout.']]);
+  assert.deepEqual(f.updates, [['thought', '🧹 Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing` for closeout. First choice for standard.']]);
   f.inbox.clock.now += 10 * 60_000;
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'closeout-launched');
   assert.equal(agentLaunches(f.argv).length, 1);
@@ -2403,7 +2637,7 @@ test('a delegation whose branch has one existing worktree launches with orca age
   ]]);
   assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
   assert.deepEqual(f.argv.at(-1), renamed('/worktrees/abc-123', '🛠️ abc-123-do-the-thing'));
-  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`.']]);
+  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']]);
   assert.deepEqual(readWatches(f.deps)['session-1']?.launch, { repo: 'owner/repo', branch: goodTask.branchName });
 
   f.inbox.prs([PR7]);
