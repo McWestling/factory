@@ -273,13 +273,6 @@ export class JobQueue {
     return true;
   }
 
-  /** Keeps `machine`'s latest snapshot and when it arrived. */
-  async report(machine: string, snapshot: Snapshot): Promise<void> {
-    this.#sql.exec(`INSERT INTO machines (name, snapshot, seen_at) VALUES (?, ?, ?)
-      ON CONFLICT (name) DO UPDATE SET snapshot = excluded.snapshot, seen_at = excluded.seen_at`,
-      machine, JSON.stringify(snapshot), this.#now());
-  }
-
   /** Every named machine's latest snapshot, and how many issues wait for a claim. */
   async pool(names: string[]): Promise<Pool> {
     const now = this.#now();
@@ -479,13 +472,20 @@ export class JobQueue {
    * lease, or returns undefined. Only a Runner that asks for closeout or Refinement jobs gets
    * them, and only while the pool settings' switches allow them; withheld jobs keep waiting.
    * The job carries the settings it was filtered with. With none saved, nothing is handed out.
+   * Every claim first keeps `machine`'s latest snapshot and when it arrived, which is how the
+   * pool knows the machine is online; a claim asking for no kinds does only that.
    */
-  async claim(machine: string, asked: readonly JobKind[] = ['delegation']): Promise<ClaimedJob | undefined> {
+  async claim(machine: string, snapshot: Snapshot, asked: readonly JobKind[]): Promise<ClaimedJob | 'no-settings' | undefined> {
     const now = this.#now();
+    this.#sql.exec(`INSERT INTO machines (name, snapshot, seen_at) VALUES (?, ?, ?)
+      ON CONFLICT (name) DO UPDATE SET snapshot = excluded.snapshot, seen_at = excluded.seen_at`,
+      machine, JSON.stringify(snapshot), now);
+    if (!asked.length) return undefined;
     if (this.#settle(now)) this.#wake();
     const { settings } = this.#savedSettings();
+    if (!settings) return 'no-settings';
     const kinds = asked.filter((kind) => kindAllowed(settings, kind));
-    if (!settings || !kinds.length) return undefined;
+    if (!kinds.length) return undefined;
     const claimId = crypto.randomUUID();
     const [row] = this.#sql.exec(
       `UPDATE jobs SET state = 'claimed', lease_until = ?, updated_at = ?, claim_id = ?, machine = ?
