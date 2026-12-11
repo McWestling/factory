@@ -146,6 +146,13 @@ When there is a **Needs you** heading:
 - **Someone in the session:** ask them about each item first, act on their answers (more fixes go through the loop's verify-and-push rule, and get one more re-review only if the round cap allows), then post the report with what is still left.
 - **Nobody in the session:** post the report and end. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run.
 
+**In Orca**, once the report is posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. Do it last, so nothing in the review renames the workspace after it, and ignore a failure as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
+
+```sh
+m=👎  # 👍 when the last verdict is happy
+b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "$m ${b##*/}" --json >/dev/null 2>&1 || true
+```
+
 End the session with the verdict and the report's links.
 
 ## Boundaries
