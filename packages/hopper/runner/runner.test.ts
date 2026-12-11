@@ -187,6 +187,8 @@ async function fakes(task: Partial<Task> | null = goodTask, orca: (string | Erro
       if (args[0] === 'account') return { stdout: ok };
       argv.push(args);
       if (args[0] === 'repo' && args[1] === 'list') return { stdout: repoList() };
+      if (args[0] === 'repo' && args[1] === 'show') return { stdout: repoInfo };
+      if (args[0] === 'worktree' && args[1] === 'list') return { stdout: listed([]) };
       const next = orca.shift() ?? ok;
       if (next instanceof Error) throw next;
       return { stdout: next };
@@ -468,6 +470,8 @@ test('a launch runs orca open, then the exact worktree create argv', async () =>
   assert.deepEqual(f.argv, [
     ['open', '--json'],
     ['repo', 'list', '--json'],
+    ['repo', 'show', '--repo', 'path:/repos/repo', '--json'],
+    ['worktree', 'list', '--repo', 'path:/repos/repo', '--limit', '10000', '--json'],
     ['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
       '--branch', 'someone/abc-123-do-the-thing', '--agent', 'claude', '--model', 'claude-opus-5-5',
       '--effort', 'high', '--prompt=/do-implement ABC-123\nDelegated run: nobody is watching this session.', '--setup', 'run', '--linear-issue', 'ABC-123', '--json'],
@@ -544,7 +548,7 @@ test('an issue no longer delegated is dropped silently', async () => {
 test('Orca still unavailable after one retry gets the Orca-down error', async () => {
   const f = await fakes(goodTask, [ok, orcaError('runtime_unavailable'), orcaError('runtime_unavailable')]);
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'orca-unavailable');
-  assert.equal(f.argv.length, 4);
+  assert.equal(f.argv.length, 6);
   assert.deepEqual(f.updates, [['error', "Orca isn't running on Example Mac. Open Orca and delegate again to retry."]]);
   assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
 });
@@ -552,7 +556,7 @@ test('Orca still unavailable after one retry gets the Orca-down error', async ()
 test('Orca becoming available on the retry launches', async () => {
   const f = await fakes(goodTask, [orcaError('runtime_unavailable'), orcaError('runtime_unavailable'), ok]);
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
-  assert.equal(f.argv.length, 4);
+  assert.equal(f.argv.length, 6);
 });
 
 const orcaFailures: [string | Error, string][] = [
@@ -565,7 +569,7 @@ for (const [failure, message] of orcaFailures) {
   test(`an Orca failure is reported, not retried: ${message.slice(0, 40)}`, async () => {
     const f = await fakes(goodTask, [ok, failure]);
     assert.notEqual(await handleJob(config, f.deps, await f.claim()), 'launched');
-    assert.equal(f.argv.length, 3);
+    assert.equal(f.argv.length, 5);
     assert.deepEqual(f.updates, [['error', message]]);
     assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
   });
@@ -1317,7 +1321,7 @@ for (const restart of [false, true]) {
     assert.equal(await poll(config, f.deps), true);
     await inbox.queue.deliver();
     const runs = restart ? [...argv, ...f.argv] : argv;
-    assert.equal(runs.filter((args) => args[0] === 'worktree').length, 1);
+    assert.equal(runs.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
     assert.deepEqual(inbox.state(), ['launched']);
     assert.ok(!inbox.ops.includes('failed'));
     assert.ok(inbox.issueEdits.length > 0 && inbox.issueEdits.every((edit) => !('delegateId' in edit)));
@@ -1346,7 +1350,7 @@ test("another machine can't relaunch a job whose launch report was lost; the ori
   assert.equal(await poll(config, a.deps), true);
   await inbox.queue.deliver();
   assert.deepEqual(inbox.state(), ['launched']);
-  assert.equal(a.argv.filter((args) => args[0] === 'worktree').length, 1);
+  assert.equal(a.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
   assert.equal(readFileSync(a.deps.launches, 'utf8'), '{}');
   assert.equal(JSON.parse(readFileSync(a.deps.watches, 'utf8'))['session-1'].ready, true);
   assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
@@ -1470,7 +1474,12 @@ test('a failed intent write refuses before a worktree can be created', async () 
   const f = await fakes();
   f.deps.launches = join(f.deps.launches, 'missing', 'launches.json');
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'launch-record-failed');
-  assert.deepEqual(f.argv, [['open', '--json'], ['repo', 'list', '--json']]);
+  assert.deepEqual(f.argv, [
+    ['open', '--json'],
+    ['repo', 'list', '--json'],
+    ['repo', 'show', '--repo', 'path:/repos/repo', '--json'],
+    ['worktree', 'list', '--repo', 'path:/repos/repo', '--limit', '10000', '--json'],
+  ]);
   assert.deepEqual(f.requests.slice(-2), ['POST /jobs/session-1/updates', 'POST /jobs/session-1/failed']);
 });
 
@@ -2020,7 +2029,8 @@ for (const [pin, model, id] of [
     }
     const models = { ...pool.models, 'GPT-6 Astra': { agent: 'codex', model: 'gpt-6-astra' } };
     assert.equal(await handleJob(config, f.deps, { ...await f.claim(), settings: { ...pool, models } }), 'launched');
-    assert.equal(f.argv[2]![f.argv[2]!.indexOf('--model') + 1], id);
+    const create = f.argv.find((args) => args[1] === 'create')!;
+    assert.equal(create[create.indexOf('--model') + 1], id);
     assert.equal(f.updates.at(-1)?.[1], `🛠️ Started ${model} in Orca on \`someone/abc-123-do-the-thing\`. ${pin === 'luna' ? 'Pinned.' : 'First choice for standard.'}`);
     assert.equal(f.updates.length, pin === 'luna' ? 1 : 2);
   });
@@ -2030,7 +2040,7 @@ for (const pin of ['', ' [model=]']) {
   test(`missing or empty pin ${JSON.stringify(pin)} uses the level without a fallback thought`, async () => {
     const f = await fakes({ ...goodTask, description: `[repo=owner/repo] [level=light]${pin}` });
     assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
-    assert.ok(f.argv[2]!.includes('gpt-6-luna'));
+    assert.ok(f.argv.find((args) => args[1] === 'create')!.includes('gpt-6-luna'));
     assert.equal(f.updates.length, 1);
   });
 }
@@ -2243,7 +2253,7 @@ test('a started issue without a PR keeps its watch before 24 hours', async () =>
   assert.ok(JSON.parse(readFileSync(f.deps.watches, 'utf8'))['session-1']);
 });
 
-const STOPPED = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release.';
+const STOPPED = 'The agent stopped without a PR; see its comment if it left one, or check the Orca worktree. Undelegate to release; delegate again after that to retry.';
 const psOutput = (worktrees: unknown[]) => JSON.stringify({ ok: true, result: { worktrees } });
 const row = (repoId: string, agents: unknown[], hostId = 'local', branch = goodTask.branchName) =>
   ({ repoId, hostId, branch: `refs/heads/${branch}`, agents });
@@ -2581,6 +2591,194 @@ test('a closeout whose response was lost after launched is answered by watch rec
   assert.deepEqual(f.updates.map(([type]) => type), ['thought', 'response']);
   assert.deepEqual(f.updates.at(-1), ['response', closing]);
   assert.deepEqual(readWatches(f.deps), {});
+});
+
+/** Fakes for a delegation with existing worktree state: `worktrees` answer `worktree list`, `ps` answers `worktree ps`, `launches` answer `agent launch` or `worktree create`. */
+async function retryFakes({
+  task = goodTask,
+  worktrees = [closeoutWorktree],
+  ps = psOutput([row('repo-1', [{ state: 'done' }])]),
+  launches = [ok],
+  shared,
+}: {
+  task?: Partial<Task>;
+  worktrees?: unknown[];
+  ps?: string | Error;
+  launches?: (string | Error)[];
+  shared?: Inbox;
+} = {}) {
+  const f = await fakes(task, [ok, ok], shared);
+  f.deps.exec = async (_file, args) => {
+    f.argv.push(args);
+    if (args[0] === 'repo' && args[1] === 'list') return { stdout: repoList() };
+    if (args[0] === 'repo' && args[1] === 'show') return { stdout: repoInfo };
+    if (args[0] === 'worktree' && args[1] === 'list') return { stdout: listed(worktrees) };
+    if (args[0] === 'worktree' && args[1] === 'ps') {
+      if (ps instanceof Error) throw ps;
+      return { stdout: ps };
+    }
+    if (args[0] === 'agent' || (args[0] === 'worktree' && args[1] === 'create')) {
+      const next = launches.shift() ?? ok;
+      if (next instanceof Error) throw next;
+      return { stdout: next };
+    }
+    return { stdout: ok };
+  };
+  return f;
+}
+
+test('a delegation whose branch has one existing worktree launches with orca agent launch and is watched for a PR', async () => {
+  const f = await retryFakes();
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+  assert.deepEqual(agentLaunches(f.argv), [[
+    'agent', 'launch', '--agent', 'claude', '--worktree', 'path:/worktrees/abc-123',
+    '--model', 'claude-opus-5-5', '--effort', 'high',
+    '--prompt', '/do-implement ABC-123\nDelegated run: nobody is watching this session.', '--json',
+  ]]);
+  assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
+  assert.deepEqual(f.argv.at(-1), renamed('/worktrees/abc-123', '🛠️ abc-123-do-the-thing'));
+  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']]);
+  assert.deepEqual(readWatches(f.deps)['session-1']?.launch, { repo: 'owner/repo', branch: goodTask.branchName });
+
+  f.inbox.prs([PR7]);
+  await watchJobs(config, f.deps);
+  await f.inbox.queue.deliver();
+  assert.deepEqual(f.inbox.responses, [`Opened ${PR7}.`]);
+  assert.deepEqual(readWatches(f.deps), {});
+});
+
+for (const state of ['working', 'blocked']) {
+  test(`a delegation whose existing worktree has an agent ${state} is refused without launching`, async () => {
+    const f = await retryFakes({ ps: psOutput([row('repo-1', [{ state: 'done' }, { state }])]) });
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'agent-working');
+    assert.deepEqual(agentLaunches(f.argv), []);
+    assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
+    assert.deepEqual(f.updates, [['error',
+      'An agent is still working in the worktree for someone/abc-123-do-the-thing on Example Mac. Stop it in Orca, then delegate again to retry.']]);
+    assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
+    assert.ok(!fs.existsSync(f.deps.launches));
+  });
+}
+
+test('a relaunch with Codex and no agents left uses the same model, effort, prefix and configured skill as a fresh launch', async () => {
+  const f = await retryFakes({
+    task: { ...goodTask, description: description('GPT-6 Luna') },
+    ps: psOutput([row('repo-1', [])]),
+  });
+  const claim = { ...await f.claim(), settings: { ...pool, skill: 'do-something' } };
+  assert.equal(await handleJob(config, f.deps, claim), 'launched');
+  assert.deepEqual(agentLaunches(f.argv), [[
+    'agent', 'launch', '--agent', 'codex', '--worktree', 'path:/worktrees/abc-123',
+    '--model', 'gpt-6-luna', '--effort', 'high',
+    '--prompt', '$do-something ABC-123\nDelegated run: nobody is watching this session.', '--json',
+  ]]);
+  assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
+});
+
+for (const [label, worktrees] of [
+  ['no worktree', []],
+  ['two worktrees on the branch', [closeoutWorktree, { ...closeoutWorktree, path: '/worktrees/other' }]],
+  ['only an archived worktree', [{ ...closeoutWorktree, isArchived: true }]],
+  ['only the primary checkout', [{ ...closeoutWorktree, isMainWorktree: true }]],
+  ['only a remote worktree', [{ ...closeoutWorktree, hostId: 'remote' }]],
+] as const) {
+  test(`a delegation with ${label} falls back to orca worktree create without reading worktree ps`, async () => {
+    const f = await retryFakes({ worktrees: [...worktrees] });
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+    assert.deepEqual(agentLaunches(f.argv), []);
+    assert.equal(f.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
+    assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'ps'));
+  });
+}
+
+for (const [label, ps] of [
+  ['failing orca', new Error('exit 1')],
+  ['an orca error', JSON.stringify({ ok: false, error: { code: 'runtime_unavailable' } })],
+  ['unparseable output', 'not json'],
+  ['no matching ps row', psOutput([])],
+] as const) {
+  test(`a delegation whose existing worktree has unreadable agent state (${label}) is refused without launching`, async () => {
+    const f = await retryFakes({ ps });
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'orca-agents-unreadable');
+    assert.deepEqual(agentLaunches(f.argv), []);
+    assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
+    assert.deepEqual(f.updates, [['error',
+      "Couldn't check running agents in Orca on Example Mac. Check `orca worktree ps --json`. Fix it and delegate again to retry."]]);
+    assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
+    assert.ok(!fs.existsSync(f.deps.launches));
+  });
+}
+
+test('a lost relaunch reply is retried once with its operation id, and a second loss warns before delegating again', async () => {
+  const recovered = await retryFakes({ launches: [lostLaunch(), ok] });
+  assert.equal(await handleJob(config, recovered.deps, await recovered.claim()), 'launched');
+  const first = agentLaunches(recovered.argv)[0]!;
+  assert.deepEqual(agentLaunches(recovered.argv), [
+    first,
+    [...first, '--retry-launch', '1800000000000-0123456789abcdef0123456789abcdef'],
+  ]);
+
+  const lost = await retryFakes({ launches: [lostLaunch(), lostLaunch()] });
+  assert.equal(await handleJob(config, lost.deps, await lost.claim()), 'orca-agent_session_operation_unknown');
+  assert.equal(agentLaunches(lost.argv).length, 2);
+  assert.deepEqual(lost.updates, [['error', 'Orca lost the launch reply, so the agent may have started. '
+    + 'Check the worktree for someone/abc-123-do-the-thing on Example Mac before you delegate again.']]);
+});
+
+test('a relaunch whose outcome write was skipped does not falsely recover from the pre-existing worktree', async (t) => {
+  const f = await retryFakes();
+  f.inbox.loseThought();
+  let launched = false;
+  const rename = fs.renameSync;
+  const mocked = t.mock.method(fs, 'renameSync', (...args: Parameters<typeof rename>) => {
+    if (!launched) rename(...args);
+  });
+  syncBuiltinESMExports();
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => {
+    if (args[0] === 'agent') launched = true;
+    return exec(file, args, timeout);
+  };
+  try {
+    await poll(config, f.deps);
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const intent = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
+  assert.equal(intent?.launched, false);
+  assert.equal(intent?.reused, true);
+
+  // On reclaim, the pre-existing worktree still has a working agent, so the Runner refuses rather than double-launching or faking recovery.
+  const restarted = await retryFakes({ ps: psOutput([row('repo-1', [{ state: 'working' }])]), shared: f.inbox });
+  restarted.deps = { ...restarted.deps, launches: f.deps.launches };
+  f.inbox.clock.now += 10 * 60_000;
+  assert.equal(await handleJob(config, restarted.deps, await restarted.claim()), 'agent-working');
+  assert.deepEqual(agentLaunches(restarted.argv), []);
+});
+
+test('a relaunched run that stops without a PR gets the stop reply after 10 minutes', async () => {
+  const f = await retryFakes();
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+  f.updates.length = 0;
+  f.inbox.status.issueState = 'started';
+  const clock = { now: Date.now() };
+  f.deps.now = () => clock.now;
+  await watchJobs(config, f.deps);
+  clock.now += 10 * MINUTE;
+  await watchJobs(config, f.deps);
+  assert.deepEqual(f.updates, [['response', STOPPED]]);
+  assert.deepEqual(readWatches(f.deps), {});
+});
+
+test('a refine launch still uses orca worktree create even when a worktree exists on the branch', async () => {
+  const f = await retryFakes({
+    task: { ...goodTask, description: 'Just prose, no tags.', labels: ['wayfinder:grilling'] },
+  });
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.equal(f.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
+  assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'ps'));
 });
 
 /** Starts the reports server on a free port and returns its base URL, closing it after the test. */
