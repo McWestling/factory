@@ -180,7 +180,7 @@ accepts a viewer secret.
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
 | `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. |
-| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status; a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. |
+| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. |
 | `POST /jobs/<id>/pull-request` | Links the first verified PR from this launch, checks again that the session is live and the PR still verified, then queues the `Opened <url>.` response, which ends the session; returns `{url}`. `409 {"error":"ended"}` when the session has ended and `409 {"error":"no-pr"}` when no PR is confirmed, with no response queued. |
 | `POST /issues/states` | Reads each issue's Linear state type from `{identifiers: ["ABC-123", …]}` (1–1000 identifiers, at most 32 KiB); returns `{"ABC-123": "completed", …}`, with `unknown` for an issue Linear doesn't know. Changes nothing. |
 | `PUT /pool/snapshot` | Stores this machine's latest `status.json` (JSON object, at most 64 KiB). |

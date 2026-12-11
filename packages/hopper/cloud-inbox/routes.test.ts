@@ -2092,6 +2092,57 @@ test("pull-request links the first verified pull request on the job session and 
   assert.deepEqual(await again.json(), { error: 'ended' });
 });
 
+test("a launch's PR that Linear never attached is found on GitHub by its head branch, and gets Opened", async () => {
+  const h = await claimedJob();
+  await call(h, 'POST', 'launched', h.claimId, { repo: 'Owner/repo', branch: 'launch/branch' });
+  const pr = (number: number, ref: string, head = 'owner/repo') => ({ html_url: `https://github.com/owner/repo/pull/${number}`,
+    base: { repo: { full_name: 'owner/repo' } }, head: { ref, repo: { full_name: head } } });
+  const asked: string[] = [];
+  h.linear.github = (url) => { asked.push(url); return Response.json([pr(5, 'other-branch'), pr(6, 'launch/branch', 'owner/fork'), pr(7, 'launch/branch')]); };
+  const watched = await call(h, 'GET', 'watch', h.claimId);
+  assert.deepEqual((await watched.json() as { pullRequests: string[] }).pullRequests, ['https://github.com/owner/repo/pull/7']);
+  assert.deepEqual(asked, ['https://api.github.com/repos/Owner/repo/pulls?state=all&head=Owner%3Alaunch%2Fbranch']);
+  assert.deepEqual(await (await call(h, 'POST', 'pull-request', h.claimId)).json(), { url: 'https://github.com/owner/repo/pull/7' });
+  await h.flush();
+  assert.deepEqual(sent(h.posts).at(-1), ['session-1', 'response', 'Opened https://github.com/owner/repo/pull/7.']);
+});
+
+test('a launch with no PR attached or on GitHub has none, and an attached one is never looked up twice', async () => {
+  const h = await claimedJob();
+  await call(h, 'POST', 'launched', h.claimId, { repo: 'owner/repo', branch: 'launch-branch' });
+  const good = h.linear.github;
+  let asked = 0;
+  h.linear.github = (url, init) => { asked++; return url.includes('/pulls?') ? Response.json([]) : good(url, init); };
+  assert.deepEqual((await (await call(h, 'GET', 'watch', h.claimId)).json() as { pullRequests: string[] }).pullRequests, []);
+  assert.equal(asked, 1);
+  h.linear.world.issues['issue-1']!.attachments = ['https://github.com/owner/repo/pull/7'];
+  assert.deepEqual((await (await call(h, 'GET', 'watch', h.claimId)).json() as { pullRequests: string[] }).pullRequests, ['https://github.com/owner/repo/pull/7']);
+  assert.equal(asked, 2);
+});
+
+for (const githubToken of [undefined, 'github-token-example']) {
+  test(`GitHub is asked for an unattached PR ${githubToken ? 'every check with a token' : 'only every five minutes without a token, to stay inside its limit'}`, async () => {
+    const h = await claimedJob(githubToken);
+    await call(h, 'POST', 'launched', h.claimId, { repo: 'owner/repo', branch: 'launch-branch' });
+    let asked = 0;
+    h.linear.github = () => { asked++; return Response.json([]); };
+    for (let check = 0; check < 3; check++) await call(h, 'GET', 'watch', h.claimId);
+    assert.equal(asked, githubToken ? 3 : 1);
+    h.clock.now += 5 * 60_000;
+    await call(h, 'GET', 'watch', h.claimId);
+    assert.equal(asked, githubToken ? 4 : 2);
+  });
+}
+
+test('a closeout task with no PR attached skips as unverified without asking GitHub', async () => {
+  const h = await claimedCloseout();
+  h.linear.world.issues['issue-1']!.attachments = [];
+  let asked = 0;
+  h.linear.github = () => { asked++; return Response.json([]); };
+  assert.deepEqual(await h.task(), { kind: 'closeout', launch: LAUNCH, skip: 'unverified' });
+  assert.equal(asked, 0);
+});
+
 test('legacy launch evidence cannot turn an attached contextual PR into success', async () => {
   const h = await claimedJob();
   await call(h, 'POST', 'launched', h.claimId);

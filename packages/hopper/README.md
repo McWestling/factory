@@ -280,10 +280,14 @@ a repeated thought; delivery is at least once.
 PR watches run every 45 seconds and survive restarts in
 `watching.json` under `${XDG_STATE_HOME:-~/.local/state}/factory/` (relative
 `XDG_STATE_HOME` is ignored). Cloud Inbox can recover this machine's open watches.
-It verifies attached PRs against the recorded repository and exact branch before
+It verifies PRs against the recorded repository and exact branch before
 the Runner posts the final PR response. This ends Linear's working state; it
-neither merges the PR nor marks the issue Done. Linear's GitHub integration must
-attach the PR to the issue. GitHub checks use its public API, unauthenticated
+neither merges the PR nor marks the issue Done. It checks the PRs attached to the
+issue, and when none of them is the launch's, asks GitHub for the branch's PRs, so a
+repo Linear's GitHub integration doesn't cover still gets its reply, up to five minutes
+later when no GitHub token is set. The branch is the
+one Orca made, which carries a numeric suffix when the name was taken, as on a relaunch.
+GitHub checks use its public API, unauthenticated
 unless the optional [GitHub token](cloud-inbox/README.md#secrets) is set; without it
 private PRs can't be confirmed, and with a token that can't read the PR the Runner
 says so once. Rate limits and outages also prevent confirmation. When `orca worktree ps`
