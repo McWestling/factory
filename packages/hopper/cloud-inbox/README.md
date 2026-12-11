@@ -136,7 +136,7 @@ everyone out. The `settings` commands keep using the owner password either way.
 ## Edit settings on the page
 
 The [owner page](#sign-in-with-workos) edits the pool settings too, one section at a time: each section with an
-**Edit** link opens a form at `/hopper/settings/<section>` (for now **Job kinds**, **Fable check**,
+**Edit** link opens a form at `/hopper/settings/<section>` (for now **Job kinds**, **Levels**, **Fable check**,
 **Models**, **Who can delegate** and **Skill and planning repo**) that saves only that section. The form checks the whole
 document as `settings import` does, and a refused save changes nothing and keeps your edits.
 Every save bumps a settings version, and each form carries the version it loaded: a save
@@ -150,6 +150,11 @@ with the app's token each time the page loads, and its form is a checkbox per ac
 person. App users, like Hopper itself, are left off unless one is already allowed. When
 Linear doesn't answer, the page shows the bare ids with "Couldn't load names from Linear",
 and the section can't be edited until it does.
+
+**Levels** lists each level's models, most preferred first. Drag a row, or use its ↑ ↓ buttons, to
+reorder; × removes it and **Add model…** appends a configured model the level doesn't list yet. Its
+form is the only one with a script, which the page's Content Security Policy allows by a per-response
+nonce; without JavaScript the list can't be changed.
 
 **Fable check** picks the Fable model from the configured models, or Off to remove `fableCheck`,
 and a judge from the models whose agent is `claude`, or No judge.

@@ -3050,12 +3050,16 @@ test('values with HTML characters are escaped on every form, and only editable s
     assert.doesNotMatch(html, /<script/, id);
     assert.match(html, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/, id);
   }
+  // Levels carries the page's one script, and the names stay escaped around it.
+  const levels = await (await section('levels', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), light: evil } })).text();
+  assert.equal(levels.match(/<script/g)?.length, 1);
+  assert.match(levels, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/);
   const posted = await section('repo', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), skill: evil, refineRepo: evil } });
   assert.equal(posted.status, 400);
   assert.doesNotMatch(await posted.text(), /<script/);
-  for (const id of ['levels', 'nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
+  for (const id of ['nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
-  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['kinds', 'fable', 'models', 'who', 'repo']);
+  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['kinds', 'levels', 'fable', 'models', 'who', 'repo']);
 });
 
 test('unchecking Closeouts saves closeouts: false and the summary shows it Off, noting Refinement waits without a planning repo', async () => {
@@ -3102,6 +3106,66 @@ test('the Fable check form lists every model for Fable and only Claude models as
   assert.equal((await section('fable', { method: 'POST', form: { version: await version(), model: '', judge: 'Opus' } })).status, 303);
   assert.equal('fableCheck' in (await saved())!, false);
   assert.match(await summary(), /<h3>Fable check <a href="\/hopper\/settings\/fable">Edit<\/a><\/h3>\n<p>Off\./);
+});
+
+/** SETTINGS with Luna and Fable configured, the deep level listing all three. */
+async function levelsHarness() {
+  const h = sectionHarness();
+  const models = { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' }, Fable: { agent: 'claude', model: 'claude-fable-5-2' } };
+  await h.inbox().saveSettings({ ...SETTINGS, models, levels: { ...SETTINGS.levels, deep: ['Opus', 'Luna', 'Fable'] } });
+  const version = async () => String((await h.inbox().versionedSettings()).version);
+  /** A post of each level's names in order, as the form's hidden inputs send them. */
+  const post = async (levels: Record<string, string[]>) => h.section('levels', { method: 'POST',
+    form: new URLSearchParams([['version', await version()], ...Object.entries(levels).flatMap(([level, names]) => names.map((n) => [level, n]))]) });
+  return { ...h, models, post };
+}
+
+test('the Levels form lists each level\'s models in order with ↑ ↓ ×, offers the rest under Add model…, and allows only its own script', async () => {
+  const { section } = await levelsHarness();
+  const res = await section('levels');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  const list = (level: string) => [...html.match(new RegExp(`<ul data-level="${level}">(.*?)</ul>`, 's'))![1]!.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)]
+    .map(([, name, value]) => `${name}=${value}`);
+  assert.deepEqual(list('light'), ['light=Opus']);
+  assert.deepEqual(list('deep'), ['deep=Opus', 'deep=Luna', 'deep=Fable']);
+  assert.match(html, /<li draggable="true">.*<button type="button" data-move="up" aria-label="Move Luna up">↑<\/button><button type="button" data-move="down" aria-label="Move Luna down">↓<\/button><button type="button" data-move="remove" aria-label="Remove Luna">×<\/button><\/li>/);
+  // The add select posts nothing; it offers the configured models a level doesn't list yet.
+  const offered = (level: string) => [...html.match(new RegExp(`<select data-level="${level}"[^>]*>(.*?)</select>`))![1]!.matchAll(/<option value="([^"]*)"( hidden disabled)?>/g)]
+    .filter(([, , hidden]) => !hidden).map(([, value]) => value);
+  assert.deepEqual(offered('light'), ['', 'Luna', 'Fable']);
+  assert.deepEqual(offered('deep'), ['']);
+  // Safari ignores hidden on an option, so a listed model is disabled too.
+  assert.match(html, /<select data-level="deep"[^>]*><option value="">Add model…<\/option><option value="Opus" hidden disabled>/);
+  assert.doesNotMatch(html, /<select name=/);
+  const nonce = html.match(/<script nonce="([0-9a-f]{32})">/)![1];
+  assert.match(res.headers.get('Content-Security-Policy')!, new RegExp(`default-src 'none'; script-src 'nonce-${nonce}';`));
+  assert.notEqual((await (await section('levels')).text()).match(/<script nonce="(\w+)"/)![1], nonce);
+  assert.doesNotMatch((await section('models')).headers.get('Content-Security-Policy')!, /script-src/);
+});
+
+test('posting deep names in a new order saves that order and nothing else', async () => {
+  const { post, saved, models } = await levelsHarness();
+  const res = await post({ light: ['Opus'], standard: ['Opus', 'Luna'], deep: ['Fable', 'Opus', 'Luna'] });
+  assert.equal(res.status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, models, levels: { light: ['Opus'], standard: ['Opus', 'Luna'], deep: ['Fable', 'Opus', 'Luna'] } });
+});
+
+test('an empty light list, or a name twice, is refused and highlighted on that level, keeping the posted lists', async () => {
+  const { post, saved } = await levelsHarness();
+  const before = await saved();
+  const empty = await post({ standard: ['Opus'], deep: ['Luna', 'Opus'] });
+  assert.equal(empty.status, 400);
+  const html = await empty.text();
+  assert.match(html, /Not saved\. setting `levels\.light` must be a nonempty list/);
+  assert.match(html, /<legend><mark>light<\/mark><\/legend>/);
+  assert.equal(html.match(/<mark>/g)?.length, 1);
+  assert.match(html, /<ul data-level="deep">.*name="deep" value="Luna".*name="deep" value="Opus".*<\/ul>/s);
+
+  const twice = await post({ light: ['Opus'], standard: ['Opus'], deep: ['Luna', 'Luna'] });
+  assert.equal(twice.status, 400);
+  assert.match(await twice.text(), /<legend><mark>deep<\/mark><\/legend>/);
+  assert.deepEqual(await saved(), before);
 });
 
 test('settings saved before versions existed keep their body and read as version 1', async () => {
