@@ -12,7 +12,7 @@ An implementation issue may be dispatched only when it passes every gate below. 
 | **Size**                | Fits one PR. Use the repo's size budget if it sets one; otherwise about 400 changed lines of app code is a soft cap                                                          |
 | **Repo**                | Resolves to one repo per the tracker doc's **Repo routing**                                                                                                                  |
 | **Level**               | A level and reason; a model pin and target only when needed, per [brief-template.md](brief-template.md)                                                                      |
-| **Help**                | When the repo's `AGENTS.md` has a `## Help` heading and the issue changes what a person sees, a **Help:** line names the article to add or update, or `None:` with a reason |
+| **Help**                | When the repo's `AGENTS.md` has a `## Help` heading and the issue changes what a person sees, a **Help:** line names the article to add or update, or `None:` with a reason  |
 
 Decision tickets (`wayfinder:<type>`) are never dispatched, whatever gates they pass.
 

@@ -117,14 +117,17 @@ test('Factory skills agree on the ## Help heading and Help brief contract', () =
   }
 
   const brief = read('skills/do-refine/brief-template.md');
-  assert.match(brief, /^### Requirements\n[\s\S]*?\*\*Help:\*\*/m, 'brief-template.md needs a **Help:** line under Requirements');
-  assert.match(brief, /^## Filling it in\n[\s\S]*?^- \*\*Help:\*\*/m, 'brief-template.md needs a Help note under Filling it in');
+  const requirements = brief.match(/^### Requirements\n([\s\S]*?)\n### /m)?.[1] ?? '';
+  assert.match(requirements, /^\*\*Help:\*\* </m, 'brief-template.md needs a **Help:** line under Requirements');
+  const fillingIn = brief.match(/^## Filling it in\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.match(fillingIn, /^- \*\*Help:\*\*/m, 'brief-template.md needs a Help note under Filling it in');
 
   const gates = read('skills/do-refine/dispatch-gates.md');
   assert.match(gates, /^\|\s*\*\*Help\*\*\s*\|/m, 'dispatch-gates.md needs a Help gate row');
 
   const reviewer = read('skills/do-review/reviewer-brief.md');
-  assert.match(reviewer, /^## Brief\n[\s\S]*?^- \*\*Help:\*\*/m, 'reviewer-brief.md needs a **Help:** line under Brief');
+  const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(reviewerBrief, /^- \*\*Help:\*\*/m, 'reviewer-brief.md needs a **Help:** line under Brief');
   for (const [name, text] of [['brief-template.md', brief], ['dispatch-gates.md', gates], ['reviewer-brief.md', reviewer]]) {
     assert.match(text, /`None:`/, `${name} must name the None: reason convention`);
   }
