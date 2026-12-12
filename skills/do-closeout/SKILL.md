@@ -21,7 +21,7 @@ A run is **delegated** when its prompt says `Delegated run`. Nobody is in the se
 - **After pulling.** Find the main checkout with `orca repo list --json`, matching the PR's remote. Run `git pull --ff-only` there only when all three guards hold: its working tree is clean, it is on the default branch, and it can fast-forward to the remote's default branch. Then run the **After pulling** steps from it. If any guard fails, the pull and every **After pulling** step stay open: no stash, no branch switch. This fast-forward is the only exception to **Never**, and only in delegated runs.
 - **Order and failure.** Run the `AGENTS.md` items, then the **After merge** steps, then the **After pulling** steps, each in checklist order. Stop at the first step that fails its pass condition; that step and every later one stay open. Tick each passed step in the PR body per the [checklist procedure](#pr-after-merge-checklist).
 - **Thread loose ends.** Skip [step 4](#4-thread-loose-ends): a fresh agent has no thread history.
-- **Report.** Post the completion comment after the steps have run, and list every open step under **Still open** in it. Give the usual [verdict](#6-verdict) in the session.
+- **Report.** Post the completion comment per **Comment shape** after the steps have run, and list every open step under **Needs you** in it. Give the usual [verdict](#6-verdict) in the session.
 
 ## 1. Find the issue
 
@@ -31,7 +31,7 @@ One issue per run:
 2. Otherwise, the issue id in the current branch's name (for example `abc-123` in `user/abc-123-fix-login`).
 3. Otherwise there is **no issue**: say so, skip [Tracker closeout](#2-tracker-closeout), and run the other checks.
 
-Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). State the issue as `[<ID>: <title>](<URL>)` and the PR's state. Name every issue the same way in your replies to the user; PR bodies and tracker comments keep their own formats.
+Fetch the issue, its comments, and the PR linked to it or opened from its branch (`gh pr list --head <branch> --state all`). Identify the issue and the PR's state. Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`; in the final report and tracker comments, keep links in the closing link list per **Comment shape**. PR bodies keep their own format.
 
 ## 2. Tracker closeout
 
@@ -74,7 +74,7 @@ Do whatever the repo's `AGENTS.md` (and the docs it links) asks for after a merg
 
 ### PR after-merge checklist
 
-Read the merged PR's current body with `gh pr view <n> --json body`. Under **What you need to do**, find the **After merge** and **After pulling** checklists, each stopping at the next group or section. A missing section or checklist adds nothing. Ticked boxes (`- [x]` or `- [X]`) count as done; leave them out of **Still open** and don't rerun them.
+Read the merged PR's current body with `gh pr view <n> --json body`. Under **What you need to do**, find the **After merge** and **After pulling** checklists, each stopping at the next group or section. A missing section or checklist adds nothing. Ticked boxes (`- [x]` or `- [X]`) count as done; leave them out of **Needs you** and don't rerun them.
 
 List unticked steps and ask whether to run the runnable commands now. A delegated run doesn't ask; it runs the steps [Delegated runs](#delegated-runs) allows, using the procedure below. After the user approves a step:
 
@@ -82,7 +82,7 @@ List unticked steps and ask whether to run the runnable commands now. A delegate
 2. Run the command, compare its result with the step's `Pass:` line, and report pass or fail. If the expected result is missing or unclear, ask before treating it as passed; a delegated run leaves the step open instead. Manual checks and steps on another machine stay for the maintainer.
 3. When a step passes, re-read the PR body, find that same step in the fresh body, and tick only its box. Save the fresh body to a file and use `gh pr edit <n> --body-file <path>`, preserving every other edit. If the step changed or can't be matched confidently, ask rather than overwriting it; a delegated run leaves it unticked and reports it as unrecorded. If saving fails, report that its completion is still unrecorded.
 
-A failed, unrun (including declined), non-runnable or unrecorded step stays under **Still open** and makes the verdict **Not yet**. If the user explicitly dismisses a step as no longer needed, it isn't open; declining to run it now alone isn't dismissal.
+A failed, unrun (including declined), non-runnable or unrecorded step stays under **Needs you** and makes the verdict **Not yet**. If the user explicitly dismisses a step as no longer needed, it isn't open; declining to run it now alone isn't dismissal.
 
 ## What you may change
 
@@ -95,28 +95,28 @@ A failed, unrun (including declined), non-runnable or unrecorded step stays unde
 
 Before giving the verdict, ask about any remaining items you can act on per **Ask first**; a delegated run skips the questions, per [Delegated runs](#delegated-runs). After each approved action, recheck what is still open and ask the next questions until nothing actionable remains or the user declines or defers it. Then give the verdict below.
 
-End with a bold verdict line, then two short bullet lists, as plain Markdown. It isn't a code block; don't fence it.
+End the session per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then `✅ **Fixed:**` (omit when nothing changed), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links.
 
-**Verdict:** ✅ Good to close
+✅ **Good to close.** (or ❌ **Not yet.**)
 
-**Fixed:**
+👉 **Needs you:**
 
-- <what this run changed>
+- **<Lead>:** <what's left, and who acts on it>
 
-**Still open:**
+✅ **Fixed:**
 
-- <what's left, and who acts on it>
+- **<Lead>:** <what this run changed>
 
-**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `**Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. A delegated run adds the same line to its completion comment.
+**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. A delegated run adds the same line to its completion comment.
 
-The verdict is **✅ Good to close** only when nothing is left under **Still open**. Anything open (an unmerged PR, uncommitted or unpushed work, a loose end the user wants kept) makes it **❌ Not yet**. Always write the emoji in front, so the verdict is easy to spot. A loose end the user dismisses isn't open.
+The verdict is ✅ **Good to close** only when nothing is left under **Needs you**. Anything open (an unmerged PR, uncommitted or unpushed work, a loose end the user wants kept) makes it ❌ **Not yet**. Always write the emoji in front of the bold lead, so the verdict is easy to spot. A loose end the user dismisses isn't open.
 
 **Status.** For a merged PR, when **Issue statuses** has a closing-out status and the landing wasn't [partial](#2-tracker-closeout), set the status before printing the verdict, and list the change under **Fixed**:
 
 - **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if this issue was its last open one.
 - **Not yet:** leave the issue in the closing-out status. If it's in another status that isn't canceled or duplicate, move it there.
 
-**Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set and the landing wasn't [partial](#2-tracker-closeout), mark the workspace ✅ in Orca's sidebar. Run it from this thread's checkout, and only when its branch is the PR's head branch (with no PR, the branch it started on); otherwise skip it. Ignore a failure: it never changes the verdict or reaches **Still open**. A **Not yet** verdict leaves the name alone.
+**Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set and the landing wasn't [partial](#2-tracker-closeout), mark the workspace ✅ in Orca's sidebar. Run it from this thread's checkout, and only when its branch is the PR's head branch (with no PR, the branch it started on); otherwise skip it. Ignore a failure: it never changes the verdict or reaches **Needs you**. A **Not yet** verdict leaves the name alone.
 
 ```sh
 b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "✅ ${b##*/}" --json >/dev/null 2>&1 || true
@@ -132,7 +132,7 @@ Pick one ticket, read-only; change nothing in the tracker:
 2. Otherwise, the top issue in the `Factory: Ready` view per **Views** with the same Product label.
 3. If neither has one, say so in one line and stop.
 
-Print **Suggested next ticket** with the ticket as `[<ID>: <title>](<URL>)`, then:
+Add `👉 **Next ticket:**` inside the end-of-session report per **Comment shape**, naming the ticket by id in prose and placing `[<ID>: <title>](<URL>)` in the closing link list (alongside the closed issue and PR):
 
 - **Implementation issue:** one line telling the user to delegate it to an agent in the tracker, with no command, repo or level.
 - **Decision ticket** (a `wayfinder:` label): one line telling the user to start a fresh session in the home repo's checkout instead of continuing this thread, then `/do-refine <map URL>` in a fenced `text` block, using the map URL the tracker returns.
