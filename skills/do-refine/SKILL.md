@@ -17,7 +17,7 @@ For upstream skill names below (`grilling`, `domain-modeling`, `research`, `prot
 ## Rules for every session
 
 - **Plan only.** A session settles decisions and writes implementation issues; it never builds the deliverable. When you feel the urge to start building, that is the cue to slice. A map's **Notes** may override this for its own effort. The one exception: when the user asks for it, a resolve session may make a small non-code artifact the decision itself names (a doc, a tracker setting) and link it from the ticket. Code, or anything bigger, is still an implementation issue.
-- **Issues lead with their ID.** In your replies to the user, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids. PR bodies and tracker comments keep their own formats.
+- **Issues lead with their ID.** Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Never hand the user a list of bare ids. In Linear comments and the wrap-up report, follow **Comment shape**: name issues by id in prose and place the labeled links (issues and maps) in the closing link list. PR bodies keep their own format.
 - **One decision per session.** Resolve at most one decision ticket per session. Research tickets are the exception: they run in parallel subagents.
 - **Others are editing too.** Several sessions may work one map at once. Re-read an issue before you change it if time has passed, and patch descriptions instead of rewriting them.
 - **Real references only.** Write cross-references with real ids. A placeholder such as `ABC-<n>` links to some other issue or to nothing.
@@ -151,25 +151,22 @@ When a stub map holds a [chart ticket](maps.md#chart-ticket), [claim](#blocking-
 
 ### Wrap up
 
-End every session by listing what changed: tickets resolved, created or canceled, and issues sliced. Then add **What you can do next**, with a link on every line:
+When the destination is reached and no open issues remain, set the map to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
 
-- **Dispatch now:** each unblocked, ready implementation issue on the map to delegate to an agent in the tracker, with no command or level tag. Compare the issues' **Touches:** lines, flag pairs that overlap, and say which to delegate first.
-- **Refine next:** the next decision ticket on the frontier, with `/do-refine <map URL>` in a fenced `text` block holding only the command, to paste into a fresh session. Name any research tickets still running.
-- **Waiting on you:** HITL tickets and open questions.
+End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
+
+1. **Verdict first:** open with ✅ **Good to close.** or ❌ **Not yet.** and a short gist of what the session finished.
+2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished, and who acts on it.
+3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, naming issues by id with no links inside the lines:
+   - **Dispatch now:** each unblocked, ready implementation issue on the map to delegate to an agent in the tracker, with no command or level tag. Compare the issues' **Touches:** lines, flag pairs that overlap, and say which to delegate first.
+   - **Refine next:** the next decision ticket on the frontier, with `/do-refine <map URL>` in a fenced `text` block holding only the command, to paste into a fresh session. Name any research tickets still running.
+   - **Waiting on you:** HITL tickets and open questions.
+4. **Changed:** under `✅ **Changed:**`, short bold-led bullets listing what changed (tickets resolved, created or canceled, and issues sliced, by id).
+5. **Links:** close with a bullet list of labeled links, one per line: the map and every ticket named (`[<ID>: <title>](<URL>)`).
 
 Only commands the user pastes get a fenced block.
 
-When the destination is reached and no open issues remain, set the map to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
-
-Last, after **What you can do next**, end with a bold verdict line as plain Markdown. It isn't a code block; don't fence it. When anything is open, follow it with a short bullet list:
-
-**Verdict:** ❌ Not yet
-
-**Still open:**
-
-- <what's unfinished, and who acts on it>
-
-The verdict is **✅ Good to close** only when nothing this session started is unfinished; always write the emoji in front, so the verdict is easy to spot. Any of these makes it **❌ Not yet**:
+The verdict is ✅ **Good to close** only when nothing this session started is unfinished; always write the emoji in front of the bold lead, so the verdict is easy to spot. Any of these makes it ❌ **Not yet**:
 
 - A research subagent this session started is still running.
 - A ticket this session claimed is neither resolved nor released.
@@ -177,4 +174,4 @@ The verdict is **✅ Good to close** only when nothing this session started is u
 - A tracker change failed or wasn't saved.
 - The session left uncommitted or unpushed work in a checkout, such as a prototype.
 
-Open tickets this session didn't claim, and **Waiting on you** items for later sessions, don't count: they belong to later sessions and are already under **What you can do next**. When a **Still open** item finishes later in the same thread, give the verdict again. A refine thread doesn't need `do-closeout` to find out; this verdict is the answer.
+Open tickets this session didn't claim, and **Waiting on you** items for later sessions, don't count: they belong to later sessions and are already under **What you can do next**. When an item under **Needs you** finishes later in the same thread, give the verdict again. A refine thread doesn't need `do-closeout` to find out; this verdict is the answer.
