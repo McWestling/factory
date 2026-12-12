@@ -9,7 +9,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
 - **Explain project names, not dev terms:** explain a project-specific name the first time it appears, using the repo's glossary where it covers it. Leave common, googleable dev terms (worktree, webhook, OAuth, pull request) unexplained.
 - **Answer first:** open the body with a status emoji and the verdict in bold. Put **Needs you** second as short bullets (never a dense paragraph) when the reviewer must decide or act. Follow with what was done, then checks.
 - **Choices:** when **Needs you** includes decisions, number each item (`1.`, `2.`) so the reviewer can name it. List its options one level down, lettered (`a.`, `b.`), so `"1a"` is a full answer. Put the recommended option first and mark it `(recommended)`, and write every choice so `"yes"` or `"go"` accepts all recommendations.
-- **Wording:** keep sentences to 20 words at most, and paragraphs to three sentences at most. Keep bullets to two lines at most on a small tablet, each opening with a bold lead of one to three words (link bullets in **Links** and steps under **What you need to do** are exempt).
+- **Wording:** keep sentences to 20 words at most, and paragraphs to three sentences at most. Keep bullets to two lines at most on a small tablet, each opening with a bold lead of one to three words (numbered steps, link bullets in **Links**, and steps under **What you need to do** are exempt).
 - **Behavior, not mechanism:** say what changes for the user or the system. Allowed in prose: PR numbers, issue ids, a command to paste, and on-screen text in quotes. Keep out of prose: commit hashes, file paths, line numbers, and function, flag and test names. **Before** and **After** describe behavior; test names move to the detail comment on the issue.
 - **Emojis:** use only these six, each in front of a bold lead, never as decoration:
   - `👍` `👎` for a review verdict.
@@ -17,20 +17,20 @@ Every PR body a factory skill writes follows this template, unless the repo has 
   - `❌` for failed or not done.
   - `👉` for what the reviewer must do.
   - `⚠️` for a risk, such as a one-way door or a wide blast radius.
-- **Links:** put no links inside sentences. Close the body above **What you need to do** with a short `## Links` section of labeled links, one bullet per line. Put the issue id in the body in either form so the tracker links the PR.
+- **Links:** put no links inside sentences. When there is anything to link, close the body above **What you need to do** with a short `## Links` section of labeled links, one bullet per line; drop the section when there is nothing to link. When the PR has an issue, include its id in the body in either form so the tracker links the PR.
 - **Layouts:**
   - **No tables.**
-  - **No `text` blocks as visuals.** A fenced code block holds only something to paste, such as a command or prompt.
+  - **No `text` blocks as visuals.** Apart from the one Mermaid diagram, a fenced code block holds only something to paste, such as a command or prompt.
   - **At most one visual:** use a screenshot when the change is something a person can see. Otherwise use at most one top-to-bottom Mermaid diagram (`flowchart TD`), only for a real flow or branching: at most six boxes, labels of four words or fewer, in plain words with no code expressions, function signatures or SQL. Put a one-sentence plain summary immediately above the visual.
   - **Nested bullets:** at most one level, and only for the lettered options of a choice.
-- **Length:** a PR body is at most 200 words above `## What you need to do`, **Needs you**, **Questions along the way** and **Links** included. In a repo's own template, count only the words you write. Check it before opening the PR, and after any body rewrite: `sed '/^## What you need to do/,$d' <body file> | wc -w`. Over 200 words, cut in this order until it fits:
+- **Length:** a PR body is at most 200 words above `## What you need to do`, **Needs you**, **Questions along the way**, any Mermaid block, and **Links** included. In a repo's own template, count only the words you write. Check it before opening the PR, and after any body rewrite: `sed '/^## What you need to do/,$d' <body file> | wc -w`. Over 200 words, cut in this order until it fits:
   1. **Evidence:** extra check results, case-by-case outcomes, and mutation checks.
   2. **Summary:** secondary bullets, edge cases, and **Why** reasoning a reviewer doesn't need to judge the change.
-  3. **Questions along the way:** reasoning, down to the question and the choice (or move the list to the detail comment and link it in **Links**).
+  3. **Questions along the way:** reasoning, down to the question and the choice.
   4. **Merge Danger:** failure modes past the main one.
 
-  Never cut the opening verdict line, **Needs you**, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
-- **Detail goes on the issue:** whatever you cut for length—plus test names, file paths, commit hashes, case-by-case results, and full reasoning—goes in a comment on the tracker issue (the **PR opened** comment, or a new one for a later rewrite). Link to it in `## Links` using the comment URL if it exists, or the issue URL.
+  Never cut the opening verdict line, **Needs you**, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
+- **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
 - **Leave out:** preamble, file lists, review history, follow-up lists, post-merge closeout steps, and private details (people's names, machine names, workspace ids).
 
 ## Pick a form
@@ -42,10 +42,10 @@ Skill or template text that agents follow counts as a runtime change: agents run
 
 ## Short form
 
-Add `👉 **Needs you:**` second if the reviewer must decide or act.
+Add `👉 **Needs you:**` second if the reviewer must decide or act. Drop `## Links` when there is no issue or other link.
 
 ```markdown
-✅ **<Verdict, such as "Ready for review.">**
+<✅, ⚠️ or ❌> **<Verdict, such as "Ready for review.">**
 
 <A short paragraph: what was wrong or missing, and what this PR changes.>
 
@@ -60,7 +60,7 @@ Add `👉 **Needs you:**` second if the reviewer must decide or act.
 
 ## Full form
 
-Example of a Mermaid diagram (top to bottom, five boxes, labels of four words or fewer, plain words, one-sentence summary above):
+Example of a Mermaid diagram:
 
 Each person sees only their orchestra's sections.
 
@@ -72,7 +72,7 @@ flowchart TD
   B -->|None| E[Show nothing]
 ```
 
-Example of **Needs you** with choices (numbered items, lettered options one level down, recommended first):
+Example of **Needs you** with choices:
 
 ```markdown
 👉 **Needs you:**
@@ -82,10 +82,10 @@ Example of **Needs you** with choices (numbered items, lettered options one leve
    - **b. No:** change it to one-way and say why.
 ```
 
-Full-form skeleton:
+Full-form skeleton (use `⚠️` on the verdict and Merge Danger lines for a one-way door or a wide blast radius, `❌` when checks fail, and `✅` otherwise):
 
 ```markdown
-✅ **<Verdict, such as "Ready for review." Use ⚠️ for a one-way door or wide blast radius.>**
+<✅, ⚠️ or ❌> **<Verdict, such as "Ready for review.">**
 
 👉 **Needs you:**
 
@@ -123,13 +123,13 @@ Full-form skeleton:
 
 ## Merge Danger
 
-✅ **Two-way door, <small or medium> blast radius.** <Why, and the main thing that could break and for whom. Use ⚠️ for a one-way door or wide blast radius.>
+<✅ or ⚠️> **<Two-way or one-way> door, <small, medium or wide> blast radius.** <Why, and the main thing that could break and for whom.>
 
 ## Links
 
 - [<ABC-123>: the issue](<issue URL>)
 - Related to <ABC-124>: [<title>](<issue URL>)
-- [<Detail label, such as "Test names and full results">](<issue or comment URL>)
+- [<Detail label, when detail went to a detail comment and its URL is known>](<comment URL>)
 
 ## What you need to do
 
