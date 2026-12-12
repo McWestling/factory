@@ -107,19 +107,24 @@ Each active product (an initiative with status `Active`) has one shared work vie
 
 ## Comment shape
 
-| Element            | Markdown                 | Notes                   |
-| ------------------ | ------------------------ | ----------------------- |
-| Dateline           | `YYYY-MM-DD —` summary   | First line of a comment |
-| Section label      | `**Label:**` text        | Bold label inline       |
-| Paths, keys, enums | `` `like-this` ``        | Monospace               |
-| Bullets            | `- item` on its own line | Standard list           |
-| Steps              | `1. item`                | Numbered line           |
+These rules apply to every Linear comment and every skill's end-of-session report.
 
-Datelines in use:
+- **Word cap:** 100 words.
+- **Order:** lead with a status emoji and the verdict in bold (or a dateline on Linear comments), then **Needs you** as short bullets (never a dense paragraph), then what was done, then checks.
+- **Choices:** under **Needs you**, number each item so the reader can name it. List a choice's options one level down, lettered (so "1a" is a full answer), with the recommended option first and marked, phrased so "yes" or "go" accepts every recommendation.
+- **Wording:** sentences of 20 words at most; paragraphs of three sentences at most; short bullets (two lines at most on a tablet), each opening with a bold lead of one to three words.
+- **Allowed in prose:** PR numbers, issue ids, a command to paste, and on-screen text in quotes.
+- **Kept out of prose:** commit hashes, file paths, line numbers, and function, flag and test names. Put them in a detail comment.
+- **Emojis:** only 👍 👎 (review verdict), ✅ (done or passing), ❌ (failed or not done), 👉 (what the reader must do), and ⚠️ (a risk, such as a one-way door or wide blast radius). Place each in front of a bold lead, never as decoration.
+- **Links:** none inside sentences. Close the text with a bullet list of labeled links, one per line.
+- **Layouts:** no tables; no fenced `text` blocks as visuals (a fenced block holds only something to paste); at most one Mermaid diagram, drawn top to bottom, only for a real flow or branching (six boxes at most, labels of four words or fewer), or a screenshot instead when the change is visible; nested bullets one level down, only for a choice's lettered options.
+- **Detail comment:** anything a skill cuts to stay under the cap (such as findings with files and commits, test names, case lists, or full questions) goes in a separate comment on the issue, opening with `**Reference detail:**` (free of these limits). Point to it in one line from the short text or its closing link list.
 
-- **Triage route:** `YYYY-MM-DD — Triage: <Route>. <reason>. <links>`
-- **PR opened:** `YYYY-MM-DD — PR opened: <link>`
-- **Review:** `YYYY-MM-DD — Review: <verdict>`, adding `, <N> left to you` when the report has a **Needs you** heading
+Datelines in use (first line of a Linear comment, `YYYY-MM-DD — <summary>`):
+
+- **Triage route:** `YYYY-MM-DD — Triage: <Route>. <reason>.`
+- **PR opened:** `YYYY-MM-DD — PR opened: PR #<n>`
+- **Review:** `YYYY-MM-DD — Review: <👍 or 👎> <verdict>`, adding `, <N> left to you` when items remain under **Needs you**
 - **Back to Triage:** `YYYY-MM-DD — Back to Triage: <reason>.`
 - **Decision resolved:** a `## Resolution (YYYY-MM-DD)` heading
 

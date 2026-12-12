@@ -42,7 +42,7 @@ File nothing until every ❓ is settled or the user says to file it as it stands
 
 ### 4. Check for duplicates
 
-List the team's Triage and Backlog issues; titles and labels are enough. When one clearly matches a new item, comment the new thought on it instead of filing a duplicate. When one is related but distinct, file the new muse and add a related-to relation.
+List the team's Triage and Backlog issues; titles and labels are enough. When one clearly matches a new item, comment the new thought on it per **Comment shape** instead of filing a duplicate. When one is related but distinct, file the new muse and add a related-to relation.
 
 ### 5. File
 
@@ -70,7 +70,12 @@ Some trackers escape square brackets on save, so describe a sketch in words rath
 
 ### 6. Report
 
-Reply with one table, grouped by source note, listing each new issue as `[<ID>: <title>](<URL>)`. Then name any clusters you noticed (items that overlap, or might merge into a bigger piece of work) as input for triage. Don't act on them.
+End the session per **Comment shape** (no table, no inline links):
+
+1. **Verdict first:** open with ✅ **Filed <N> muses in Triage.** (noting any duplicates updated with a comment).
+2. **Clusters:** under `👉 **For triage:**`, name any clusters you noticed (items that overlap, or might merge into a bigger piece of work) as short bold-led bullets, without acting on them. Omit when none.
+3. **By source note:** short bold-led bullets grouping the filed issue ids by source note.
+4. **Links:** close with a bullet list of labeled links, one per line, listing every new or updated issue as `[<ID>: <title>](<URL>)`.
 
 ## Boundaries
 

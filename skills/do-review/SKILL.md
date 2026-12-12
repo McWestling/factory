@@ -39,7 +39,7 @@ gh api "repos/{owner}/{repo}/statuses/<sha>" -f context=review -f state=<state> 
 ```
 
 - **When a round starts:** `pending` on the commit it reviews, described as `Round <N> started`.
-- **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report has no **Needs you** heading. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
+- **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report leaves nothing under **Needs you**. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
 - **Description and link:** every description is cut to GitHub's 140 characters. A round that isn't the last is described by its verdict line. The last round's result is described by the report's dateline verdict and links to the PR report comment as its `target_url`; it is posted with the report, per [the report](#5-report).
 - **A head past the last reviewed commit** (fixes nobody re-reviewed) gets no status.
 - **If posting fails,** the review carries on, and the report says which status wasn't posted.
@@ -119,10 +119,12 @@ If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape o
 
 ## 5. Report
 
-When the loop ends, write one report. It goes in two places: a comment on the issue per **Comment shape**, and a comment on the PR (`gh pr comment <n> --body-file <path>`). With no ticket, it goes on the PR and in the session. Write it to a file, never inline with shell escapes. Post it on the PR first, since `gh pr comment` prints the comment's URL. Then post the last round's result on the commit it reviewed, linked to that URL, per [the review status](#the-review-status); if that fails, say so in the report and update the PR comment (`gh pr comment <n> --edit-last --body-file <path>`). Then post it on the issue. When the review pushed commits, run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head as the last step before posting the report, after any **Needs you** fixes, since the default branch can move during the review. A head it can't get to `MERGEABLE` goes under **Needs you**.
+When the loop ends, report the result per **Comment shape**. When the review pushed commits, run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head as the last step before posting, after any **Needs you** fixes, since the default branch can move during the review. A head it can't get to `MERGEABLE` goes under **Needs you**.
+
+Write the **full report** first to a file (never inline with shell escapes). It is reference detail per **Comment shape** (free of the word and prose limits) and holds the file paths, line numbers, commit hashes, and test names kept out of the short report:
 
 ```markdown
-YYYY-MM-DD — Review: <the last verdict, such as happy, or not happy until 2 are fixed><, N left to you, when there is a Needs you heading>
+**Reference detail:** YYYY-MM-DD — Review: <👍 or 👎> <the last verdict, such as happy, or not happy until 2 are fixed><, N left to you, when items remain under Needs you>
 
 **Reviewer:** <agent, model, effort, and Orca worker or host subagent>. Covered <the whole PR / changes since `<sha>`>. <N> rounds, last reviewed `<sha>`.
 
@@ -141,19 +143,40 @@ YYYY-MM-DD — Review: <the last verdict, such as happy, or not happy until 2 ar
 
 Leave out **Needs you** when nothing is listed under it. A `happy` review has no findings list when the first round found nothing; say "None" there.
 
-When there is a **Needs you** heading:
+Post the reports in this order:
 
-- **Someone in the session:** ask them about each item first, act on their answers (more fixes go through the loop's verify-and-push rule, and get one more re-review only if the round cap allows), then post the report with what is still left.
-- **Nobody in the session:** post the report and end. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run.
+1. **PR comment:** post the full report on the PR (`gh pr comment <n> --body-file <path>`), since `gh pr comment` prints the comment's URL. Then post the last round's result on the commit it reviewed, linked to that URL, per [the review status](#the-review-status); if that fails, note it in the full report and update the PR comment (`gh pr comment <n> --edit-last --body-file <path>`).
+2. **Issue detail comment:** when there is a ticket, post the full report as a separate **detail comment** on the issue per **Comment shape** whenever findings, files, commits, or other details were cut from the short comment.
+3. **Short issue comment:** when there is a ticket, post the **Review** comment on the issue per **Comment shape**. Open with the **Review** dateline (`YYYY-MM-DD — Review: <👍 or 👎> <verdict>`, adding `, <N> left to you` when items remain under **Needs you**), followed by `👉 **Needs you:**` when any items remain (using numbered choices with lettered options when the reader must decide), short bold-led bullets summarizing findings fixed, left as is, or filed (keeping file paths, line numbers, commit hashes, and test names out of prose), `<✅ or ❌> **Checks:**` with the check result and mergeable state, and a closing bullet list of labeled links to the PR and the issue detail comment (or the PR full report when no separate detail comment was posted).
 
-**In Orca**, once the report is posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. Do it last, so nothing in the review renames the workspace after it, and ignore a failure as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
+When items remain under **Needs you**:
+
+- **Someone in the session:** ask them about each item first, act on their answers (more fixes go through the loop's verify-and-push rule, and get one more re-review only if the round cap allows), then post the reports with what is still left.
+- **Nobody in the session:** post the reports and end. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run.
+
+**In Orca**, once the reports are posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. Do it last, so nothing in the review renames the workspace after it, and ignore a failure as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
 
 ```sh
 m=👎  # 👍 when the last verdict is happy
 b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "$m ${b##*/}" --json >/dev/null 2>&1 || true
 ```
 
-End the session with the verdict and the report's links.
+End the session with a short report per **Comment shape**:
+
+```markdown
+<👍 or 👎> **Review: <verdict><, N left to you when items remain>.** PR #<n> is still a draft.
+
+👉 **Needs you:**
+- **<Lead>:** <short item, or numbered choices with lettered options per Comment shape; omit section when none>
+
+✅ **Fixed:** <what was fixed in plain words, or short bold-led bullets; omit when none>
+
+<✅ or ❌> **Checks:** <the full check result and whether the PR is mergeable>
+
+- [PR #<n>](<PR URL>)
+- [Full report](<PR comment URL>)
+- [<ID>: <title>](<issue URL, when there is a ticket>)
+```
 
 ## Boundaries
 

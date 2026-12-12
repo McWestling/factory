@@ -14,7 +14,7 @@ This skill is one of the factory's `do-` skills and expects its siblings to be i
 
 Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `docs/issue-tracker.md`. A doc in another repo is read from that repo's checkout, found through `orca repo list --json`. Read it once, before you touch the tracker; "per X" cites a heading in it. If a value you need is missing, ask the user, then offer to add it to the doc or to run `do-repo-setup`. Reach the tracker only through the doc's **Tracker** access; if that is unavailable or unauthorized, stop and say so rather than fall back to a browser, desktop app or raw API.
 
-**Issues lead with their ID.** In your replies to the user, write an issue as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Name a map by its linked name. Never hand the user a list of bare ids. PR bodies and tracker comments keep their own formats. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
+**Issues lead with their ID.** Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Never hand the user a list of bare ids. In Linear comments and the wrap-up report, follow **Comment shape**: refer to issues by id in prose and place the labeled links (issues, maps and views) in the closing link list. PR bodies keep their own format. Link projects only with URLs the tracker returns when you create or fetch them; guessed project URLs break.
 
 ## 1. Load the queue
 
@@ -90,18 +90,23 @@ Triage makes the map; a separate `do-refine` session charts it. Charting is a wh
 
 ### Record the decision
 
-On every routed issue, post one **Triage route** comment per **Comment shape**: the route, one line of reasoning, and links to the map, duplicate or related issues.
+On every routed issue, post one **Triage route** comment per **Comment shape**: the route, one line of reasoning, and a closing bullet list of labeled links to the map, duplicate or related issues.
 
 ## 5. Wrap up
 
-When the queue is empty, or the user stops, list Triage again to confirm what's left. Then reply with a table: cluster, route, and the resulting issues and maps, linked. List skipped items too.
+When the queue is empty, or the user stops, list Triage again to confirm what's left. Then end the session per **Comment shape** (no table, no inline links):
+
+1. **Verdict first:** open with ✅ **Triage done.** when Triage is empty, or ⚠️ **<N> left in Triage.** when items remain.
+2. **What you can do next:** include `👉 **What you can do next:**` per [step 6](#6-what-you-can-do-next).
+3. **Routed:** under `✅ **Routed:**`, list each cluster and any skipped items as short bold-led bullets (cluster, route, and resulting issue ids or map names; summarize counts by route if a long queue would exceed the cap).
+4. **Links:** close with a bullet list of labeled links, one per line: every resulting issue (`[<ID>: <title>](<URL>)`), map, chart ticket, and view.
 
 ## 6. What you can do next
 
-After the table, print **What you can do next**, grouped by action, with a link on every line:
+Group **What you can do next** by action per **Comment shape**, naming issues, maps and views in prose without inline links (all links go in the closing link list):
 
-- **Dispatch now:** each unblocked, ready implementation issue to delegate to an agent in the tracker, with no command or level tag. Compare **Touches:** lines, flag pairs that overlap, and say which to delegate first.
-- **Chart next:** each stub map with a one-line why and its chart ticket, linked, to delegate to an agent in the tracker. To chart it by hand instead, give its own fenced `text` block holding only `/do-refine <map URL>`, to paste into a fresh session. Recommend which to chart first.
+- **Dispatch now:** each unblocked, ready implementation issue by id to delegate to an agent in the tracker, with no command or level tag. Compare **Touches:** lines, flag pairs that overlap, and say which to delegate first.
+- **Chart next:** each stub map with a one-line why and its chart ticket id to delegate to an agent in the tracker. To chart it by hand instead, give its own fenced `text` block holding only `/do-refine <map URL>`, to paste into a fresh session. Recommend which to chart first.
 - **Waiting on you:** skipped items and open questions.
 - **Where to see it:** the views per **Views** that now show these items, found by exact name. If an item won't show in any view, say so.
 

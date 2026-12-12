@@ -33,7 +33,7 @@ A run is **delegated** when its prompt says `Delegated run`. Nobody is in the se
 ## 1. Read and check
 
 1. **One issue.** If the user names several, ask which to take first.
-2. **Fetch** the issue and its comments, and state it as `[<ID>: <title>](<URL>)`. Name every issue the same way in your replies to the user; PR bodies and tracker comments keep their own formats. Comments can amend the brief; read them all.
+2. **Fetch** the issue and its comments. Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`; in the final report and tracker comments, keep links in the closing link list per **Comment shape**. PR bodies keep their own format. Comments can amend the brief; read them all.
 3. **Dispatchable.** It must be an implementation issue (no `wayfinder:` label), in the ready status (or claimed, as below) per **Issue statuses**, and pass every gate in [dispatch-gates.md](../do-refine/dispatch-gates.md): in particular, every blocker done and no open human gate. A delegated run uses the claim check in [Delegated runs](#delegated-runs). In a non-delegated run, an issue already in progress and assigned to you also counts; an issue assigned to someone else and not delegated is an unrelated active claim. For an unrelated active claim or a failed gate, stop and report which claim or gate, following the stop rule in [Delegated runs](#delegated-runs) when delegated.
 
    **Resuming:** if the issue already has your branch or PR, check it out and carry on from where it stands, usually [Build](#4-build) or [the hosted checks](#9-work-the-hosted-checks). If its PR is behind the default branch, repeat [step 7](#7-verify-and-push) first. Don't open a second PR.
@@ -93,7 +93,7 @@ Make a careful pass by hand over the diff against the default branch. Fix what i
 - **Questions along the way:** when you made calls under [step 3](#3-ask-before-guessing), add a `## Questions along the way` section after the Summary, one bullet per call: the question in bold, then what you chose and why in a sentence. Leave it out when there were none.
 - **Length:** check the body against the template's **Length** limit before sending it, and cut in its order.
 - Open it as a **draft**. Never mark it ready by hand.
-- Post the **PR opened** comment per **Comment shape** on the issue, followed by the **Questions along the way** list in full when there is one, including any reasoning the body dropped, then any other detail cut from the body. The issue stays in progress; only the automation named under **Issue statuses** moves it to review. If a host tool offers to change the status when the PR opens, skip that.
+- Post the **PR opened** comment per **Comment shape** on the issue (short, closing with the labeled PR link). When there is a **Questions along the way** list or any detail cut from the PR body, post it as a separate **detail comment** on the issue per **Comment shape**, and point to it from the **PR opened** comment and the PR body. The issue stays in progress; only the automation named under **Issue statuses** moves it to review. If a host tool offers to change the status when the PR opens, skip that.
 
 ## 9. Work the hosted checks
 
@@ -102,7 +102,7 @@ Wait for the checks with the host's PR monitor if it has one, otherwise `gh pr c
 - **PR autopilot** (per the repo's review rule in `AGENTS.md`): it posts a verdict for each head commit. On "ready", run the [final check](#final-check), then stop and report the PR and its verdict. On "needs a fix", follow its hand-back steps in order.
 - **No PR autopilot:** when every check passes, run the [final check](#final-check), then stop and report the PR. The maintainer reviews, marks it ready and merges.
 - **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push. If the PR's Summary, Evidence or Merge Danger no longer match the change, update them.
-- After **three** fix rounds that still fail, stop. Comment on the PR and the issue with what is still failing and what you tried.
+- After **three** fix rounds that still fail, stop. Comment on the PR and the issue per **Comment shape** with what is still failing and what you tried (putting long logs or failure detail in a detail comment).
 
 A cloud session that ends before the checks finish is fine; a later session picks up from the PR.
 
@@ -111,8 +111,8 @@ A cloud session that ends before the checks finish is fine; a later session pick
 The default branch can move while the checks run, so this is the last step before any report that the PR is ready, after its checks pass:
 
 1. **Fetch** and check that the PR contains the latest default branch (`git merge-base --is-ancestor origin/<default> HEAD`). If it doesn't, green checks don't count as passing: repeat step 7, push, wait for the checks again, and start this check over.
-2. **Read GitHub's mergeable state** with `gh pr view <number> --json mergeable,headRefOid`. `UNKNOWN` means GitHub is still working it out: read again every few seconds for about a minute. Still `UNKNOWN` after that, stop and report the PR as not confirmed mergeable, naming the head and the state last seen. `CONFLICTING` means merge the default branch, repeat step 7, push, and go round again. Report ready only on `MERGEABLE`, with `headRefOid` equal to your `HEAD`; if it differs, read again, and if it still differs, pull and start this check over.
-3. **Name the head commit** you checked in the report, and say the PR contained the default branch and was mergeable as of that moment. Don't keep watching after you stop.
+2. **Read GitHub's mergeable state** with `gh pr view <number> --json mergeable,headRefOid`. `UNKNOWN` means GitHub is still working it out: read again every few seconds for about a minute. Still `UNKNOWN` after that, stop and report the PR as not confirmed mergeable, noting the state last seen. `CONFLICTING` means merge the default branch, repeat step 7, push, and go round again. Report ready only on `MERGEABLE`, with `headRefOid` equal to your `HEAD`; if it differs, read again, and if it still differs, pull and start this check over.
+3. **Report per Comment shape.** End the session per **Comment shape**: lead with a status emoji and bold verdict (`✅ **Draft PR ready for review.**`, or `⚠️ **Not confirmed mergeable.**` / `❌ **Blocked.**` on a stop), then `👉 **Needs you:**` when anything needs the maintainer (omit when none), then what was built (and autopilot verdict when the repo has one), then `✅ **Checks:**` (or `❌ **Checks:**`) confirming checks pass and the PR contained the default branch and was mergeable as of that moment, and close with a bullet list of labeled links to the PR, the issue (`[<ID>: <title>](<URL>)`), and any detail comment. Keep commit hashes out of the short report prose; record the checked head commit in a detail comment on the issue if needed. Don't keep watching after you stop.
 
 ## After the merge
 
