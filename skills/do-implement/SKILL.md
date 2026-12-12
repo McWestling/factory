@@ -71,6 +71,7 @@ A small, reversible call inside the brief's requirements is yours to make. Note 
    If a required dependency is missing, run `scripts/setup` once (or, in a repo without it, the `orca.yaml` setup command), then retry verification. Check the dependencies the verification command needs (for example, the package's `node_modules` directory); do not run setup just because the worktree is new.
 4. **Stay in scope.** Build only the brief's requirements, and respect its **Out of scope**. File anything else you find as a new issue in the triage status per **Issue statuses**: a short title, what you saw, this issue's project, and a Product label when the product is obvious. Keep it flat (no parent issue, even if a host tool offers one) and link it to this issue as related. In the PR body's `## Links` section, list each filed issue on its own line as `- Related to <ID>: [<title>](<URL>)`, using the issue URL returned by the tracker; other phrasings move the filed issue's status.
 5. **Follow the repo's rules.** Follow every repo playbook the change touches, and never edit what `AGENTS.md` says not to.
+6. **Help.** When the repo's `AGENTS.md` has a `## Help` heading and the brief's **Help:** line names an article, writing or updating it is part of the build, following the Help guide linked under `## Help`.
 
 ## 5. See it work
 

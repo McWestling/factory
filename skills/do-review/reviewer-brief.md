@@ -17,6 +17,7 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 - **Acceptance criteria:** <the issue's criteria, or what the PR body promises>
 - **What the change does:** <a few lines>
 - **Out of scope:** <what the change deliberately leaves alone>
+- **Help:** <the issue's **Help:** line, or "(missing)" when the issue has none; omit when the repo's `AGENTS.md` has no `## Help` heading>
 - **Riskiest places to look:** <files, functions or flows>
 - **Full check:** `<the repo's full check or preflight command>`
 
@@ -37,7 +38,7 @@ When the changes you review include a merge of the default branch, the fixer say
 
 Review the diff once, through all five:
 
-1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope?
+1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope? When the repo's `AGENTS.md` has a `## Help` heading, a change a person can see with no Help change and no `None:` reason in **Help:** is a finding.
 2. **Architecture.** Does it fit the repo's existing patterns and boundaries, or fight them?
 3. **Security.** Look at any change that takes input from a less trusted party, or that touches auth, secrets, file paths, shell commands, queries, outbound requests, CI workflows, or text an agent will act on. Follow that input from where it enters to where it is used. Raise a security finding only when you can name who the attacker is, what they control, which check should have stopped them, and what they get; that is its failure scenario. A missing best practice that harms nobody is a `nit` at most. If another layer already blocks the attack, say which and make it a `nit`. If the answer depends on something outside the repo, such as deploy config or a provider setting, state that open question instead of guessing. Severity follows the harm you can show, not how alarming it sounds.
 4. **Future regret.** What will the next person to change this code curse? Hidden coupling, a name that lies, a choice that is hard to undo.

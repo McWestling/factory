@@ -101,3 +101,31 @@ test('AGENTS.md keeps the sections the Factory skills read', () => {
   assert.match(agents, /^## Scripts\n/m, 'do-repo-setup checks the Scripts section against the Tool Stack');
   assert.match(agents, /\bnpm test\b/, 'do-implement runs the full check AGENTS.md names');
 });
+
+test('Factory skills agree on the ## Help heading and Help brief contract', () => {
+  const helpSkills = [
+    'skills/do-refine/brief-template.md',
+    'skills/do-refine/dispatch-gates.md',
+    'skills/do-refine/SKILL.md',
+    'skills/do-implement/SKILL.md',
+    'skills/do-review/reviewer-brief.md',
+    'skills/do-review/SKILL.md',
+    'skills/do-repo-setup/SKILL.md',
+  ];
+  for (const file of helpSkills) {
+    assert.match(read(file), /`## Help`/, `${file} must name the ## Help heading the same way`);
+  }
+
+  const brief = read('skills/do-refine/brief-template.md');
+  assert.match(brief, /^### Requirements\n[\s\S]*?\*\*Help:\*\*/m, 'brief-template.md needs a **Help:** line under Requirements');
+  assert.match(brief, /^## Filling it in\n[\s\S]*?^- \*\*Help:\*\*/m, 'brief-template.md needs a Help note under Filling it in');
+
+  const gates = read('skills/do-refine/dispatch-gates.md');
+  assert.match(gates, /^\|\s*\*\*Help\*\*\s*\|/m, 'dispatch-gates.md needs a Help gate row');
+
+  const reviewer = read('skills/do-review/reviewer-brief.md');
+  assert.match(reviewer, /^## Brief\n[\s\S]*?^- \*\*Help:\*\*/m, 'reviewer-brief.md needs a **Help:** line under Brief');
+  for (const [name, text] of [['brief-template.md', brief], ['dispatch-gates.md', gates], ['reviewer-brief.md', reviewer]]) {
+    assert.match(text, /`None:`/, `${name} must name the None: reason convention`);
+  }
+});
