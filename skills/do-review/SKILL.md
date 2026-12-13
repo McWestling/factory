@@ -74,6 +74,7 @@ Read the issue and its comments, or the PR body when there is no ticket, and the
 - the issue's goal and acceptance criteria;
 - what the change does;
 - what is out of scope;
+- the issue's **Help:** line (or "(missing)" when it has none), when the repo's `AGENTS.md` has a `## Help` heading;
 - the riskiest places to look;
 - the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
 - the commit under review (`git rev-parse HEAD`);

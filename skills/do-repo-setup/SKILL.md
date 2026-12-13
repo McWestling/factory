@@ -1,6 +1,6 @@
 ---
 name: do-repo-setup
-description: Set up a repo for the factory skills. Points AGENTS.md at the home repo's tracker doc when the values live in another repo, removing any local copy; otherwise writes the repo's values-only tracker doc (`docs/issue-tracker.md`) from Linear and a fixed template, asking only what neither settles, and links it from AGENTS.md. It points AGENTS.md at the shared principles doc when the home repo has one. It writes the repo's own Review rule into AGENTS.md, copies the Tool Stack's scripts-language rule into AGENTS.md, offers to run the Adding a repo blocks on the Tool Stack's service pages, fills in any missing parts of the README's non-developer intro, writes a first public page when the repo has none, moves the repo's setup into `scripts/setup` when it has any, and installs the dev-port convention in a repo with a dev server. Re-running fills gaps and offers each template line the doc has drifted from. It ends by offering a draft PR of what it wrote.
+description: Set up a repo for the factory skills. Points AGENTS.md at the home repo's tracker doc when the values live in another repo, removing any local copy; otherwise writes the repo's values-only tracker doc (`docs/issue-tracker.md`) from Linear and a fixed template, asking only what neither settles, and links it from AGENTS.md. It points AGENTS.md at the shared principles doc when the home repo has one. It writes the repo's own Review rule into AGENTS.md, copies the Tool Stack's scripts-language rule into AGENTS.md, links the repo's Help guide under `## Help` when it has one, offers to run the Adding a repo blocks on the Tool Stack's service pages, fills in any missing parts of the README's non-developer intro, writes a first public page when the repo has none, moves the repo's setup into `scripts/setup` when it has any, and installs the dev-port convention in a repo with a dev server. Re-running fills gaps and offers each template line the doc has drifted from. It ends by offering a draft PR of what it wrote.
 disable-model-invocation: true
 ---
 
@@ -56,7 +56,7 @@ After the step 3 answer, run only the approved route, then recheck the current a
    - **Pointer repo:** `AGENTS.md` names a doc in another repo, so that repo is the **home repo** and this one is settled: never ask the home repo question, never write a local doc, and never edit the home repo's checkout. Find its checkout in `orca repo list --json` by matching its `origin` remote, and read the doc there. If there is no checkout, no Orca, or no doc at that path, note it for [Finish](#9-finish). Skip the doc's gaps, drift and template questions below: they belong to the home repo's run.
    - **Otherwise:** list the candidate home repos for [step 3](#3-ask-once): each repo in `orca repo list --json`, other than this one, whose checkout holds a tracker doc and whose `AGENTS.md` doesn't point elsewhere. Without Orca there are none.
 2. **Existing doc:** if it exists, read it. Every value already in it is settled: you never overwrite it, only fill gaps. A **gap** is a template heading that is missing or empty, or a line starting `TODO:`.
-3. **AGENTS.md:** note whether it links the tracker doc, whether it has a `## Principles` pointer, any other links to a local doc, whether it has a `## Scripts` section, and whether it says how PRs are reviewed (a **Review** line under `## Pull requests`).
+3. **AGENTS.md:** note whether it links the tracker doc, whether it has a `## Principles` pointer, any other links to a local doc, whether it has a `## Scripts` section, whether it has a `## Help` heading (and whether the repo has a Help guide — a doc telling contributors how to write the repo's Help articles, such as `docs/help.md`; Help articles alone are not a guide), and whether it says how PRs are reviewed (a **Review** line under `## Pull requests`).
 4. **README:** read `README.md`, if any, and note which parts of the intro it has, using [step 6](#6-readme-intro)'s check, and whether `docs/public-page/README.md` exists.
 5. **Setup and dev server:** read `scripts/setup`, the CI workflows, the `dev` script in the root `package.json` (the workspace root's, in a monorepo), `scripts/dev-port`, and `orca.yaml`. No `package.json` or no `dev` script means no dev server: skip [Dev ports](#8-dev-ports).
    When writing or checking `orca.yaml` setup, recommend setting Orca's setup policy to off by default in the repo settings. This lets Linear-only sessions start without installing dependencies; delegated `do-implement` runs still get setup from the Runner when they request it.
@@ -145,7 +145,14 @@ If the user skips a question that fills a slot, write `TODO:` and the question i
    ```
 
 5. **Scripts:** if the Tool Stack has a Scripts row and `AGENTS.md` has no `## Scripts` section, append one: the heading, then the row's rule verbatim as its only paragraph, writing each Linear mention as a plain Markdown link (`[name](url)`). If the user picked replace in step 3, swap the section's text for the rule. No Tool Stack or no Scripts row: skip this, and say nothing about it.
-6. **Linear:** make the changes the user picked in step 3, and nothing else.
+6. **Help:** if the repo has a Help guide (a doc telling contributors how to write the repo's Help articles, such as `docs/help.md`; Help articles alone are not a guide) and `AGENTS.md` has no `## Help` heading, append a `## Help` section: the heading, then the line below, and touch nothing else.
+
+   ```markdown
+   Read the Help guide in [`<path>`](<path>) before changing what a person sees.
+   ```
+
+   If the repo has no Help guide, skip this and leave out the heading.
+7. **Linear:** make the changes the user picked in step 3, and nothing else.
 
 Don't commit yet; [Finish](#9-finish) offers that.
 
