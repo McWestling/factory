@@ -27,7 +27,8 @@ Nothing installs autopilot for you yet. Its two files are in
 
 The `factory-autopilot` workflow runs when a PR changes (opened, pushed to,
 reopened, edited, or labeled), when any check, commit status or workflow
-finishes, and on each push to the default branch. It looks at each PR it finds,
+finishes, when a `factory-verifier` run starts, and on each push to the default
+branch. It looks at each PR it finds,
 using the script from the default branch so a PR can't change how it is judged.
 
 It acts on open PRs from a branch in the same repo, into the default branch. A

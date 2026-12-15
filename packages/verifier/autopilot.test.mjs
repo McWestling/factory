@@ -137,3 +137,44 @@ test('a push that lands mid-run stops the mutation', async () => {
     { ...f.pr, head: { ...f.pr.head, sha: 'newer' } } : original(path, body, method);
   await run(f); assert.deepEqual(f.writes, []);
 });
+
+test('a factory-verifier re-run starting on the head re-drafts a labeled ready PR', async () => {
+  const f = fixture(readyLabeled);
+  f.eventName = 'workflow_run';
+  f.event = { action: 'in_progress', workflow_run: { name: 'factory-verifier', status: 'in_progress', head_sha: 'head' } };
+  await run(f);
+  assert.ok(mutation(f, 'convertPullRequestToDraft'));
+  assert.ok(unlabeled(f));
+  assert.equal(autopilot(f).description, 'waiting on: verifier');
+});
+
+test('another workflow starting leaves a labeled ready PR alone', async () => {
+  const f = fixture(readyLabeled);
+  f.eventName = 'workflow_run';
+  f.event = { action: 'in_progress', workflow_run: { name: 'deploy', status: 'in_progress', head_sha: 'head' } };
+  await run(f);
+  assert.deepEqual(f.writes, []);
+});
+
+for (const [name, change, writes] of [
+  ['ready-to-merge removed', pr => { pr.labels = []; }, []],
+  ['no-autopilot added', pr => { pr.labels = [...pr.labels, { name: 'no-autopilot' }]; },
+    [{ state: 'success', context: 'autopilot', description: 'skipped: no-autopilot' }]],
+]) test('push path never re-drafts when ' + name + ' while it polls', async () => {
+  const f = fixture({ ...readyLabeled, mergeable: null });
+  f.eventName = 'push'; f.event = { ref: 'refs/heads/main', after: 'main2' };
+  let reads = 0; const original = f.request;
+  f.request = async (path, body, method) => {
+    if (path.endsWith('/pulls/1') && ++reads === 2) { f.pr.mergeable = false; change(f.pr); }
+    return original(path, body, method);
+  };
+  await run(f);
+  assert.deepEqual(f.writes.map(w => w.body), writes);
+});
+
+test('a label change just before the write stops the re-draft', async () => {
+  const f = fixture({ ...readyLabeled, mergeable: false }); let reads = 0; const original = f.request;
+  f.request = async (path, body, method) => path.endsWith('/pulls/1') && ++reads === 2 ?
+    { ...f.pr, labels: [] } : original(path, body, method);
+  await run(f); assert.deepEqual(f.writes, []);
+});

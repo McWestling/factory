@@ -8,6 +8,11 @@ export async function run({ request, repo, eventName, event, number,
   const sha = event.check_run?.head_sha ?? event.workflow_run?.head_sha ?? event.sha;
   const path = base + '/pulls/' + number;
   let pr = await request(path);
+  // GitHub works out mergeability after a push to main in the background.
+  for (let i = 0; eventName === 'push' && pr.mergeable === null && i < 10; i++) {
+    await sleep(3000);
+    pr = await request(path);
+  }
   if (pr.state === 'closed' || pr.head.repo?.full_name !== repo ||
       pr.base.ref !== repository.default_branch) return;
   if (sha && pr.head.sha !== sha) return;
@@ -20,11 +25,6 @@ export async function run({ request, repo, eventName, event, number,
     await status('success', 'skipped: no-autopilot');
     return;
   }
-  // GitHub works out mergeability after a push to main in the background.
-  for (let i = 0; eventName === 'push' && pr.mergeable === null && i < 10; i++) {
-    await sleep(3000);
-    pr = await request(path);
-  }
   const runs = (await request(base + '/commits/' + pr.head.sha + '/check-runs?per_page=100')).check_runs;
   const { statuses } = await request(base + '/commits/' + pr.head.sha + '/status');
   const review = statuses.find(s => s.context === 'review')?.state;
@@ -35,6 +35,10 @@ export async function run({ request, repo, eventName, event, number,
     failed: r.status === 'completed' && !['success', 'neutral', 'skipped'].includes(r.conclusion) });
   for (const s of statuses) if (!checks.has(s.context)) checks.set(s.context, {
     green: s.state === 'success', failed: ['failure', 'error'].includes(s.state) });
+  // A factory-verifier run starting on this head means the old result no longer counts.
+  if (event.workflow_run?.name === 'factory-verifier' && event.workflow_run.status !== 'completed') {
+    checks.set('verifier', { green: false, failed: false });
+  }
   const names = ['verifier', 'review'];
   const failed = names.filter(n => checks.get(n)?.failed);
   const pending = names.filter(n => !checks.get(n)?.green && !checks.get(n)?.failed);
@@ -50,8 +54,10 @@ export async function run({ request, repo, eventName, event, number,
     await status(state, description);
     return;
   }
-  // Re-read before mutations: events may have queued behind a newer push.
-  if ((await request(path)).head.sha !== pr.head.sha) return;
+  // Re-read before mutations: a newer push or a label change gets its own run.
+  const now = await request(path);
+  if (now.head.sha !== pr.head.sha || now.draft !== pr.draft ||
+      String(now.labels.map(l => l.name).sort()) !== String([...labels].sort())) return;
   await status(state, description);
   if (redraft) {
     await request('/graphql', { query: 'mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{id}}}', variables: { id: pr.node_id } });
