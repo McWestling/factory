@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseSettings, SettingsError, SETTING_KEYS, type PoolSettings } from './settings.ts';
+import { kindAllowed, parseSettings, SettingsError, SETTING_KEYS, type PoolSettings } from './settings.ts';
 
 const valid: PoolSettings = {
   allowedCreatorIds: ['user-allowed'],
@@ -24,6 +24,16 @@ test('the Closeouts and Refinement switches are kept as saved, and missing means
   assert.deepEqual(parseSettings({ ...valid, closeouts: false, refinement: true }), { ...valid, closeouts: false, refinement: true });
   const parsed = parseSettings(valid);
   assert.ok(!('closeouts' in parsed) && !('refinement' in parsed));
+});
+
+test('reviews defaults to off, and turned on it keeps the configured reviewer', () => {
+  assert.equal(kindAllowed(parseSettings(valid), 'review'), false);
+  const on = { ...valid, reviews: true, reviewer: 'GPT-6 Luna' };
+  assert.deepEqual(parseSettings(on), on);
+  assert.equal(kindAllowed(parseSettings(on), 'review'), true);
+  assert.equal(kindAllowed(null, 'review'), false);
+  // Off, it needs no reviewer.
+  assert.equal(parseSettings({ ...valid, reviews: false }).reviews, false);
 });
 
 test('the example is valid once its placeholders are filled, with one model at two efforts, a two-name level, and every key', () => {
@@ -53,6 +63,11 @@ const bad: [string, unknown, string][] = [
   ['a bad refineRepo', { ...valid, refineRepo: 'not a repo' }, 'refineRepo'],
   ['a non-boolean closeouts', { ...valid, closeouts: 'off' }, 'closeouts'],
   ['a non-boolean refinement', { ...valid, refinement: 0 }, 'refinement'],
+  ['a non-boolean reviews', { ...valid, reviews: 'on', reviewer: 'GPT-6 Luna' }, 'reviews'],
+  ['reviews on and no reviewer', { ...valid, reviews: true }, 'reviewer'],
+  ['reviews on and an unknown reviewer', { ...valid, reviews: true, reviewer: 'unknown-model' }, 'reviewer'],
+  ['an unknown reviewer while reviews is off', { ...valid, reviewer: 'unknown-model' }, 'reviewer'],
+  ['a reviewer naming an inherited property', { ...valid, reviewer: 'toString' }, 'reviewer'],
   ['a fableCheck that is not an object', { ...valid, fableCheck: 'Claude Opus 5.5' }, 'fableCheck'],
   ['a fableCheck without a model', { ...valid, fableCheck: {} }, 'fableCheck.model'],
   ['a fableCheck naming an unknown model', { ...valid, fableCheck: { model: 'unknown-model' } }, 'fableCheck.model'],

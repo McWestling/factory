@@ -51,11 +51,13 @@ enum StatusCheck {
         "recent":[{"identifier":"ABC-1","outcome":"launched","stage":"refine","time":"2026-01-15T07:00:00Z"},\
         {"identifier":"ABC-2","outcome":"launched","stage":"implement","time":"2026-01-15T07:00:00Z"},\
         {"identifier":"ABC-3","outcome":"closeout-launched","stage":"closeout","time":"2026-01-15T07:00:00Z"},\
+        {"identifier":"ABC-4","outcome":"review-launched","stage":"review","time":"2026-01-15T07:00:00Z"},\
         {"identifier":null,"outcome":"job-failed","time":"2026-01-15T07:00:00Z"}]
         """)
         assert(runnerState(json: Data(recent.utf8), launchAgentLoaded: true, now: now).snapshot!.recent.map { recentLine($0, now: now) } == [
             "🗺️ ABC-1 · launched · 1 hour ago", "🛠️ ABC-2 · launched · 1 hour ago",
-            "🧹 ABC-3 · closeout-launched · 1 hour ago", "Unknown · job-failed · 1 hour ago",
+            "🧹 ABC-3 · closeout-launched · 1 hour ago", "🔍 ABC-4 · review-launched · 1 hour ago",
+            "Unknown · job-failed · 1 hour ago",
         ])
 
         // GET /pool, with the Runners' status.json snapshots as they arrive.

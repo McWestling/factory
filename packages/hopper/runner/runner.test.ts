@@ -34,6 +34,9 @@ const pool: PoolSettings = {
   skill: 'do-implement',
   refineRepo: 'owner/repo',
 };
+/** `pool` with automated review on, by a model no level uses. */
+const reviewPool: PoolSettings = { ...pool, models: { ...pool.models, 'GPT-6 Astra': { agent: 'codex', model: 'gpt-6-astra' } },
+  reviews: true, reviewer: 'GPT-6 Astra' };
 const description = (model = 'Claude Opus 5.5', repo = 'owner/repo') =>
   `[repo=${repo}] [level=standard] [model=${model}]`;
 const goodTask: Task = {
@@ -54,7 +57,7 @@ const PR7 = 'https://github.com/owner/repo/pull/7';
 
 /**
  * The real queue and Runner API, with Linear and GitHub faked from `task`, holding session-1 on
- * issue-1: a delegation, or a closeout of a merged launch when `task.kind` says so. Linear answers
+ * issue-1: a delegation, or a closeout or review of an earlier launch when `task.kind` says so. Linear answers
  * every read with one issue and session; `status` is what a watch reads. `settings` are the saved pool settings.
  * `onLink` runs as Linear adds a PR link, to change `status` mid-request.
  */
@@ -65,16 +68,20 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   const thoughts: string[] = [];
   const responses: string[] = [];
   const links: string[] = [];
-  const hooks: { onLink?: () => void } = {};
+  const hooks: { onLink?: () => void; unreadable?: boolean } = { unreadable: task?.kind === 'closeout' && task.skip === 'unreadable' };
   const status = { sessionStatus: 'active', issueState: task?.skip === 'canceled' ? 'canceled' : task?.statusType,
     pullRequests: [] as string[], head: goodTask.branchName };
+  /** The launch's PR on GitHub: an open draft, green and not yet reviewed. */
+  const pr = { state: 'open', draft: true, sha: 'a'.repeat(40), conclusion: 'success', statuses: [] as string[] };
   const linear: typeof fetch = async (input, init) => {
     if (String(input).startsWith('https://api.github.com/')) {
       // As in Workers, whose fetch throws on `redirect: 'error'`.
       if (init?.redirect === 'error') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
-      if (task?.skip === 'unreadable') return new Response(null, { status: 401 });
-      return Response.json({ merged: task?.skip !== 'unverified',
-        base: { repo: { full_name: 'owner/repo' } }, head: { ref: status.head, repo: { full_name: 'owner/repo' } } });
+      if (hooks.unreadable) return new Response(null, { status: 401 });
+      if (String(input).includes('/actions/')) return Response.json({ workflow_runs: [{ status: 'completed', conclusion: pr.conclusion }] });
+      if (String(input).includes('/status?')) return Response.json({ statuses: pr.statuses.map((context) => ({ context })) });
+      return Response.json({ merged: task?.kind === 'closeout' && task.skip !== 'unverified', state: pr.state, draft: pr.draft,
+        base: { repo: { full_name: 'owner/repo' } }, head: { ref: status.head, sha: pr.sha, repo: { full_name: 'owner/repo' } } });
     }
     const { query, variables } = JSON.parse(String(init?.body));
     if (query.includes('agentActivityCreate')) {
@@ -95,7 +102,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
       return Response.json({ data: { issueUpdate: { success: true } } });
     }
     if (query.includes('agentSessionCreateOnIssue')) {
-      return Response.json({ data: { agentSessionCreateOnIssue: { success: true, agentSession: { id: 'session-1' } } } });
+      return Response.json({ data: { agentSessionCreateOnIssue: { success: true, agentSession: { id: task?.kind ? 'session-1' : 'follow-up-1' } } } });
     }
     if (!task) return Response.json({ data: { issue: null, agentSession: null } });
     return Response.json({ data: {
@@ -150,8 +157,27 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     thoughts.length = 0;
     responses.length = 0;
     issueEdits.length = 0;
+  } else if (task?.kind === 'review') {
+    await queue.saveSettings(reviewPool);
+    await queue.webhook({ action: 'created', appUserId: 'app-user', sessionId: 'launch-1', issueId: 'issue-1', stop: false });
+    const launch = await queue.claim('example-machine', {}, ['delegation']);
+    assert.ok(launch && launch !== 'no-settings');
+    await queue.finish('example-machine', launch.sessionId, launch.claimId, 'launched', { repo: 'owner/repo', branch: goodTask.branchName });
+    status.pullRequests = [PR7];
+    await queue.linkPullRequest('example-machine', launch.sessionId, launch.claimId);
+    await queue.deliver();
+    await queue.watch('example-machine', launch.sessionId, launch.claimId, true);
+    await queue.deliver();
+    status.sessionStatus = 'active';
+    thoughts.length = 0;
+    responses.length = 0;
+    issueEdits.length = 0;
+    if (task.skip === 'canceled') status.issueState = 'canceled';
+    if (task.skip === 'not-draft') pr.draft = false;
+    if (task.skip === 'unreadable') hooks.unreadable = true;
+    if (task.skip === 'unverified') status.head = 'someone/else';
   } else await delegate(1);
-  return { queue, clock, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
+  return { queue, clock, pr, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
     prs: (urls: string[]) => { status.pullRequests = urls; }, lose: (n: number) => { loseLaunched = n; },
     loseThought: () => { loseThought = 1; } };
 }
@@ -256,16 +282,108 @@ async function watching() {
   return { ...f, status: f.inbox.status };
 }
 
+/** A watched launch whose PR is linked, with its agent's state, kept past the final response. */
+async function opened(settings = pool) {
+  const f = await watching();
+  await f.inbox.queue.saveSettings(settings);
+  f.status.pullRequests = [PR7];
+  await watchJobs(config, f.deps);
+  await f.inbox.queue.deliver();
+  f.requests.length = 0;
+  const agents = { state: 'done' };
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  const clock = agentsAre(f, () => [{ state: agents.state }]);
+  /** One watch pass, far enough after the last that Cloud Inbox reads GitHub again. */
+  const pass = async () => { f.inbox.clock.now += 30 * MINUTE; await watchJobs(config, f.deps); await f.inbox.queue.deliver(); };
+  return { ...f, agents, clock, logs, pass };
+}
+
+test('a launch stays watched after its PR opens, with no more replies, until GitHub says the PR is closed', async () => {
+  const f = await opened();
+  f.clock.now += 48 * 60 * MINUTE;
+  for (const issueState of ['started', 'completed', 'canceled']) {
+    f.status.issueState = issueState;
+    await f.pass();
+    assert.ok(readWatches(f.deps)['session-1']);
+  }
+  f.inbox.pr.state = 'closed';
+  await f.pass();
+  assert.deepEqual(readWatches(f.deps), {});
+  assert.deepEqual(f.inbox.responses, [`Opened ${PR7}.`]);
+});
+
+test('a Runner that lost its watches picks an opened PR back up from Cloud Inbox', async () => {
+  const f = await opened();
+  writeFileSync(f.deps.watches, '{}');
+  await resumeWatches(config, f.deps);
+  assert.equal(readWatches(f.deps)['session-1']?.opened, true);
+  await f.pass();
+  assert.ok(readWatches(f.deps)['session-1']);
+});
+
+test('the menu bar lists only launches still waiting for a PR', async () => {
+  const f = await watching();
+  await watchJobs(config, f.deps);
+  const waiting = () => JSON.parse(readFileSync(f.deps.status, 'utf8')).watching.length;
+  assert.equal(waiting(), 1);
+  f.status.pullRequests = [PR7];
+  await watchJobs(config, f.deps);
+  assert.ok(readWatches(f.deps)['session-1']);
+  assert.equal(waiting(), 0);
+});
+
+test('a review Job waits until the Runner sees no agent working in the launch\'s worktree', async () => {
+  const f = await opened(reviewPool);
+  f.agents.state = 'working';
+  await f.pass();
+  assert.deepEqual(f.inbox.state(), ['launched']);
+  f.agents.state = 'done';
+  await f.pass();
+  await f.pass();
+  assert.deepEqual(f.inbox.state(), ['launched', 'queued']);
+});
+
+test('a worktree Orca can\'t show counts as busy, so no review Job is queued', async () => {
+  const f = await opened(reviewPool);
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => {
+    if (args[1] === 'ps') throw new Error('exit 1');
+    return exec(file, args, timeout);
+  };
+  await f.pass();
+  assert.deepEqual(f.inbox.state(), ['launched']);
+});
+
+test('an opened PR is logged only when its head commit\'s state changes', async () => {
+  const f = await opened();
+  const states = () => f.logs.filter((fields) => fields.outcome === 'pr-open').map(({ draft, verifier, reviewed }) => [draft, verifier, reviewed]);
+  await f.pass();
+  await f.pass();
+  assert.deepEqual(states(), [['yes', 'success', 'no']]);
+  f.inbox.pr.statuses = ['review'];
+  await f.pass();
+  assert.deepEqual(states(), [['yes', 'success', 'no'], ['yes', 'success', 'yes']]);
+});
+
+test('an older Cloud Inbox that calls the session complete ends the watch as before', async () => {
+  const f = await opened();
+  const fetch = f.inbox.fetch;
+  f.inbox.fetch = async (input, init) => new URL(String(input)).pathname.endsWith('/watch')
+    ? Response.json({ sessionStatus: 'complete', pullRequests: [PR7] }) : fetch(input, init);
+  await f.pass();
+  assert.deepEqual(readWatches(f.deps), {});
+});
+
 test('a PR is linked before the final response, and a restart does not repeat it', async () => {
   const f = await watching();
   f.status.pullRequests = ['https://github.com/owner/repo/pull/7'];
   const restarted = { ...f.deps };
   await watchJobs(config, restarted);
   await watchJobs(config, { ...restarted });
-  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/pull-request']);
+  assert.deepEqual(f.requests, ['GET /jobs/session-1/watch', 'POST /jobs/session-1/pull-request', 'GET /jobs/session-1/watch']);
   await f.inbox.queue.deliver();
   assert.deepEqual(f.inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
-  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
 });
 
 test('the no-PR timeout starts at launch and replies once at 24 hours', async () => {
@@ -686,6 +804,9 @@ test('each recent outcome records its stage, so the menu bar can mark refine, im
   const closeout = await closeoutFakes();
   await handleJob(config, closeout.deps, await closeout.claim());
   assert.deepEqual(stageOf(closeout), ['closeout']);
+  const review = await reviewFakes();
+  await handleJob(config, review.deps, await review.claim());
+  assert.deepEqual(stageOf(review), ['review']);
 });
 
 test('a refine launch still honours a model pin', async () => {
@@ -929,10 +1050,11 @@ test('each stage saves its decided stage on the launch record, without stage boo
     ['implement', () => fakes()],
     ['refine', () => refineFakes()],
     ['closeout', () => closeoutFakes()],
+    ['review', () => reviewFakes()],
   ] as const) {
     const f = await setup();
     f.inbox.loseThought();
-    await handleJob(config, f.deps, { ...await f.claim(), settings: expected === 'refine' ? refinePool : pool });
+    await handleJob(config, f.deps, { ...await f.claim(), settings: { refine: refinePool, review: reviewPool, implement: pool, closeout: pool }[expected] });
     const saved = JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'];
     assert.equal(saved.stage, expected);
     assert.equal('refine' in saved, false);
@@ -1280,7 +1402,7 @@ test('a final response accepted before a lost acknowledgement is not queued twic
   await watchJobs(config, { ...f.deps, fetch: inbox.fetch });
   assert.deepEqual(inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
   assert.equal(inbox.links[0], 'https://github.com/owner/repo/pull/7');
-  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+  assert.equal(readWatches(f.deps)['session-1']?.opened, true);
 });
 
 test('an upgraded Runner retains a legacy watch without evidence and never posts a contextual PR', async () => {
@@ -1350,7 +1472,7 @@ for (const restart of [false, true]) {
     assert.deepEqual(inbox.state(), ['launched']);
     assert.ok(!inbox.ops.includes('failed'));
     assert.ok(inbox.issueEdits.length > 0 && inbox.issueEdits.every((edit) => !('delegateId' in edit)));
-    assert.equal(readFileSync(f.deps.launches, 'utf8'), '{}');
+    assert.equal(JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'].launched, true);
     assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
   });
 }
@@ -1376,7 +1498,7 @@ test("another machine can't relaunch a job whose launch report was lost; the ori
   await inbox.queue.deliver();
   assert.deepEqual(inbox.state(), ['launched']);
   assert.equal(a.argv.filter((args) => args[0] === 'worktree' && args[1] === 'create').length, 1);
-  assert.equal(readFileSync(a.deps.launches, 'utf8'), '{}');
+  assert.equal(JSON.parse(readFileSync(a.deps.launches, 'utf8'))['session-1'].launched, true);
   assert.equal(JSON.parse(readFileSync(a.deps.watches, 'utf8'))['session-1'].ready, true);
   assert.deepEqual(inbox.thoughts, ['🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']);
   assert.equal(await poll(other, b.deps), false);
@@ -1474,7 +1596,7 @@ test('recovery posts a lost thought once and remembers it across another reclaim
 for (const contents of [
   '{broken', 'null', '{"session-1":42}', '{"session-1":{"at":42}}',
   JSON.stringify({ 'session-1': { at: 42, repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: true, thoughtPosted: false, refine: true } }),
-  JSON.stringify({ 'session-1': { at: 42, repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: true, thoughtPosted: false, stage: 'review' } }),
+  JSON.stringify({ 'session-1': { at: 42, repo: '/repos/repo', branch: goodTask.branchName, model: 'GPT-6 Luna', launched: true, thoughtPosted: false, stage: 'unheard-of' } }),
 ]) {
   test(`a corrupt launch file logs once per read without throwing: ${contents}`, async () => {
     const f = await fakes(null);
@@ -2234,7 +2356,7 @@ test("a matching PR completes its watch through Cloud Inbox's Workers fetch", as
   await inbox.queue.deliver();
   assert.deepEqual(inbox.links, ['https://github.com/owner/repo/pull/7']);
   assert.deepEqual(inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
-  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+  assert.equal(readWatches(f.deps)['session-1']?.opened, true);
 });
 
 test('a watch left open logs its session and why', async () => {
@@ -2272,7 +2394,7 @@ test('a verified PR wins over a completed issue', async () => {
   await watchJobs(config, f.deps);
   await f.inbox.queue.deliver();
   assert.deepEqual(f.inbox.responses, ['Opened https://github.com/owner/repo/pull/7.']);
-  assert.deepEqual(JSON.parse(readFileSync(f.deps.watches, 'utf8')), {});
+  assert.equal(readWatches(f.deps)['session-1']?.opened, true);
 });
 
 test('a started issue without a PR keeps its watch before 24 hours', async () => {
@@ -2506,7 +2628,7 @@ test('the Runner claims every kind it can run, and leaves the switches to Cloud 
   f.deps.fetch = async (input, init) => { urls.push(String(input)); return fetch(input, init); };
   await poll(config, f.deps);
   const claimUrl = new URL(urls.find((url) => url.includes('/jobs/claim'))!);
-  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout,refinement');
+  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout,refinement,review');
 });
 
 test('a closeout with its worktree launches do-closeout there with the standard model, responds and is never watched', async () => {
@@ -2622,6 +2744,142 @@ test('a closeout whose response was lost after launched is answered by watch rec
   assert.deepEqual(readWatches(f.deps), {});
 });
 
+const reviewTask: Partial<Task> = { ...goodTask, delegated: false, creatorId: null, statusType: 'started',
+  kind: 'review', launch: { repo: 'owner/repo', branch: goodTask.branchName } };
+const reviewing = '🔍 Reviewing in Orca on Example Mac; its report goes on the PR and this issue.';
+const reviewByHand = "Run do-review by hand if it's still needed.";
+/** Fakes for a review: as a closeout's, with `agents` in the PR's worktree. */
+async function reviewFakes(task: Partial<Task> = reviewTask, launches?: (string | Error)[], worktrees?: unknown[], agents: unknown[] | null = [{ state: 'done' }]) {
+  const f = await closeoutFakes(task, launches, worktrees);
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout) => args[1] === 'ps' ? { stdout: psOutput(agents ? [row('repo-1', agents)] : []) } : exec(file, args, timeout);
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  return { ...f, logs };
+}
+const reviewPrompt = (reviewer: string, prefix = '/') =>
+  `${prefix}do-review ABC-123\nDelegated run: nobody is watching this session.\nReviewer: ${reviewer}`;
+const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+test('a review launches do-review in the PR\'s worktree with a reviewer line, responds and is never watched', async () => {
+  const f = await reviewFakes();
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-launched');
+  assert.deepEqual(agentLaunches(f.argv), [['agent', 'launch', '--agent', 'claude', '--worktree', 'path:/worktrees/abc-123',
+    '--model', 'claude-opus-5-5', '--effort', 'high', '--prompt', reviewPrompt('codex gpt-6-astra (pool reviewer)'), '--json']]);
+  assert.deepEqual(f.updates, [
+    ['thought', '🔍 Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing` for review. First choice for standard. Reviewer: GPT-6 Astra (pool reviewer).'],
+    ['response', reviewing]]);
+  assert.ok(!f.argv.some((args) => args[0] === 'worktree' && args[1] === 'create'));
+  assert.deepEqual(f.argv.at(-1), renamed('/worktrees/abc-123', '🔍 abc-123-do-the-thing'));
+  assert.deepEqual(readWatches(f.deps), {});
+  assert.equal(readFileSync(f.deps.launches, 'utf8'), '{}');
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
+  const { reviewer, reviewerReason } = f.logs.find((fields) => fields.outcome === 'review-launched')!;
+  assert.deepEqual({ reviewer, reviewerReason }, { reviewer: 'GPT-6 Astra', reviewerReason: 'pool reviewer' });
+});
+
+const reviewGone = 'The worktree for someone/abc-123-do-the-thing is gone on Example Mac; nothing launched. ' + reviewByHand;
+for (const [label, skip, worktrees, agents, outcome, response, error] of [
+  ['a canceled issue', 'canceled', undefined, undefined, 'review-canceled', 'Issue canceled; no review launched.', false],
+  ['a PR marked ready', 'not-draft', undefined, undefined, 'review-not-draft', 'The PR is no longer an open draft; no review launched.', false],
+  ['an unverified PR', 'unverified', undefined, undefined, 'review-unverified',
+    `Couldn't verify the draft PR came from this launch; nothing launched. ${reviewByHand}`, true],
+  ['an unreadable PR', 'unreadable', undefined, undefined, 'review-unreadable',
+    `Couldn't read the draft PR from GitHub; check Cloud Inbox's GitHub token. Nothing launched. ${reviewByHand}`, true],
+  ['a gone worktree', undefined, [], undefined, 'review-no-worktree', reviewGone, true],
+  ['an agent working in the worktree', undefined, undefined, [{ state: 'done' }, { state: 'working' }], 'review-agent-working',
+    `An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. ${reviewByHand}`, true],
+  ['agents Orca can\'t show', undefined, undefined, null, 'review-orca-agents-unreadable',
+    `Couldn't check running agents in Orca on Example Mac. Check \`orca worktree ps --json\`. ${reviewByHand}`, true],
+] as [string, Task['skip'], unknown[] | undefined, unknown[] | null | undefined, string, string, boolean][]) {
+  test(`a review with ${label} launches nothing, responds and finishes failed`, async () => {
+    const f = await reviewFakes({ ...reviewTask, skip }, [ok], worktrees, agents);
+    assert.equal(await handleJob(config, f.deps, await f.claim()), outcome);
+    assert.deepEqual(agentLaunches(f.argv), []);
+    assert.deepEqual(f.updates, [['response', response]]);
+    assert.equal(f.requests.at(-1), 'POST /jobs/session-1/failed');
+    assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError?.outcome, error ? outcome : undefined);
+  });
+}
+
+test('a lost review launch reply is replayed once, and a second loss says the review may have started', async () => {
+  const f = await reviewFakes(reviewTask, [lostLaunch(), lostLaunch()]);
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-orca-agent_session_operation_unknown');
+  assert.equal(agentLaunches(f.argv).length, 2);
+  assert.deepEqual(f.updates, [['error', 'Orca lost the launch reply, so the review may have started. '
+    + 'Check the worktree for someone/abc-123-do-the-thing on Example Mac before you run do-review by hand.']]);
+});
+
+/**
+ * From delegation to review on one Mac: an implement launch of `task` with the judge answering `answer`, its PR linked
+ * and checked, then the review Job it queues. `settings` are the pool's, changed to `later` before the review.
+ */
+async function builtThenReviewed(task: Partial<Task>, answer: string | Error, { reading = usage(), later = {} as Partial<PoolSettings> } = {}) {
+  const settings: PoolSettings = { ...judgePool, models: { ...judgePool.models, ...reviewPool.models,
+    'Claude Fable 5.2': { agent: 'claude', model: 'claude-fable-5-2', effort: 'medium' } }, reviews: true, reviewer: 'GPT-6 Astra' };
+  const f = await judgeFakes(answer, { reading, task, settings });
+  assert.equal(await f.run(), 'launched');
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (args[0] === 'worktree' && args[1] === 'list') return { stdout: listed([closeoutWorktree]) };
+    if (args[0] === 'worktree' && args[1] === 'ps') return { stdout: psOutput([row('repo-1', [{ state: 'done' }])]) };
+    return exec(file, args, timeout, options);
+  };
+  f.inbox.status.issueState = 'started';
+  f.inbox.prs([PR7]);
+  await watchJobs(config, f.deps);
+  await f.inbox.queue.deliver();
+  await watchJobs(config, f.deps);
+  await f.inbox.queue.deliver();
+  f.inbox.status.sessionStatus = 'active';
+  f.updates.length = 0;
+  await f.inbox.queue.saveSettings({ ...settings, ...later });
+  const review = async () => {
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-launched');
+    const args = agentLaunches(f.argv).at(-1)!;
+    return { model: argAfter(args, '--model'), prompt: argAfter(args, '--prompt'), thought: f.updates[0]![1] };
+  };
+  return { ...f, review };
+}
+const reviewThought = (model: string, reviewer: string) =>
+  `🔍 Started ${model} in Orca on \`someone/abc-123-do-the-thing\` for review. Built the PR. Reviewer: ${reviewer}.`;
+
+test('a PR whose launch the Fable check said yes to is reviewed by the Fable model, with its builder fixing', async () => {
+  const f = await builtThenReviewed(deepTask, 'yes\nHard.');
+  assert.deepEqual(await f.review(), { model: 'claude-fable-5-2', prompt: reviewPrompt('claude claude-fable-5-2 medium (Fable check: yes)'),
+    thought: reviewThought('Claude Fable 5.2', 'Claude Fable 5.2 (Fable check: yes)') });
+});
+
+for (const [label, task, answer, reading, builder] of [
+  ['the Fable check said no to', deepTask, 'no\nClear.', usage(), 'GPT-6 Luna'],
+  ['the Fable check failed on', deepTask, 'maybe', usage(), 'GPT-6 Luna'],
+  ['found Fable out of usage', deepTask, 'yes\nHard.', usage({ fableWeekly: { usedPercent: 97 } }), 'GPT-6 Luna'],
+  ['was pinned to the Fable model', { ...deepTask, description: '[repo=owner/repo] [level=deep] [model=Claude Fable 5.2]' }, 'yes\nHard.', usage(), 'Claude Fable 5.2'],
+  ['was for a light issue', { ...deepTask, description: '[repo=owner/repo] [level=light]' }, 'yes\nHard.', usage(), 'GPT-6 Luna'],
+] as [string, Partial<Task>, string, string, string][]) {
+  test(`a PR whose launch ${label} is reviewed by the pool's reviewer, with its builder fixing`, async () => {
+    const f = await builtThenReviewed(task, answer, { reading });
+    const { prompt, thought } = await f.review();
+    assert.equal(prompt, reviewPrompt('codex gpt-6-astra (pool reviewer)', builder === 'GPT-6 Luna' ? '$' : '/'));
+    assert.equal(thought, reviewThought(builder, 'GPT-6 Astra (pool reviewer)'));
+  });
+}
+
+test('a review with no launch record for its branch runs at standard with the pool\'s reviewer', async () => {
+  const f = await builtThenReviewed(deepTask, 'yes\nHard.');
+  writeFileSync(f.deps.launches, '{}');
+  const { model, prompt } = await f.review();
+  assert.equal(model, 'claude-opus-5-5');
+  assert.equal(prompt, reviewPrompt('codex gpt-6-astra (pool reviewer)'));
+});
+
+test('a review whose builder left the pool settings runs at standard', async () => {
+  const { 'GPT-6 Luna': _gone, ...models } = { ...judgePool.models, ...reviewPool.models };
+  const only = ['Claude Opus 5.5'];
+  const f = await builtThenReviewed(deepTask, 'no\nClear.', { later: { models, levels: { light: only, standard: only, deep: only } } });
+  assert.equal((await f.review()).model, 'claude-opus-5-5');
+});
+
 /** Fakes for a delegation with existing worktree state: `worktrees` answer `worktree list`, `ps` answers `worktree ps`, `launches` answer `agent launch` or `worktree create`. */
 async function retryFakes({
   task = goodTask,
@@ -2673,7 +2931,7 @@ test('a delegation whose branch has one existing worktree launches with orca age
   await watchJobs(config, f.deps);
   await f.inbox.queue.deliver();
   assert.deepEqual(f.inbox.responses, [`Opened ${PR7}.`]);
-  assert.deepEqual(readWatches(f.deps), {});
+  assert.equal(readWatches(f.deps)['session-1']?.opened, true);
 });
 
 for (const state of ['working', 'blocked']) {

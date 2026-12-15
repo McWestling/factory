@@ -129,8 +129,8 @@ Cloud Inbox's outbox.
 
 The Runner marks each workspace with its [stage](../../GLOSSARY.md): after a
 launch it renames the Orca workspace to the stage emoji and the branch's last
-segment, and its thought and response lead with the same emoji. A closeout
-swaps the workspace's 🛠️ for 🧹. A failed rename is only logged.
+segment, and its thought and response lead with the same emoji. A review swaps the
+workspace's emoji for 🔍 and a closeout for 🧹. A failed rename is only logged.
 
 ### Pool settings
 
@@ -146,6 +146,8 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
 | `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
+| `reviews` | Optional switch, off unless `true`. While on, each draft PR Hopper opened gets an [automated review](#automated-review) once its checks pass. Needs `reviewer`. |
+| `reviewer` | The `models` name that reviews those PRs, like `"GPT-6 Astra"`, unless the Fable check said yes for the issue. Its usage isn't checked. |
 | `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless the Picker says Fable is running out. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |
 
 From `packages/hopper`, with the Inbox checkpoint on this Mac:
@@ -166,13 +168,40 @@ pin. Pins match without case or punctuation: exact match first, then a unique
 substring. Unknown or ambiguous pins fall back to the level's model with a thought
 in Linear. See the [issue format](../../docs/issue-format.md).
 
-Closeouts use the standard level and Refinement the deep one. To change models,
+Closeouts use the standard level, Refinement the deep one, and reviews the model that
+built the PR. To change models,
 edit the file and run `settings import` again.
 
-Cloud Inbox applies the two switches when a Runner claims: a switched-off kind's jobs
+Cloud Inbox applies the three switches when a Runner claims: a switched-off kind's jobs
 keep Linear's "Queued" thought and run once it's back on. A job already claimed or
 launched carries on. A Runner older than the switches doesn't claim Refinement jobs,
 so decision tickets wait until it updates itself after the deploy.
+
+### Automated review
+
+With `reviews` on, a draft PR the Runner launched is reviewed without you. Once the
+`verifier` check passes on the PR's newest commit, and no agent is working in its
+worktree, the Runner starts `do-review` in a new tab of the PR's Orca workspace. Each
+new commit gets its own review, at most once; a commit that already has a `review`
+status gets none. Cloud Inbox queues the [review job](cloud-inbox/README.md#review-jobs)
+for the machine that launched the PR.
+
+The session runs on the model that built the PR, so it can fix what the reviewer finds.
+When that launch's record is gone (they're kept 30 days) or its model is no longer in
+the settings, it uses the standard level. Its prompt names the reviewer:
+
+- `Reviewer: claude <model id> medium (Fable check: yes)` when the
+  [Fable check](../../docs/issue-format.md#fable-check) said yes for the issue.
+- `Reviewer: codex <model id> (pool reviewer)`, from the `reviewer` setting, otherwise.
+
+The started thought and `runner.log` record the reviewer and the reason.
+
+It needs a repo that runs Factory Verifier's `factory-verifier.yml` workflow, and a
+[GitHub token](cloud-inbox/README.md#secrets) that can read Actions and commit statuses.
+
+Nothing launches when the issue was canceled, the PR is no longer an open draft or can't
+be verified, the worktree is gone, or an agent started there meanwhile. The response says
+which. That commit isn't queued again; run `do-review` by hand.
 
 ### Automated closeout
 
@@ -286,6 +315,8 @@ a repeated thought; delivery is at least once.
 PR watches run every 45 seconds and survive restarts in
 `watching.json` under `${XDG_STATE_HOME:-~/.local/state}/factory/` (relative
 `XDG_STATE_HOME` is ignored). Cloud Inbox can recover this machine's open watches.
+Once the PR is linked the watch goes on quietly, so a [review](#automated-review) can start,
+until the PR merges or closes; the menu bar stops counting it.
 It verifies PRs against the recorded repository and exact branch before
 the Runner posts the final PR response. This ends Linear's working state; it
 neither merges the PR nor marks the issue Done. It checks the PRs attached to the

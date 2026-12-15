@@ -87,9 +87,9 @@ A `[level=deep]` implementation issue with no matched `[model=]` pin launches `l
 3. The judge answers `yes` or `no` on its first line, then a one-line reason. Yes launches `fableCheck.model`; no launches `levels.deep`. The started thought ends `Fable check: <yes|no> — <reason>.`, and `runner.log` records `fableCheck` as `yes` or `no` and the reason as `fableCheckReason`.
 4. A timeout, nonzero exit, an answer that doesn't start with `yes` or `no`, or a missing criteria file fails the check and launches `levels.deep`. The thought ends `Fable check failed (<timeout | exit | unreadable answer | no criteria>).`, and `runner.log` records `fableCheck: "error"` with that reason.
 
-Light, standard, refine and closeout launches never run the judge. A relaunch of a launch that didn't finish reuses the model it saved, so the check runs once per launch.
+Light, standard, refine, closeout and review launches never run the judge. The Runner keeps the answer with the launch for 30 days, so the PR's automatic review can use it: after a yes, `fableCheck.model` reviews the PR; in every other case the `reviewer` pool setting does. A relaunch of a launch that didn't finish reuses the model it saved, so the check runs once per launch.
 
-Two optional pool settings switch job kinds on and off: `closeouts` and `refinement`, each `true` or `false` and on when missing. While one is off, Cloud Inbox hands out none of that kind; its jobs wait in the queue with Linear's "Queued" thought and run once it's back on.
+Three optional pool settings switch job kinds on and off, each `true` or `false`: `closeouts` and `refinement`, on when missing, and `reviews`, off when missing. `reviews` needs `reviewer`, the name of a `models` entry. While one is off, Cloud Inbox hands out none of that kind; its jobs wait in the queue with Linear's "Queued" thought and run once it's back on.
 
 ## Refinement jobs
 

@@ -56,7 +56,7 @@ deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
 `npm run inbox -- settings import [file]` uploads the [pool settings](../README.md#pool-settings)
 from a JSON file, by default `~/.config/factory-hopper/config.json`, reading only
-their six keys; `npm run inbox -- settings show` prints the saved ones. The owner page
+the pool settings' keys; `npm run inbox -- settings show` prints the saved ones. The owner page
 edits them too; see [Edit settings on the page](#edit-settings-on-the-page).
 A failed disconnect leaves credentials blocked for retry. Jobs survive disconnection. These commands
 do not remove Cloudflare resources or Linear app registrations.
@@ -92,7 +92,9 @@ Only Cloud Inbox stores and refreshes Linear access and refresh tokens.
 `GITHUB_TOKEN` (optional) lets the PR check read pull requests in private repos;
 without it only public repos' PRs are seen. Use a fine-grained token, not a classic
 one, owned by the account or org that owns the repos, with **All repositories** and
-**Pull requests: Read-only**, nothing else, so new repos need no change. The token
+**Pull requests**, **Actions** and **Commit statuses**, each **Read-only**, nothing else, so
+new repos need no change. [Review jobs](#review-jobs) need the last two: a token without
+them starts no review and only logs `pr-metadata-403`. The token
 has no general **Contents** access, but it can read any source code that PR diffs and
 patches show, across all of that owner's repos, plus repo metadata. One token covers
 one owner. An org that requires approval returns 404 until it approves the token (an
@@ -100,8 +102,8 @@ org owner's token is approved automatically). An org that caps token lifetime ma
 GitHub ask for an expiry; replace the token before it ends.
 
 Setup asks for the owner and opens GitHub's token page with the name, owner, no
-expiry and the permission filled in. GitHub can't preselect repository access, so
-choose **All repositories** there, check that **Pull requests: Read-only** is still
+expiry and the permissions filled in. GitHub can't preselect repository access, so
+choose **All repositories** there, check that the three **Read-only** permissions are still
 listed, generate the token and paste it; setup reads it with hidden input and stores
 it only as a Worker secret. An empty owner or token skips it. Replace it, for
 example when it expires, with `npm run inbox -- github-token`, which reuses the saved
@@ -180,12 +182,12 @@ accepts a viewer secret.
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
 | `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
 | `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
-| `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
-| `GET /jobs/watching` | Recovers this machine's launched jobs. |
-| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout job](#closeout-jobs), also what to close out. |
+| `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement,review`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
+| `GET /jobs/watching` | Recovers this machine's launched jobs, with `opened: true` on one whose PR is linked and still open. |
+| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs) or [review job](#review-jobs), also what to close out or review. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
 | `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. |
-| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. |
+| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. Once the PR is linked, answers `opened: true` and the [head commit](#review-jobs) until the PR merges or closes; `&idle=true` says no agent is working in the launch's worktree. |
 | `POST /jobs/<id>/pull-request` | Links the first verified PR from this launch, checks again that the session is live and the PR still verified, then queues the `Opened <url>.` response, which ends the session; returns `{url}`. `409 {"error":"ended"}` when the session has ended and `409 {"error":"no-pr"}` when no PR is confirmed, with no response queued. |
 | `POST /issues/states` | Reads each issue's Linear state type from `{identifiers: ["ABC-123", …]}` (1–1000 identifiers, at most 32 KiB); returns `{"ABC-123": "completed", …}`, with `unknown` for an issue Linear doesn't know. Changes nothing. |
 | `GET /pool` | Lists every machine's latest snapshot, last-seen time and online state, plus queue depth. |
@@ -226,13 +228,14 @@ starting with `wayfinder:`: then it's a `refinement` job, which the Runner gives
 `do-refine`. Cloud Inbox reads the issue's labels when it queues the job, giving the read
 two seconds so the webhook still answers in time; a read that fails or runs late queues a
 plain delegation. Labels that change after that don't change the kind. Cloud Inbox
-queues `closeout` jobs itself, as below.
+queues `closeout` and `review` jobs itself, as below.
 
 A claim names the kinds it takes; absent or unknown kinds take nothing, so a claim
 asking for none only marks the machine seen. On top of that, the pool settings withhold a kind:
-no `closeout` job while `closeouts` is `false`, and no `refinement` job while
-`refinement` is `false` or `refineRepo` is unset. Withheld jobs keep waiting and are
-handed out once the setting allows them, though a closeout still expires after 30 days;
+no `closeout` job while `closeouts` is `false`, no `refinement` job while
+`refinement` is `false` or `refineRepo` is unset, and no `review` job unless `reviews` is
+`true`. Withheld jobs keep waiting and are handed out once the setting allows them, though
+a closeout or review still expires after 30 days;
 a job already claimed or launched is unaffected.
 
 ### Closeout jobs
@@ -271,13 +274,39 @@ returns, or when its response is lost. A `created` session with no human creator
 issue with a closeout, is logged `own-session` and never queued as a delegation; if its
 closeout is still waiting on the create, the session becomes the closeout job.
 
+### Review jobs
+
+Linking a launch's PR ends its session, not its watch: the watch goes on until the PR
+merges or closes. Each answer then carries `head`, from Cloud Inbox's last read of GitHub:
+
+- `sha`: the PR's newest commit.
+- `draft`: whether the PR is a draft.
+- `verifier`: the newest `factory-verifier.yml` run on that commit: `none`, `pending`,
+  `success` or `failure`. A fine-grained token can't read checks in a private repo, so
+  this reads the workflow run instead.
+- `reviewed`: whether the commit has a `review` status, in any state.
+
+It reads GitHub every two minutes per open PR while `reviews` is on and there is a
+`GITHUB_TOKEN`, and every 30 minutes otherwise.
+
+When a read finds a draft with `verifier` green and no `review` status, `reviews` is on and
+the Runner says the worktree is idle, Cloud Inbox queues a review job. Each commit queues
+one at most. From there it works as a [closeout job](#closeout-jobs) does: a new agent
+session, pinned to the launch's machine, claimed only with `?kinds=review`, replaced by a
+newer delegation, ended after 30 days unclaimed, and nothing written back to the issue.
+
+Its task adds `kind: "review"` and `launch`. It can add `skip: "canceled"`, `"unreadable"` or
+`"unverified"` as a closeout's does, or `"not-draft"` when the PR was marked ready, merged or
+closed while the job waited. PRs linked before Cloud Inbox had review jobs aren't watched,
+and a PR that is closed and reopened isn't picked up again.
+
 ### Pool status
 
 Each Runner poll is one claim carrying its `status.json`, even while the Runner is paused
 or draining: then it asks for no kinds. Cloud Inbox stores the snapshot and marks the
 machine seen in the same step as the claim, keeping only each machine's latest snapshot.
 A machine is offline after 5 minutes unseen, so a long job can show offline until it ends.
-`queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Closeout jobs wait for their own machine, so they don't count.
+`queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Closeout and review jobs wait for their own machine, so they don't count.
 
 `npm run inbox -- viewer <name>` prints a viewer secret once and uploads only its
 hash. A viewer secret reads `GET /pool` and gets 403 everywhere else; running the

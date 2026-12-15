@@ -41,7 +41,7 @@ The `{issueId, sessionId}` payload Cloud Inbox queues for whichever machine's Ru
 _Avoid_: task, dispatch payload
 
 **Job kind**:
-`delegation`, the default, for a job Linear's delegation started; `refinement`, for a delegation of an issue with a `wayfinder:` label (a **Refinement job**); or `closeout`, for a job Cloud Inbox queues itself when a PR the Runner launched merges, on a new agent session and pinned to the machine that launched it. A Runner claims a closeout or Refinement job only by asking for that kind, and only while the pool settings' switches allow it.
+`delegation`, the default, for a job Linear's delegation started; `refinement`, for a delegation of an issue with a `wayfinder:` label (a **Refinement job**); `closeout`, for a job Cloud Inbox queues itself when a PR the Runner launched merges; or `review`, for one it queues when such a PR is a draft whose checks passed (a **Review job**). Both get a new agent session and are pinned to the machine that launched the PR. A Runner claims a closeout, review or Refinement job only by asking for that kind, and only while the pool settings' switches allow it.
 _Avoid_: job type
 
 **Job state**:
@@ -61,7 +61,7 @@ The signed cookie Cloud Inbox sets when someone finishes the optional WorkOS sig
 _Avoid_: login, admin session
 
 **Pool settings**:
-The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill`, `refineRepo`, `fableCheck`, and the `closeouts` and `refinement` switches. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
+The one settings document Cloud Inbox keeps for every Runner and sends with each claim: `allowedCreatorIds`, `models`, `levels`, `skill`, `refineRepo`, `fableCheck`, `reviewer`, and the `closeouts`, `refinement` and `reviews` switches. The owner sets them with `npm run inbox -- settings import`; a machine's `config.json` keeps only how it reaches Cloud Inbox.
 _Avoid_: Runner config, model routing
 
 **Refinement job**:
@@ -73,7 +73,7 @@ The local process on a machine that claims jobs from Cloud Inbox through its res
 _Avoid_: daemon, local client
 
 **Stage**:
-Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️ and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` sets 🔍 when it starts the reviewer, and `do-closeout` sets ✅ on a **Good to close** verdict.
+Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️, 🔍 and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` also sets 🔍 when it starts the reviewer, and `do-closeout` sets ✅ on a **Good to close** verdict.
 _Avoid_: phase, step
 
 ## Verifier

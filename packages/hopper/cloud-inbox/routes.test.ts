@@ -642,7 +642,7 @@ test('a closeout no machine claims is ended after 30 days and never counts towar
   h.clock.now += 30 * 86_400_000;
   await h.flush();
   assert.deepEqual(closeouts(h), []);
-  assert.deepEqual(sent(h.posts), [['session-created-1', 'response', MESSAGES.expired]]);
+  assert.deepEqual(sent(h.posts), [['session-created-1', 'response', 'No machine picked up this closeout within 30 days, so it was dropped.']]);
 });
 
 test('a duplicate created webhook is deduped', async () => {
@@ -3111,12 +3111,37 @@ test('unchecking Closeouts saves closeouts: false and the summary shows it Off, 
 
   const res = await section('kinds', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), refinement: 'on' } });
   assert.equal(res.status, 303);
-  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: false, refinement: true });
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: false, refinement: true, reviews: false });
   assert.match(await summary(), /<dt>Closeouts<\/dt><dd>Off<\/dd>/);
   assert.match(await (await section('kinds')).text(), /<input type="checkbox" name="closeouts"> Closeouts/);
 
   await inbox().saveSettings({ ...SETTINGS, refineRepo: 'owner/planning', refinement: false });
   assert.match(await summary(), /<dt>Refinement<\/dt><dd>Off<\/dd>/);
+});
+
+test('Reviews is off until checked, and saving it on needs a configured reviewer', async () => {
+  const { section, saved, inbox } = sectionHarness();
+  const summary = async () => (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
+  const post = async (form: Record<string, string>) => section('kinds', { method: 'POST',
+    form: { version: String((await inbox().versionedSettings()).version), closeouts: 'on', refinement: 'on', ...form } });
+  assert.match(await summary(), /<dt>Reviews<\/dt><dd>Off<\/dd><dt>Reviewer<\/dt><dd>None<\/dd>/);
+  assert.match(await (await section('kinds')).text(), /<input type="checkbox" name="reviews"> Reviews/);
+
+  const refused = await post({ reviews: 'on', reviewer: '' });
+  assert.equal(refused.status, 400);
+  const html = await refused.text();
+  assert.match(html, /<input type="checkbox" name="reviews" checked> Reviews/);
+  assert.match(html, /<mark>Reviewer<\/mark><br><select name="reviewer" aria-invalid="true">/);
+  assert.equal((await post({ reviews: 'on', reviewer: 'Nobody' })).status, 400);
+  assert.deepEqual(await saved(), SETTINGS);
+
+  assert.equal((await post({ reviews: 'on', reviewer: 'Opus' })).status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: true, reviewer: 'Opus' });
+  assert.match(await summary(), /<dt>Reviews<\/dt><dd>On<\/dd><dt>Reviewer<\/dt><dd>Opus<\/dd>/);
+  assert.match(await (await section('kinds')).text(), /name="reviews" checked>[^]*<option value="Opus" selected>/);
+
+  assert.equal((await post({ reviewer: '' })).status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: false });
 });
 
 test('the Fable check form lists every model for Fable and only Claude models as judge; Off and No judge remove keys', async () => {
@@ -3406,4 +3431,225 @@ test('a claim carries the settings it was filtered with', async () => {
   const job = await h.inbox().claim('example-machine', {}, ['refinement']);
   assert.ok(job && job !== 'no-settings');
   assert.equal(job.settings.refineRepo, 'owner/planning');
+});
+
+const REVIEWS: PoolSettings = { ...SETTINGS, reviews: true, reviewer: 'Opus' };
+const PR = 'https://github.com/owner/repo/pull/7';
+/** The launch's open draft PR on GitHub, green and not yet reviewed until a test changes it. */
+const readyPr = () => ({ sha: 'a'.repeat(40), draft: true, state: 'open', merged: false, branch: LAUNCH.branch,
+  run: { status: 'completed', conclusion: 'success' } as { status: string; conclusion: string | null } | undefined, statuses: ['deploy'] });
+/** session-1 launched and its PR linked, on GitHub as `pr`. `watched()` is the Runner's watch, two minutes after the last. */
+async function openedJob(settings: PoolSettings = REVIEWS, githubToken: string | undefined = 'github-example') {
+  const h = setup(undefined, githubToken, settings);
+  const pr = readyPr();
+  const reads: string[] = [];
+  h.linear.github = (url) => {
+    const path = url.replace('https://api.github.com/repos/owner/repo/', '');
+    reads.push(path);
+    if (path === 'pulls/7') {
+      return Response.json({ html_url: PR, draft: pr.draft, state: pr.state, merged: pr.merged,
+        base: { repo: { full_name: 'owner/repo' } }, head: { ref: pr.branch, sha: pr.sha, repo: { full_name: 'owner/repo' } } });
+    }
+    if (path === `actions/workflows/factory-verifier.yml/runs?head_sha=${pr.sha}&event=pull_request&per_page=1`) {
+      return Response.json({ workflow_runs: pr.run ? [pr.run] : [] });
+    }
+    if (path === `commits/${pr.sha}/status?per_page=100`) return Response.json({ statuses: pr.statuses.map((context) => ({ context })) });
+    return new Response(null, { status: 404 });
+  };
+  await h.created('session-1');
+  const { claimId } = (await h.claimed())!;
+  await call(h, 'POST', 'launched', claimId, LAUNCH);
+  h.linear.world.issues['issue-1']!.attachments = [PR];
+  assert.equal((await call(h, 'POST', 'pull-request', claimId)).status, 200);
+  await h.flush();
+  h.posts.length = 0;
+  h.linear.requests.length = 0;
+  reads.length = 0;
+  const watched = async (idle = true, after = 2 * 60_000) => {
+    h.clock.now += after;
+    const res = await h.runner('GET', `/jobs/session-1/watch?claimId=${claimId}${idle ? '&idle=true' : ''}`);
+    await h.flush();
+    return { status: res.status, body: await res.json() as Record<string, any> };
+  };
+  return { ...h, claimId, pr, reads, watched };
+}
+const reviewJobs = (h: Harness) => h.sql.exec("SELECT id, issue_id, state, machine FROM jobs WHERE kind = 'review'").toArray().map((row) => ({ ...row }));
+
+test('an idle draft PR with a green verifier and no review gets one review job, however many times it is watched', async () => {
+  const h = await openedJob();
+  const { body } = await h.watched();
+  assert.deepEqual(body, { sessionStatus: 'complete', pullRequests: [PR], opened: true,
+    head: { sha: h.pr.sha, draft: true, verifier: 'success', reviewed: false } });
+  assert.deepEqual(reviewJobs(h), [{ id: 'session-created-1', issue_id: 'issue-1', state: 'queued', machine: 'example-machine' }]);
+  for (let i = 0; i < 3; i++) await h.watched();
+  h.rebuild();
+  await h.watched();
+  assert.equal(reviewJobs(h).length, 1);
+  assert.equal(sessionsCreated(h), 1);
+  assert.deepEqual(h.posts, []);
+});
+
+for (const [label, settings, idle, edit] of [
+  ['reviews are off', { ...REVIEWS, reviews: false }, true, () => {}],
+  ['reviews were never set', SETTINGS, true, () => {}],
+  ['the PR is ready for review', REVIEWS, true, (pr) => { pr.draft = false; }],
+  ['verifier is pending', REVIEWS, true, (pr) => { pr.run = { status: 'in_progress', conclusion: null }; }],
+  ['verifier is red', REVIEWS, true, (pr) => { pr.run = { status: 'completed', conclusion: 'failure' }; }],
+  ['verifier has not run', REVIEWS, true, (pr) => { pr.run = undefined; }],
+  ['the head already has a review status', REVIEWS, true, (pr) => { pr.statuses.push('review'); }],
+  ['an agent is working in the worktree', REVIEWS, false, () => {}],
+] as [string, PoolSettings, boolean, (pr: ReturnType<typeof readyPr>) => void][]) {
+  test(`no review is queued while ${label}, and the PR stays watched`, async () => {
+    const h = await openedJob(settings);
+    edit(h.pr);
+    assert.equal((await h.watched(idle)).body.opened, true);
+    assert.equal((await h.watched(idle, 31 * 60_000)).body.opened, true);
+    assert.deepEqual(reviewJobs(h), []);
+    assert.equal(sessionsCreated(h), 0);
+  });
+}
+
+test('a new head commit gets its own review once its verifier passes and the worktree is idle', async () => {
+  const h = await openedJob();
+  await h.watched();
+  const job = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as { claimId: string; sessionId: string };
+  await call(h, 'POST', 'launched', job.claimId, LAUNCH, job.sessionId);
+  h.pr.sha = 'b'.repeat(40);
+  h.pr.run = { status: 'queued', conclusion: null };
+  assert.equal((await h.watched()).body.head.verifier, 'pending');
+  h.pr.run = { status: 'completed', conclusion: 'success' };
+  await h.watched(false);
+  assert.equal(reviewJobs(h).length, 1);
+  await h.watched();
+  await h.watched();
+  assert.deepEqual(reviewJobs(h).map((job) => [job.id, job.state]), [['session-created-1', 'launched'], ['session-created-2', 'queued']]);
+});
+
+for (const [label, close] of [
+  ['merges', { merged: true, state: 'closed' }], ['closes', { merged: false, state: 'closed' }],
+] as const) {
+  test(`the watch goes on until the PR ${label}, and ends then`, async () => {
+    const h = await openedJob();
+    const listed = async () => await (await h.runner('GET', '/jobs/watching')).json() as Record<string, unknown>[];
+    h.pr.draft = false;
+    // Past the 30 days history is kept.
+    for (let day = 0; day < 40; day++) assert.equal((await h.watched(true, 86_400_000)).body.opened, true);
+    assert.deepEqual((await listed()).map((job) => [job.sessionId, job.opened]), [['session-1', true]]);
+    Object.assign(h.pr, close, { draft: true });
+    assert.deepEqual((await h.watched()).body, { sessionStatus: 'complete', pullRequests: [] });
+    assert.deepEqual(reviewJobs(h), []);
+    assert.deepEqual(await listed(), []);
+  });
+}
+
+test('GitHub is read at most every two minutes per opened PR, and every answer carries the last head read', async () => {
+  const h = await openedJob();
+  await h.watched(false);
+  assert.equal(h.reads.length, 3);
+  assert.equal((await h.watched(false, 45_000)).body.head.sha, h.pr.sha);
+  assert.equal(h.reads.length, 3);
+  await h.watched(false);
+  assert.equal(h.reads.length, 6);
+});
+
+test('a PR GitHub fails to show stays watched and queues nothing', async () => {
+  const h = await openedJob();
+  h.linear.github = () => new Response(null, { status: 403 });
+  assert.deepEqual((await h.watched()).body, { sessionStatus: 'complete', pullRequests: [PR], opened: true });
+  assert.deepEqual(reviewJobs(h), []);
+  assert.deepEqual(h.posts, []);
+});
+
+test('a token that can read the PR but not its checks queues no review and still sees the PR close', async () => {
+  const h = await openedJob();
+  const { github } = h.linear;
+  h.linear.github = (url) => url.includes('/pulls/') ? github(url) : new Response(null, { status: 403 });
+  assert.equal((await h.watched()).body.head, undefined);
+  assert.deepEqual(reviewJobs(h), []);
+  h.pr.state = 'closed';
+  assert.equal((await h.watched()).body.opened, undefined);
+});
+
+test('a delegation after the PR opened ends its watch, and a review waiting on its session is dropped', async () => {
+  const h = await openedJob();
+  h.linear.failNext = 1;
+  await h.watched();
+  await h.send(h.createdPayload('session-2'));
+  h.clock.now += 60_000;
+  await h.flush();
+  assert.deepEqual(reviewJobs(h), []);
+  const { status, body } = await h.watched();
+  assert.deepEqual([status, body], [409, { error: 'not-claimed' }]);
+});
+
+test("a review's session that Linear announces before the create returns is adopted as the one review", async () => {
+  const h = await openedJob();
+  h.clock.now += 2 * 60_000;
+  await h.runner('GET', `/jobs/session-1/watch?claimId=${h.claimId}&idle=true`);
+  const { waiting, release } = h.linear.hold();
+  const delivering = h.flush();
+  await waiting;
+  await h.send(ownCreated(h, 'session-created-1'));
+  release();
+  await delivering;
+  assert.deepEqual(reviewJobs(h).map((job) => job.id), ['session-created-1']);
+  assert.deepEqual(h.rows().jobs.map((job) => job.id), ['session-1', 'session-created-1']);
+});
+
+/** A review claimed by the launch's machine; `task()` reads its task. */
+async function claimedReview() {
+  const h = await openedJob();
+  await h.watched();
+  assert.equal((await h.runner('POST', '/jobs/claim?kinds=delegation,closeout,refinement')).status, 204);
+  assert.equal((await h.runner('POST', '/jobs/claim?kinds=review', OTHER_BEARER)).status, 204);
+  const { sessionId, claimId } = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  const task = async () => {
+    const { kind, launch, skip } = await (await call(h, 'GET', 'task', claimId, undefined, sessionId)).json() as Record<string, unknown>;
+    return { kind, launch, skip };
+  };
+  return { ...h, task, review: { sessionId: sessionId!, claimId: claimId! } };
+}
+
+test("only the launch's machine gets the review, with the launch's repo and branch", async () => {
+  const h = await claimedReview();
+  assert.deepEqual(await h.task(), { kind: 'review', launch: LAUNCH, skip: undefined });
+});
+
+for (const [label, skip, edit] of [
+  ['was marked ready', 'not-draft', (h) => { h.pr.draft = false; }],
+  ['merged', 'not-draft', (h) => { h.pr.merged = true; h.pr.state = 'closed'; }],
+  ["is no longer the launch's", 'unverified', (h) => { h.pr.branch = 'other-branch'; }],
+  ["can't be read", 'unreadable', (h) => { h.linear.github = () => new Response(null, { status: 404 }); }],
+  ['belongs to a canceled issue', 'canceled', (h) => { h.linear.world.issues['issue-1']!.stateId = 'state-canceled'; }],
+] as [string, string, (h: Awaited<ReturnType<typeof openedJob>>) => void][]) {
+  test(`a review whose PR ${label} while it waited skips as ${skip}`, async () => {
+    const h = await claimedReview();
+    edit(h);
+    assert.deepEqual(await h.task(), { kind: 'review', launch: LAUNCH, skip });
+  });
+}
+
+test("a review's outcome changes no issue fields, and a merge still closes out its launch", async () => {
+  for (const outcome of ['launched', 'failed']) {
+    const h = await claimedReview();
+    const before = structuredClone(h.linear.world.issues['issue-1']!);
+    assert.equal((await call(h, 'POST', outcome, h.review.claimId, outcome === 'launched' ? LAUNCH : undefined, h.review.sessionId)).status, 204);
+    await h.flush();
+    assert.deepEqual(h.linear.world.issues['issue-1'], before);
+    await h.deliver(mergedPayload());
+    assert.equal(closeouts(h).length, 1);
+  }
+});
+
+test('a review nobody claims waits while reviews are off, is not queue depth, and is dropped after 30 days', async () => {
+  const h = await openedJob();
+  await h.watched();
+  await h.inbox().saveSettings({ ...REVIEWS, reviews: false });
+  assert.equal((await h.runner('POST', '/jobs/claim?kinds=review')).status, 204);
+  assert.equal((await h.inbox().pool([])).queueDepth, 0);
+  h.clock.now += 31 * 86_400_000;
+  await h.claimed();
+  await h.flush();
+  assert.deepEqual(reviewJobs(h), []);
+  assert.deepEqual(sent(h.posts), [['session-created-1', 'response', 'No machine picked up this review within 30 days, so it was dropped.']]);
 });

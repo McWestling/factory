@@ -71,8 +71,8 @@ async function askGithubToken(file: string, state: State, io: SetupIO, run: Setu
     const url = new URL('https://github.com/settings/personal-access-tokens/new');
     url.search = new URLSearchParams({ name: 'Hopper PR check',
       description: 'Lets Cloud Inbox read pull requests in private repos for Hopper.',
-      target_name: owner, expires_in: 'none', pull_requests: 'read' }).toString();
-    io.say('Create the GitHub token on this prefilled page: under Repository access, choose All repositories, check that Pull requests is still Read-only, then generate it.');
+      target_name: owner, expires_in: 'none', pull_requests: 'read', actions: 'read', statuses: 'read' }).toString();
+    io.say('Create the GitHub token on this prefilled page: under Repository access, choose All repositories, check that Pull requests, Actions and Commit statuses are still Read-only, then generate it.');
     io.say(url.href);
     await io.open(url.href).catch(() => io.say('Could not open a browser; open the link above.'));
     const token = (await io.ask('githubToken', 'GitHub token', true)).trim();
