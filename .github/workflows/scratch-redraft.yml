@@ -1,0 +1,18 @@
+name: scratch-redraft
+on:
+  pull_request:
+    types: [ready_for_review]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Linear, then return the PR to draft with github.token
+        run: |
+          sleep 120
+          gh api graphql -f query='mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}' -f id="$ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ github.event.pull_request.node_id }}
