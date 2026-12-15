@@ -23,7 +23,8 @@ later merge result or replace hosted checks.
 for its Help articles or as a pull request's evidence.
 
 This folder also holds [agent PR autopilot](../../docs/autopilot.md), a
-workflow that marks an agent's draft PR ready for review once its checks pass.
+workflow that marks an agent's draft PR ready once its checks and review pass,
+and returns it to draft when that stops being true.
 Nothing installs Verifier for you yet: copy `factory-verifier` to the consuming
 repo's `scripts/factory-verifier`, keeping it executable. The committed copy is
 the version pin.
@@ -36,9 +37,9 @@ Copy `factory-verifier.yml` to
 and ruleset configuration are separate work; this repo does not run the workflow.
 
 Give the consuming repo's default branch a ruleset that requires the `verifier`
-check and requires branches to be up to date before merging. Checks run against
-the merge commit as of their run, so a PR can pass and still break main once
-another PR merges first.
+check, without requiring branches to be up to date. Checks run against the merge
+commit as of their run, so a PR can pass and still break main once another PR
+merges first; the full run on each push to main catches that and files a Bug.
 
 PRs into main, including drafts, run triggered checks against GitHub's merge
 commit. Pushes to main run every check. Each matrix job uses the check's name, and

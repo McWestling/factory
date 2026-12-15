@@ -7,10 +7,16 @@ on:
   status:
   workflow_run:
     workflows: ["*"]
-    types: [completed]
+    # in_progress catches a factory-verifier re-run on a PR that is already ready.
+    types: [in_progress, completed]
+  # Every branch; the find job keeps only the default branch, whatever it's called.
+  push:
 
+# contents: write is what lets github.token mark a PR ready or return it to
+# draft. It's safe because this workflow never checks out or runs PR code.
 permissions:
-  contents: read
+  contents: write
+  actions: read
   checks: read
   pull-requests: write
   statuses: write
@@ -19,8 +25,11 @@ jobs:
   find:
     if: >-
       (github.event_name != 'status' ||
-       (github.event.context != 'autopilot' && github.event.state != 'pending')) &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.name != 'factory-autopilot')
+       (github.event.context != 'autopilot' &&
+        (github.event.state != 'pending' || github.event.context == 'review'))) &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.name != 'factory-autopilot' &&
+        (github.event.action == 'completed' || github.event.workflow_run.name == 'factory-verifier'))) &&
+      (github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     outputs:
       prs: ${{ steps.find.outputs.prs }}
@@ -31,7 +40,12 @@ jobs:
           script: |
             const e = context.payload;
             const sha = e.check_run?.head_sha ?? e.workflow_run?.head_sha ?? e.sha;
+            // A push to the default branch rechecks only PRs Autopilot marked ready.
             const prs = e.pull_request ? [e.pull_request] :
+              context.eventName === 'push' ?
+                (await github.paginate(github.rest.pulls.list, { ...context.repo,
+                  state: 'open', base: e.repository.default_branch, per_page: 100 }))
+                  .filter(p => !p.draft && p.labels.some(l => l.name === 'ready-to-merge')) :
               await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit,
                 { ...context.repo, commit_sha: sha, per_page: 100 });
             core.setOutput('prs', JSON.stringify([...new Set(prs.map(p => p.number))]));
@@ -52,10 +66,8 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Evaluate hosted checks
+      - name: Evaluate the PR
         run: node scripts/autopilot.mjs
         env:
           AUTOPILOT_PR: ${{ matrix.pr }}
           GITHUB_TOKEN: ${{ github.token }}
-          FACTORY_LINEAR_CLIENT_ID: ${{ secrets.FACTORY_LINEAR_CLIENT_ID }}
-          FACTORY_LINEAR_CLIENT_SECRET: ${{ secrets.FACTORY_LINEAR_CLIENT_SECRET }}
