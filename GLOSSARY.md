@@ -83,7 +83,7 @@ The tools that prove a change is good: the Verifier contract, its checks, prefli
 _Avoid_: Verify, Factory Verify, Hopper checks
 
 **Autopilot**:
-The part that drives a PR from opened to ready: it starts what's needed, waits on the required results, marks the PR ready, returns it to draft when something changes, and reports. Today's script does all of this except starting anything: it doesn't start the review. See [`docs/autopilot.md`](docs/autopilot.md). It never merges.
+The part that drives a PR from opened to ready: it starts what's needed, waits on the required results, marks the PR ready, returns it to draft when something changes, and reports. Today's script does all of this except start the review; see [`docs/autopilot.md`](docs/autopilot.md). It never merges.
 _Avoid_: auto-merge, which GitHub uses for merging a PR by itself
 
 **Verifier contract**:
