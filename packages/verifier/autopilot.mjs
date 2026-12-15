@@ -35,8 +35,10 @@ export async function run({ request, repo, eventName, event, number,
     failed: r.status === 'completed' && !['success', 'neutral', 'skipped'].includes(r.conclusion) });
   for (const s of statuses) if (!checks.has(s.context)) checks.set(s.context, {
     green: s.state === 'success', failed: ['failure', 'error'].includes(s.state) });
-  // A factory-verifier run starting on this head means the old result no longer counts.
-  if (event.workflow_run?.name === 'factory-verifier' && event.workflow_run.status !== 'completed') {
+  // While a factory-verifier run on this head is active, its old result no longer
+  // counts. Read the live run state: workflow_run events can arrive out of order.
+  const { workflow_runs } = await request(base + '/actions/runs?head_sha=' + pr.head.sha + '&per_page=100');
+  if (workflow_runs.some(r => r.name === 'factory-verifier' && r.status !== 'completed')) {
     checks.set('verifier', { green: false, failed: false });
   }
   const names = ['verifier', 'review'];

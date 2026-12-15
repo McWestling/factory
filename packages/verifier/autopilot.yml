@@ -16,6 +16,7 @@ on:
 # draft. It's safe because this workflow never checks out or runs PR code.
 permissions:
   contents: write
+  actions: read
   checks: read
   pull-requests: write
   statuses: write

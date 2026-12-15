@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { run } from './autopilot.mjs';
 
-const pass = { verifier: ['completed', 'success'], review: 'success' };
+const pass = { verifier: ['completed', 'success'], review: 'success', run: 'completed' };
 
 // A fake GitHub. `pr` is what reads return; `checks` sets the head's results.
 function fixture(overrides = {}, checks = {}) {
   const pr = { number: 1, node_id: 'PR', draft: true, title: 'Fix',
     labels: [], head: { sha: 'head', ref: 'fix', repo: { full_name: 'example/repo' } },
     base: { ref: 'main' }, mergeable: true, ...overrides };
-  const { verifier, review } = { ...pass, ...checks };
+  const { verifier, review, run } = { ...pass, ...checks };
   const writes = [];
   const request = async (path, body, method) => {
     if (body || method) { writes.push({ path, body, method }); return {}; }
@@ -17,6 +17,8 @@ function fixture(overrides = {}, checks = {}) {
     if (path.includes('/pulls/')) return pr;
     if (path.includes('/check-runs')) return { check_runs: verifier ?
       [{ name: 'verifier', status: verifier[0], conclusion: verifier[1] }] : [] };
+    if (path.includes('/actions/runs?head_sha=head')) return { workflow_runs: [
+      { name: 'deploy', status: 'in_progress' }, { name: 'factory-verifier', status: run }] };
     if (path.endsWith('/status')) return { statuses: review ? [{ context: 'review', state: review }] : [] };
     throw Error(path);
   };
@@ -138,17 +140,33 @@ test('a push that lands mid-run stops the mutation', async () => {
   await run(f); assert.deepEqual(f.writes, []);
 });
 
-test('a factory-verifier re-run starting on the head re-drafts a labeled ready PR', async () => {
-  const f = fixture(readyLabeled);
-  f.eventName = 'workflow_run';
-  f.event = { action: 'in_progress', workflow_run: { name: 'factory-verifier', status: 'in_progress', head_sha: 'head' } };
+const rerunStarted = { action: 'in_progress', workflow_run: { name: 'factory-verifier', status: 'in_progress', head_sha: 'head' } };
+
+test('a factory-verifier re-run on the head re-drafts a labeled ready PR', async () => {
+  const f = fixture(readyLabeled, { run: 'in_progress' });
+  f.eventName = 'workflow_run'; f.event = rerunStarted;
   await run(f);
   assert.ok(mutation(f, 'convertPullRequestToDraft'));
   assert.ok(unlabeled(f));
   assert.equal(autopilot(f).description, 'waiting on: verifier');
 });
 
-test('another workflow starting leaves a labeled ready PR alone', async () => {
+test('a late re-run start event after the re-run finished leaves the PR ready', async () => {
+  const f = fixture(readyLabeled);
+  f.eventName = 'workflow_run'; f.event = rerunStarted;
+  await run(f);
+  assert.deepEqual(f.writes, []);
+});
+
+test('an unrelated event during a re-run keeps the draft waiting despite the old green verifier', async () => {
+  const f = fixture({}, { run: 'queued' });
+  f.event.action = 'edited';
+  await run(f);
+  assert.equal(autopilot(f).description, 'waiting on: verifier');
+  assert.ok(!mutation(f, 'markPullRequestReadyForReview'));
+});
+
+test('other workflows running leave a labeled ready PR alone', async () => {
   const f = fixture(readyLabeled);
   f.eventName = 'workflow_run';
   f.event = { action: 'in_progress', workflow_run: { name: 'deploy', status: 'in_progress', head_sha: 'head' } };
