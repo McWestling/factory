@@ -124,7 +124,7 @@ jobs:
       - name: Report failures to Linear
         env:
           BEFORE_SHA: ${{ needs.plan.outputs.before || github.event.before }}
-          AFTER_SHA: ${{ needs.plan.outputs.after }}
+          AFTER_SHA: ${{ needs.plan.outputs.after || github.sha }}
           FAILED_CHECKS: ${{ steps.failures.outputs.checks }}
           FACTORY_LINEAR_CLIENT_ID: ${{ secrets.FACTORY_LINEAR_CLIENT_ID }}
           FACTORY_LINEAR_CLIENT_SECRET: ${{ secrets.FACTORY_LINEAR_CLIENT_SECRET }}
