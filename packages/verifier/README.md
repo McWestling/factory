@@ -24,7 +24,8 @@ for its Help articles or as a pull request's evidence.
 
 This folder also holds [agent PR autopilot](../../docs/autopilot.md), a
 workflow that marks an agent's draft PR ready once its checks and review pass,
-and returns it to draft when that stops being true.
+and returns it to draft when that stops being true. Repos can opt into automatic
+squash merges of low-risk PRs.
 Nothing installs Verifier for you yet: copy `factory-verifier` to the consuming
 repo's `scripts/factory-verifier`, keeping it executable. The committed copy is
 the version pin.
@@ -42,7 +43,9 @@ commit as of their run, so a PR can pass and still break main once another PR
 merges first; the full run on each push to main catches that and files a Bug.
 
 PRs into main, including drafts, run triggered checks against GitHub's merge
-commit. Pushes to main run every check. Each matrix job uses the check's name, and
+commit. Pushes to main run every check. After a token merge, Autopilot dispatches
+the same full run on main with the squash commit as `after`. Its parent supplies
+the failure report's `before` commit. Each matrix job uses the check's name, and
 the final `verifier` gate fails if planning or any check fails or is cancelled.
 An empty plan passes. New PR runs cancel older runs for that PR; main runs never
 cancel each other. Checks can use an optional repo-owned composite action at

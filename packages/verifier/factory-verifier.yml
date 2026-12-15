@@ -4,6 +4,12 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      after:
+        description: Squash commit on main
+        required: true
+        type: string
   push:
     branches: [main]
 
@@ -19,10 +25,23 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
+      after: ${{ steps.merge.outputs.after }}
+      before: ${{ steps.merge.outputs.before }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Main may have advanced since the merge. Only accept a commit already on main.
+      - id: merge
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          AFTER: ${{ inputs.after }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && "$AFTER" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$AFTER" HEAD
+          git checkout --detach "$AFTER"
+          echo "after=$AFTER" >> "$GITHUB_OUTPUT"
+          echo "before=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -54,6 +73,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.after }}
       - name: Set up repo tools
         if: hashFiles('.github/actions/factory-verifier-setup/**') != ''
         uses: ./.github/actions/factory-verifier-setup
@@ -75,7 +96,7 @@ jobs:
 
   report:
     needs: [plan, checks]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && (github.event_name == 'push' || needs.plan.outputs.after != '') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -83,6 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.plan.outputs.after }}
           fetch-depth: 0
       - name: Collect failed checks
         id: failures
@@ -101,8 +123,8 @@ jobs:
             core.setOutput('checks', [...new Set(failed.map(run => run.name))].join(','));
       - name: Report failures to Linear
         env:
-          BEFORE_SHA: ${{ github.event.before }}
-          AFTER_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ needs.plan.outputs.before || github.event.before }}
+          AFTER_SHA: ${{ needs.plan.outputs.after || github.sha }}
           FAILED_CHECKS: ${{ steps.failures.outputs.checks }}
           FACTORY_LINEAR_CLIENT_ID: ${{ secrets.FACTORY_LINEAR_CLIENT_ID }}
           FACTORY_LINEAR_CLIENT_SECRET: ${{ secrets.FACTORY_LINEAR_CLIENT_SECRET }}

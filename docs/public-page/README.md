@@ -157,7 +157,7 @@ Right now we're teaching the Factory to file a task against itself when a proble
 
 We also want a human to be able to review a change from anywhere, on a phone as easily as at a desk.
 
-We're still deciding whether small, low-risk changes should be able to merge on their own. We built the Factory so we could choose where to spend our attention. Which changes should a human see before they ship?
+Each project can now choose to let small, low-risk changes merge on their own after checks and review pass. Everything else waits for a human.
 
 ## Learn more
 
