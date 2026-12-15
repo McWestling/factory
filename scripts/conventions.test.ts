@@ -71,6 +71,9 @@ test('a branch that changes the public page sets its updated date', (t) => {
   const changed = git('diff', '--name-only', base, '--', 'docs/public-page/').trim();
   if (!changed) return;
   const before = frontmatter(git('show', `${base}:docs/public-page/README.md`)).updated;
+  // A second edit on the same day already has the right date.
+  const editDate = git('log', '-1', '--format=%as', `${base}..HEAD`, '--', 'docs/public-page/').trim();
+  if (before === editDate) return;
   assert.notEqual(frontmatter(read('docs/public-page/README.md')).updated, before, `this branch changes docs/public-page/ but not its updated date:\n${changed}`);
 });
 
