@@ -120,6 +120,35 @@ _Avoid_: figure, capture
 An element the app marks `data-help-crop="<name>"` so a figure's `crop:` line shoots that region plus `cropPadding` (capped by `crop-height:`). Any element marked `data-help-mask` is masked in every shot.
 _Avoid_: clip selector, screenshot anchor
 
+## Merge risk
+
+**Merge Danger**:
+The PR body section that rates how risky a PR is to merge: one result line, then a table of the four ratings, each with a reason specific to the PR. `do-implement` writes it; the reviewer checks it every round; the fixer may raise a rating, and only the maintainer lowers one. Rules: `skills/do-implement/pr-template.md`.
+_Avoid_: risk level, door and blast radius sentence
+
+**Result line**:
+The first line of **Merge Danger**, opening with exactly `✅ **Low risk:**` or `⚠️ **Needs you:**` so a script can read it. Short-form PRs carry it without the table.
+_Avoid_: risk summary, verdict, which is the reviewer's
+
+**Low risk**:
+A PR whose four ratings are a two-way door, a small blast radius, no relearning and nothing only the maintainer can do. Anything else is **Needs you**. Unsure means the riskier rating.
+_Avoid_: safe, trivial
+
+**Undo**:
+The rating of whether a revert puts everything back: a two-way door if it does; a one-way door if data, sent email or payments, other repos' files or an interface others use stay changed.
+_Avoid_: reversibility, door
+
+**Blast radius**:
+The rating of how much could break: small (one feature misbehaves), medium (a critical flow such as sign-in, permissions, payments, secrets, other people's data or the product's main job) or wide (the whole product or several repos).
+
+**Relearning**:
+The rating of whether people must learn something again: some when something they use is moved, renamed, removed or works differently, otherwise none. Its reason says who is affected and what to tell them.
+_Avoid_: breaking change
+
+**Only you**:
+The rating listing the steps only the maintainer can do, such as creating an API key; nothing when an agent or closeout can run every step.
+_Avoid_: manual steps
+
 ## Review
 
 **Reviewer**:

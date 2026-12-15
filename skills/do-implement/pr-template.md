@@ -19,7 +19,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
   - `⚠️` for a risk, such as a one-way door or a wide blast radius.
 - **Links:** put no links inside sentences. When there is anything to link, close the body above **What you need to do** with a short `## Links` section of labeled links, one bullet per line; drop the section when there is nothing to link. When the PR has an issue, include its id in the body in either form so the tracker links the PR.
 - **Layouts:**
-  - **No tables.**
+  - **No tables,** except the **Merge Danger** table (see [Rate merge risk](#rate-merge-risk)), whose ratings open with `✅` or `⚠️`.
   - **No `text` blocks as visuals.** Apart from the one Mermaid diagram, a fenced code block holds only something to paste, such as a command or prompt.
   - **At most one visual:** use a screenshot when the change is something a person can see. Otherwise use at most one top-to-bottom Mermaid diagram (`flowchart TD`), only for a real flow or branching: at most six boxes, labels of four words or fewer, in plain words with no code expressions, function signatures or SQL. Put a one-sentence plain summary immediately above the visual.
   - **Nested bullets:** at most one level, and only for the lettered options of a choice.
@@ -27,9 +27,9 @@ Every PR body a factory skill writes follows this template, unless the repo has 
   1. **Evidence:** extra check results, case-by-case outcomes, and mutation checks.
   2. **Summary:** secondary bullets, edge cases, and **Why** reasoning a reviewer doesn't need to judge the change.
   3. **Questions along the way:** reasoning, down to the question and the choice.
-  4. **Merge Danger:** failure modes past the main one.
+  4. **Merge Danger:** detail in a reason past the main failure.
 
-  Never cut the opening verdict line, **Needs you**, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
+  Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
 - **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
 - **Leave out:** preamble, file lists, review history, follow-up lists, post-merge closeout steps, and private details (people's names, machine names, workspace ids).
 
@@ -39,6 +39,36 @@ Every PR body a factory skill writes follows this template, unless the repo has 
 - **Full form:** everything else.
 
 Skill or template text that agents follow counts as a runtime change: agents run it. A change that migrates other repos' files (a tracker template change, say) is never trivial to revert, since a revert here won't undo what already ran there.
+
+## Rate merge risk
+
+Every PR body has a `## Merge Danger` section: one result line, then a table rating four things. The short form carries only the result line. Write the result line's bold lead exactly as shown, so a script can read it:
+
+```markdown
+✅ **Low risk:** <the worst case, in a few words.>
+⚠️ **Needs you:** <what needs the maintainer, in a few words.>
+```
+
+```markdown
+| | Rating | Why |
+|---|---|---|
+| Undo | ✅ Two-way door | A revert restores the old menu |
+| Blast radius | ✅ Small | Only the Manage menu changes |
+| Relearning | ⚠️ Some | Tell managers Billing is now under Integrations |
+| Only you | ✅ Nothing | No step needs you |
+```
+
+- **Undo:** `One-way door` when reverting the PR leaves something changed. That means data deleted or rewritten, email or payments sent, files written in other repos, or an interface others already use. It includes the effects of the PR's own merge steps. A migration that only adds is `Two-way door`. Test and seed data count the same as live data.
+- **Blast radius:** `Small` when the worst case is one feature misbehaving while people carry on. `Medium` when it could break a critical flow: sign-in, permissions, payments, secrets, other people's data, or the product's main job. `Wide` when it could break the whole product or several repos.
+- **Relearning:** `None` when everything people already use stays where it was and works as it did. New things beside it, bug fixes that make something work as expected, and polish are `None`. `Some` when something people use is moved, renamed, removed or works differently. The reason says who is affected and what to tell them. "People" includes the maintainer using Factory's own commands and skills.
+- **Only you:** `Nothing`, or `Steps` with the reason listing the steps only the maintainer can do, such as creating an API key. A step an agent or closeout can run, such as pulling `main` and running setup, isn't one.
+
+The rules:
+
+- **Low risk:** only when the ratings are `Two-way door`, `Small`, `None` and `Nothing`. Anything else is `Needs you`.
+- **Unsure:** pick the riskier rating.
+- **Specific reasons:** each reason is about this PR, never the scale's generic wording. For example: "Medium: could make payments inaccessible for people with an old autopay entry."
+- **Emojis:** `✅` on a rating that allows low risk, `⚠️` on any other.
 
 ## Short form
 
@@ -52,6 +82,10 @@ Add `👉 **Needs you:**` second if the reviewer must decide or act. Drop `## Li
 **Why <choice>:** <reason behind the one choice a reviewer might question, when there is one.>
 
 ✅ **Checked:** <what you ran or compared, and that it passed.>
+
+## Merge Danger
+
+<✅ **Low risk:** or ⚠️ **Needs you:**> <a few words, per Rate merge risk.>
 
 ## Links
 
@@ -82,7 +116,7 @@ Example of **Needs you** with choices:
    - **b. No:** change it to one-way and say why.
 ```
 
-Full-form skeleton (use `⚠️` on the verdict and Merge Danger lines for a one-way door or a wide blast radius, `❌` when checks fail, and `✅` otherwise):
+Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wide blast radius, `❌` when checks fail, and `✅` otherwise):
 
 ```markdown
 <✅, ⚠️ or ❌> **<Verdict, such as "Ready for review.">**
@@ -123,7 +157,14 @@ Full-form skeleton (use `⚠️` on the verdict and Merge Danger lines for a one
 
 ## Merge Danger
 
-<✅ or ⚠️> **<Two-way or one-way> door, <small, medium or wide> blast radius.** <Why, and the main thing that could break and for whom.>
+<✅ **Low risk:** or ⚠️ **Needs you:**> <a few words, per Rate merge risk.>
+
+| | Rating | Why |
+|---|---|---|
+| Undo | <✅ Two-way door or ⚠️ One-way door> | <reason specific to this PR> |
+| Blast radius | <✅ Small, ⚠️ Medium or ⚠️ Wide> | <reason> |
+| Relearning | <✅ None or ⚠️ Some> | <reason: who is affected and what to tell them> |
+| Only you | <✅ Nothing or ⚠️ Steps> | <reason: the steps> |
 
 ## Links
 

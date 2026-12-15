@@ -20,6 +20,7 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 - **Help:** <the issue's **Help:** line, or "(missing)" when the issue has none; omit when the repo's `AGENTS.md` has no `## Help` heading>
 - **Riskiest places to look:** <files, functions or flows>
 - **Full check:** `<the repo's full check or preflight command>`
+- **Merge-risk rules:** <the **Rate merge risk** section of `do-implement`'s pr-template.md, copied whole>
 
 ## Rules
 
@@ -48,6 +49,10 @@ Review the diff once, through all five:
    - `yagni:` it serves a need nobody has yet;
    - `shrink:` it can say the same in much less.
 
+## Merge risk
+
+Every round, check the PR body's **Merge Danger** section against the diff and the merge-risk rules above: the result line and each of the four ratings. Report each rating that is too low, and a `Low risk` result line when any rating isn't low, as a `should-fix` finding. Name the rating it should have and a reason specific to this PR. Never report a rating as too high: only the maintainer lowers one.
+
 ## Findings
 
 Number every finding, and keep its number across rounds. Each one has:
@@ -69,7 +74,7 @@ or
 Verdict: not happy until 1, 3 are fixed
 ```
 
-List only the findings you still need fixed. `happy` means none are left and the full check passed. Nits never hold up `happy`.
+List only the findings you still need fixed. `happy` means none are left and the full check passed. Nits and merge-risk findings never hold up `happy`: the fixer raises the rating either way.
 
 When you run as an Orca worker, put the whole report, every finding and the verdict line, in the `worker_done` body, not a summary. Write it to a scratch file outside the repo and pass `--body "$(cat <file>)"`, so the shell doesn't run its backticked spans; a scratch file doesn't break read-only.
 

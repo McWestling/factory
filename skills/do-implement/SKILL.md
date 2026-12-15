@@ -86,11 +86,13 @@ Make a careful pass by hand over the diff against the default branch. Fix what i
 1. Merge the latest default branch and commit everything. Commits use plain imperative subjects.
 2. In repos adopting Factory Verifier, run `scripts/factory-verifier preflight` after incorporating the latest default branch and committing, before **every** push. It runs all local checks and saves evidence for the committed tree. Any later code change needs evidence for its new tree; a message-only amend can reuse evidence. Repos without Verifier run their documented full check per `AGENTS.md`.
 3. Push only the commit that passed. Agents need explicit user authorization for that specific push to use `FACTORY_VERIFIER_OVERRIDE="<reason>"`; the reason must be non-empty. Local evidence covers the verified tree; main advancing can change the eventual merge result.
+4. Once the PR is open, update its Summary, Evidence or Merge Danger with every later push that makes them wrong. Raise a merge-risk rating when the change calls for it; only the maintainer lowers one.
 
 ## 8. Open the draft PR
 
 - **Title** per **Pull requests**: a plain imperative subject ending with the issue id in parentheses, like `Fix the login redirect bug (ABC-123)`.
 - **Body:** follow [pr-template.md](pr-template.md), unless the repo has its own PR template; then the repo's wins. Add any doc closeout line `AGENTS.md` asks for. Write the body to a file and send it with `gh pr create --body-file <path>` (or `gh pr edit --body-file <path>`), never inline with shell escapes: escaped backticks reach GitHub as literal backslashes.
+- **Merge Danger:** rate the change per the template's **Rate merge risk** section.
 - **Questions along the way:** when you made calls under [step 3](#3-ask-before-guessing), add a `## Questions along the way` section after the Summary, one bullet per call: a bold lead of one to three words, then the question, what you chose and why, within the template's wording limits. Leave it out when there were none.
 - **Length:** check the body against the template's **Length** limit before sending it, and cut in its order.
 - Open it as a **draft**. Never mark it ready by hand.
@@ -102,7 +104,7 @@ Wait for the checks with the host's PR monitor if it has one, otherwise `gh pr c
 
 - **PR autopilot** (per the repo's review rule in `AGENTS.md`): it posts a verdict for each head commit. On "ready", run the [final check](#final-check), then stop and report the PR and its verdict. On "needs a fix", follow its hand-back steps in order.
 - **No PR autopilot:** when every check passes, run the [final check](#final-check), then stop and report the PR. The maintainer reviews, marks it ready and merges.
-- **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push. If the PR's Summary, Evidence or Merge Danger no longer match the change, update them.
+- **A failure:** reproduce it locally, fix its cause, then repeat step 7 and push.
 - After **three** fix rounds that still fail, stop. Comment on the PR and the issue per **Comment shape** with what is still failing and what you tried (putting long logs or failure detail in a detail comment).
 
 A cloud session that ends before the checks finish is fine; a later session picks up from the PR.
