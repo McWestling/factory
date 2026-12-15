@@ -24,7 +24,13 @@ This is the one place that names it; a fork changes it here.
 - **Model:** `fable`
 - **Effort:** `medium`
 
-A reviewer in the arguments overrides it: an agent, a model, an effort, or any of them together, such as `codex gpt-6.1-sol high`. A part it leaves out keeps the default when the agent is the same, and otherwise uses that agent's own default. Orca takes an effort only with a model, so an effort named without a model for another agent is dropped, and the report says so.
+Pick the reviewer from the first of these that names one:
+
+1. **The arguments.**
+2. **The prompt's `Reviewer:` line**, which the Runner adds to a review it starts: `Reviewer: <agent> <model id> <effort> (<reason>)`, the effort optional. Use it as written; the reason is for the report.
+3. **The default above.**
+
+A reviewer in the arguments can be an agent, a model, an effort, or any of them together, such as `codex gpt-6.1-sol high`. A part it leaves out keeps the default when the agent is the same, and otherwise uses that agent's own default. Orca takes an effort only with a model, so an effort named without a model for another agent is dropped, and the report says so.
 
 ## Who is in the session
 
@@ -127,7 +133,7 @@ Write the **full report** first to a file (never inline with shell escapes). It 
 ```markdown
 **Reference detail:** YYYY-MM-DD — Review: <👍 or 👎> <the last verdict, such as happy, or not happy until 2 are fixed><, N left to you, when items remain under Needs you>
 
-**Reviewer:** <agent, model, effort, and Orca worker or host subagent>. Covered <the whole PR / changes since `<sha>`>. <N> rounds, last reviewed `<sha>`.
+**Reviewer:** <agent, model, effort, and Orca worker or host subagent>. Covered <the whole PR / changes since `<sha>`>. <N> rounds, last reviewed `<sha>`. <Named in the arguments. / Named by the Runner: <the line's reason>. / The skill's default.>
 
 **Findings:**
 

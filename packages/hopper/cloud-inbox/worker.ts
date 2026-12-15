@@ -62,7 +62,7 @@ export default {
       finish: (machine, id, claimId, outcome, launch) => stub.finish(machine, id, claimId, outcome, launch),
       task: (machine, id, claimId) => stub.task(machine, id, claimId),
       update: (machine, id, claimId, type, body) => stub.update(machine, id, claimId, type, body),
-      watch: (machine, id, claimId) => stub.watch(machine, id, claimId),
+      watch: (machine, id, claimId, idle) => stub.watch(machine, id, claimId, idle),
       watching: (machine) => stub.watching(machine),
       linkPullRequest: (machine, id, claimId) => stub.linkPullRequest(machine, id, claimId),
       pool: (names) => stub.pool(names),
@@ -160,7 +160,7 @@ export class Machine extends DurableObject<Env> {
     return this.#jobs.update(machine, id, claimId, type, body);
   }
 
-  watch(machine: string, id: string, claimId: string) { return this.#jobs.watch(machine, id, claimId); }
+  watch(machine: string, id: string, claimId: string, idle?: boolean) { return this.#jobs.watch(machine, id, claimId, idle); }
 
   watching(machine: string) { return this.#jobs.watching(machine); }
 

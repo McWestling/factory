@@ -82,7 +82,7 @@ extension RunnerSnapshot {
 }
 
 /// Each stage's emoji: the same set as GLOSSARY.md's **Stage** and the Runner's `STAGES`.
-let stageEmoji = ["refine": "🗺️", "implement": "🛠️", "closeout": "🧹"]
+let stageEmoji = ["refine": "🗺️", "implement": "🛠️", "closeout": "🧹", "review": "🔍"]
 
 /// A Recent row: the job's stage emoji when its record has one, then its issue, outcome and time.
 func recentLine(_ entry: RunnerSnapshot.Outcome, now: Date) -> String {

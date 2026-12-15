@@ -22,8 +22,12 @@ export type PoolSettings = {
   closeouts?: boolean;
   /** Off: Cloud Inbox hands out no Refinement jobs, which wait in the queue. Missing means on. */
   refinement?: boolean;
+  /** On: Cloud Inbox queues a review job when a launch's draft PR passes its checks. Missing means off. */
+  reviews?: boolean;
+  /** The model name a review job's reviewer runs on, unless the Fable check said yes for the PR's launch. Required while `reviews` is on. */
+  reviewer?: string;
 };
-export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck', 'closeouts', 'refinement'] as const;
+export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck', 'closeouts', 'refinement', 'reviews', 'reviewer'] as const;
 
 // Flag-like or shell-like values never reach argv, even though there's no shell.
 const ARG = /^[\w.:]+[\w.:-]*$/;
@@ -47,7 +51,7 @@ export function parseSettings(raw: unknown): PoolSettings {
   const fail = (key: string, expected: string): never => {
     throw new SettingsError(`setting \`${key}\` must be ${expected}`, key);
   };
-  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck, closeouts, refinement } = raw;
+  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck, closeouts, refinement, reviews, reviewer } = raw;
   if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
     fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
   }
@@ -80,6 +84,10 @@ export function parseSettings(raw: unknown): PoolSettings {
   }
   if (closeouts !== undefined && typeof closeouts !== 'boolean') fail('closeouts', 'true or false');
   if (refinement !== undefined && typeof refinement !== 'boolean') fail('refinement', 'true or false');
+  if (reviews !== undefined && typeof reviews !== 'boolean') fail('reviews', 'true or false');
+  if ((reviews || reviewer !== undefined) && (typeof reviewer !== 'string' || !Object.hasOwn(models as object, reviewer))) {
+    fail('reviewer', 'a configured model name, and set while `reviews` is on');
+  }
   return {
     allowedCreatorIds: allowedCreatorIds as string[],
     models: models as Record<string, ModelSettings>,
@@ -89,6 +97,8 @@ export function parseSettings(raw: unknown): PoolSettings {
     ...(fableCheck === undefined ? {} : { fableCheck: fableCheck as { model: string } }),
     ...(closeouts === undefined ? {} : { closeouts: closeouts as boolean }),
     ...(refinement === undefined ? {} : { refinement: refinement as boolean }),
+    ...(reviews === undefined ? {} : { reviews: reviews as boolean }),
+    ...(reviewer === undefined ? {} : { reviewer: reviewer as string }),
   };
 }
 
@@ -96,5 +106,6 @@ export function parseSettings(raw: unknown): PoolSettings {
 export function kindAllowed(settings: PoolSettings | null, kind: string): boolean {
   if (kind === 'closeout') return settings?.closeouts !== false;
   if (kind === 'refinement') return settings?.refinement !== false && Boolean(settings?.refineRepo);
+  if (kind === 'review') return settings?.reviews === true;
   return true;
 }

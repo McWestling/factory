@@ -221,6 +221,7 @@ async function readIdentifiers(request: Request): Promise<string[] | 'too-large'
  * `GET /pool` for a viewer or a machine. For a machine only: `POST /issues/states`,
  * `POST /jobs/claim` with the Runner's status snapshot as its body, and named operations on a claimed job: `GET /jobs/<id>/task|watch`,
  * `POST /jobs/<id>/updates|pull-request|launched|failed`, each with `?claimId=<claimId>`.
+ * `watch` also takes `&idle=true`: no agent is working in the launch's worktree.
  * The machine comes only from the bearer secret that matched, and the issue and session
  * only from the job, never from the request.
  */
@@ -339,7 +340,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
     done('opened');
     return Response.json(result);
   }
-  const result = op === 'task' ? await inbox.task(machine, id, claimId) : await inbox.watch(machine, id, claimId);
+  const result = op === 'task' ? await inbox.task(machine, id, claimId) : await inbox.watch(machine, id, claimId, url.searchParams.get('idle') === 'true');
   if (typeof result === 'string') return refused(result);
   done('ok');
   return Response.json(result);

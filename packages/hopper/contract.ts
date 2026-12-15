@@ -7,7 +7,7 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 7;
+export const CONTRACT_VERSION = 8;
 
 /**
  * Why Cloud Inbox refused a Runner request, sent as JSON `{error: <name>}` with this status.
@@ -33,10 +33,11 @@ export const LIVE_STATUSES: readonly string[] = ['pending', 'active', 'awaitingI
 /**
  * `delegation` jobs come from Linear's `created` event, or from its delegation notification when
  * no `created` comes with it; one on an issue with a `wayfinder:` label is a `refinement` job.
- * Cloud Inbox queues a `closeout` job itself when a launch's PR merges.
+ * Cloud Inbox queues a `closeout` job itself when a launch's PR merges, and a `review` job when
+ * a launch's draft PR is ready for one.
  */
-export type JobKind = 'delegation' | 'closeout' | 'refinement';
-export const JOB_KINDS: readonly JobKind[] = ['delegation', 'closeout', 'refinement'];
+export type JobKind = 'delegation' | 'closeout' | 'refinement' | 'review';
+export const JOB_KINDS: readonly JobKind[] = ['delegation', 'closeout', 'refinement', 'review'];
 
 /** A GitHub pull request URL, the only kind a watch reports or a link adds. */
 export const PULL_REQUEST = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+(?:[/?#]|$)/;
@@ -46,14 +47,16 @@ export type UpdateType = 'thought' | 'response' | 'error';
 
 /** What the Runner checks before launch. */
 export type Task = {
-  /** Set only for a closeout job, with the launch it closes out and, when it has nothing to close, why. */
-  kind?: 'closeout';
+  /** Set only for a closeout or review job, with the launch whose PR it works on and, when there is nothing to do, why. */
+  kind?: 'closeout' | 'review';
   launch?: LaunchEvidence;
   /**
    * `canceled`: the issue was canceled. `unreadable`: no attached PR is the launch's, merged, and
    * GitHub refused one for a token problem. `unverified`: no attached PR is the launch's, merged.
+   * For a review, `unreadable` and `unverified` mean its PR couldn't be read or isn't the launch's,
+   * and `not-draft` that the PR was merged, closed or marked ready for review.
    */
-  skip?: 'canceled' | 'unreadable' | 'unverified';
+  skip?: 'canceled' | 'unreadable' | 'unverified' | 'not-draft';
   delegated: boolean;
   creatorId: string | null;
   identifier: string;
@@ -68,8 +71,23 @@ export type Task = {
   labels: string[];
 };
 
-/** A launch's completion state: its session, its issue's state, and the launch's own PRs. */
-export type Watch = { sessionStatus: string; issueState?: string; pullRequests: string[] };
+/** What a watch says about the head commit of a launch's open PR. */
+export type Head = {
+  sha: string;
+  draft: boolean;
+  /** The `verifier` check. `none` until it starts, and in a repo without Factory Verifier. */
+  verifier: 'success' | 'pending' | 'failure' | 'none';
+  /** The commit has a `review` commit status, whatever its state. */
+  reviewed: boolean;
+};
+
+/**
+ * `GET /jobs/<id>/watch`: a launch's completion state, as its session, its issue's state, and the
+ * launch's own PRs. Once its PR is linked the session is over, but the answer says `opened` until
+ * the PR merges or closes, and the Runner keeps watching. `head` is as of the last read of the PR,
+ * absent until one succeeds. `idle=true` in the query says no agent is working in the launch's worktree.
+ */
+export type Watch = { sessionStatus: string; issueState?: string; pullRequests: string[]; opened?: true; head?: Head };
 
 /**
  * `POST /jobs/<id>/pull-request`: links the launch's first verified PR to the session and posts
@@ -81,5 +99,5 @@ export type Opened = { url: string };
 /** Each asked issue identifier's Linear state type, or `unknown` for one Linear doesn't know. */
 export type IssueStates = Record<string, string>;
 
-/** A launched job the Runner watches, as Cloud Inbox lists it for recovery. */
-export type Watching = Claim & { at: number; launch?: LaunchEvidence };
+/** A launched job the Runner watches, as Cloud Inbox lists it for recovery. `opened` once its PR is linked. */
+export type Watching = Claim & { at: number; launch?: LaunchEvidence; opened?: true };
