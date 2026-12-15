@@ -2,119 +2,138 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { run } from './autopilot.mjs';
 
-function fixture(overrides = {}) {
-  const pr = { number: 1, node_id: 'PR', draft: true, title: 'Fix (ABC-123)',
-    labels: [], head: { sha: 'head', ref: 'abc-123-fix', repo: { full_name: 'example/repo' } },
+const pass = { verifier: ['completed', 'success'], review: 'success' };
+
+// A fake GitHub. `pr` is what reads return; `checks` sets the head's results.
+function fixture(overrides = {}, checks = {}) {
+  const pr = { number: 1, node_id: 'PR', draft: true, title: 'Fix',
+    labels: [], head: { sha: 'head', ref: 'fix', repo: { full_name: 'example/repo' } },
     base: { ref: 'main' }, mergeable: true, ...overrides };
+  const { verifier, review } = { ...pass, ...checks };
   const writes = [];
-  const request = async (path, body) => {
-    if (body) { writes.push({ path, body }); return {}; }
+  const request = async (path, body, method) => {
+    if (body || method) { writes.push({ path, body, method }); return {}; }
     if (path === '/repos/example/repo') return { default_branch: 'main' };
     if (path.includes('/pulls/')) return pr;
-    if (path.includes('/check-runs')) return { check_runs: [{ name: 'verifier', status: 'completed', conclusion: 'success', html_url: 'https://logs' }] };
-    if (path.endsWith('/status')) return { statuses: [] };
+    if (path.includes('/check-runs')) return { check_runs: verifier ?
+      [{ name: 'verifier', status: verifier[0], conclusion: verifier[1] }] : [] };
+    if (path.endsWith('/status')) return { statuses: review ? [{ context: 'review', state: review }] : [] };
     throw Error(path);
   };
   return { pr, writes, request, event: { pull_request: pr }, eventName: 'pull_request_target',
-    repo: 'example/repo', number: 1, warn: () => {} };
+    repo: 'example/repo', number: 1, sleep: async () => {} };
 }
-test('qualified draft passes and is marked ready', async () => {
+const autopilot = f => f.writes.find(w => w.body?.context === 'autopilot')?.body;
+const mutation = (f, name) => f.writes.some(w => w.body?.query?.includes(name));
+const unlabeled = f => f.writes.some(w => w.method === 'DELETE' && w.path.endsWith('/labels/ready-to-merge'));
+const readyLabeled = { draft: false, labels: [{ name: 'ready-to-merge' }] };
+
+test('draft with green verifier, review success and no conflict is marked ready', async () => {
   const f = fixture();
   await run(f);
-  assert.ok(f.writes.some(w => w.body.query?.includes('markPullRequestReadyForReview')));
-  assert.ok(f.writes.some(w => w.body.labels?.includes('ready-to-merge')));
-  assert.ok(f.writes.some(w => w.body.description === 'ready to merge'));
+  assert.ok(mutation(f, 'markPullRequestReadyForReview'));
+  assert.ok(f.writes.some(w => w.body?.labels?.includes('ready-to-merge')));
+  assert.deepEqual(autopilot(f), { state: 'success', context: 'autopilot', description: 'ready to merge' });
 });
 
-for (const [name, overrides, description] of [
-  ['branch fallback', { title: 'Fix' }, 'ready to merge'],
-  ['opt out', { labels: [{ name: 'no-autopilot' }] }, 'skipped: no-autopilot'],
-  ['no ticket', { title: 'Fix', head: { sha: 'head', ref: 'fix', repo: { full_name: 'example/repo' } } }, 'skipped: no ticket id'],
-  ['unknown mergeability', { mergeable: null }, 'waiting on: mergeability'],
-  ['conflict', { mergeable: false }, 'needs fix: conflicts with main'],
-]) test(name, async () => {
-  const f = fixture(overrides); await run(f);
-  assert.equal(f.writes.find(w => w.body?.context === 'autopilot').body.description, description);
+for (const [name, overrides, checks, state, description] of [
+  ['verifier running', {}, { verifier: ['in_progress', null] }, 'pending', 'waiting on: verifier'],
+  ['no review yet', {}, { review: null }, 'pending', 'waiting on: review'],
+  ['review pending', {}, { review: 'pending' }, 'pending', 'waiting on: review'],
+  ['unknown mergeability', { mergeable: null }, {}, 'pending', 'waiting on: mergeability'],
+  ['verifier failed', {}, { verifier: ['completed', 'failure'] }, 'failure', 'needs fix: verifier'],
+  ['review failed', {}, { review: 'failure' }, 'failure', 'needs fix: review'],
+  ['review errored', {}, { review: 'error' }, 'failure', 'needs fix: review'],
+  ['conflict', { mergeable: false }, {}, 'failure', 'needs fix: conflicts with main'],
+  ['opt out', { labels: [{ name: 'no-autopilot' }] }, {}, 'success', 'skipped: no-autopilot'],
+]) test('draft stays a draft: ' + name, async () => {
+  const f = fixture(overrides, checks);
+  await run(f);
+  assert.equal(autopilot(f).state, state);
+  assert.equal(autopilot(f).description, description);
+  assert.ok(!mutation(f, 'markPullRequestReadyForReview'));
 });
+
+test('a review check run never stands in for the review status', async () => {
+  const f = fixture({}, { review: null }); const original = f.request;
+  f.request = async (path, body, method) => path.includes('/check-runs') ? { check_runs: [
+    { name: 'verifier', status: 'completed', conclusion: 'success' },
+    { name: 'review', status: 'completed', conclusion: 'success' }] } : original(path, body, method);
+  await run(f);
+  assert.equal(autopilot(f).description, 'waiting on: review');
+});
+
+for (const [name, checks, state, description] of [
+  ['new commit', { verifier: null, review: null }, 'pending', 'waiting on: verifier, review'],
+  ['verifier re-run', { verifier: ['queued', null] }, 'pending', 'waiting on: verifier'],
+  ['verifier failed', { verifier: ['completed', 'failure'] }, 'failure', 'needs fix: verifier'],
+  ['review not success', { review: 'failure' }, 'failure', 'needs fix: review'],
+]) test('ready PR returns to draft: ' + name, async () => {
+  const f = fixture(readyLabeled, checks);
+  await run(f);
+  assert.ok(mutation(f, 'convertPullRequestToDraft'));
+  assert.ok(unlabeled(f));
+  assert.equal(autopilot(f).state, state);
+  assert.equal(autopilot(f).description, description);
+});
+
+test('ready PR returns to draft: conflict', async () => {
+  const f = fixture({ ...readyLabeled, mergeable: false });
+  await run(f);
+  assert.ok(mutation(f, 'convertPullRequestToDraft'));
+  assert.ok(unlabeled(f));
+  assert.equal(autopilot(f).description, 'needs fix: conflicts with main');
+});
+
+for (const [name, overrides, checks] of [
+  ['still passing', readyLabeled, {}],
+  ['mergeability unknown', { ...readyLabeled, mergeable: null }, {}],
+  ['marked ready by a person', { draft: false }, { verifier: ['completed', 'failure'] }],
+  ['marked ready by a person, conflicting', { draft: false, mergeable: false }, {}],
+]) test('ready PR left alone: ' + name, async () => {
+  const f = fixture(overrides, checks);
+  await run(f);
+  assert.deepEqual(f.writes, []);
+});
+
+test('push to main re-drafts a labeled ready PR once GitHub reports a conflict', async () => {
+  const f = fixture({ ...readyLabeled, mergeable: null });
+  f.eventName = 'push'; f.event = { ref: 'refs/heads/main', after: 'main2' };
+  let reads = 0; const original = f.request;
+  f.request = async (path, body, method) => {
+    if (path.endsWith('/pulls/1') && ++reads === 3) f.pr.mergeable = false;
+    return original(path, body, method);
+  };
+  await run(f);
+  assert.ok(mutation(f, 'convertPullRequestToDraft'));
+  assert.ok(unlabeled(f));
+  assert.deepEqual(autopilot(f), { state: 'failure', context: 'autopilot', description: 'needs fix: conflicts with main' });
+});
+
+test('push to main leaves a clean ready PR that is only behind, and re-runs nothing', async () => {
+  const f = fixture(readyLabeled);
+  f.eventName = 'push'; f.event = { ref: 'refs/heads/main', after: 'main2' };
+  await run(f);
+  assert.deepEqual(f.writes, []);
+});
+
 for (const overrides of [
-  { draft: false },
   { head: { sha: 'head', repo: { full_name: 'fork/repo' } } },
   { base: { ref: 'release' } },
+  { state: 'closed' },
 ]) test('nonqualifying PR untouched ' + JSON.stringify(overrides), async () => {
   const f = fixture(overrides); await run(f); assert.deepEqual(f.writes, []);
 });
-test('waiting for verifier; new push removes label', async () => {
-  const f = fixture({ labels: [{ name: 'ready-to-merge' }] });
-  f.event.action = 'synchronize';
-  const original = f.request;
-  f.request = async (path, body, method) => {
-    if (method === 'DELETE') { f.writes.push({ path, method }); return {}; }
-    if (path.includes('/check-runs')) return { check_runs: [{ name: 'verifier', status: 'in_progress' }] };
-    return original(path, body);
-  };
-  await run(f);
-  assert.equal(f.writes[0].method, 'DELETE');
-  assert.equal(f.writes[1].body.description, 'waiting on: verifier');
-});
-test('failed check includes logs and ordered hand-back', async () => {
-  const f = fixture(); const original = f.request;
-  f.request = async (path, body) => path.includes('/check-runs') ?
-    { check_runs: [{ name: 'verifier', status: 'completed', conclusion: 'failure', html_url: 'https://logs' }] } : original(path, body);
-  let comment;
-  f.linear = async (_ticket, _marker, body) => { comment = body; };
-  await run(f);
-  assert.equal(f.writes[0].body.description, 'needs fix: verifier');
-  assert.match(comment, /\[verifier\]\(https:\/\/logs\)/);
-  assert.match(comment, /origin\/main first.*fix.*commit.*full scripts\/factory-verifier preflight.*clean tree.*push/);
-  assert.doesNotMatch(comment, /OVERRIDE|bypass/);
-});
 
-import { createServer } from 'node:http';
-import { linearReporter } from './autopilot.mjs';
-test('fake Linear server receives pass and fail once each without leaking credentials', async t => {
-  const comments = []; const warnings = [];
-  const server = createServer(async (req, res) => {
-    let raw = ''; for await (const chunk of req) raw += chunk;
-    res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/token') {
-      assert.equal(new URLSearchParams(raw).get('grant_type'), 'client_credentials');
-      res.end(JSON.stringify({ access_token: 'secret-token' })); return;
-    }
-    const { query, variables } = JSON.parse(raw);
-    let data;
-    if (query.includes('commentCreate')) { comments.push(variables.input.body); data = { commentCreate: { success: true } }; }
-    else data = { issue: { id: 'issue', comments: { nodes: comments.map(body => ({ body })) } } };
-    res.end(JSON.stringify({ data }));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
-  const url = 'http://127.0.0.1:' + server.address().port;
-  const linear = linearReporter({ clientId: 'secret-id', clientSecret: 'secret-value',
-    tokenUrl: url + '/token', apiUrl: url + '/graphql', warn: s => warnings.push(s) });
-  for (const fail of [false, true]) for (let i = 0; i < 2; i++) {
-    const f = fixture(); f.linear = linear;
-    if (fail) {
-      const original = f.request;
-      f.request = async (path, body) => path.includes('/check-runs') ?
-        { check_runs: [{ name: 'verifier', status: 'completed', conclusion: 'failure', html_url: 'https://logs' }] } :
-        original(path, body);
-    }
-    await run(f);
-  }
-  assert.equal(comments.length, 2);
-  assert.match(comments[1], /https:\/\/logs/);
-  assert.match(comments[0], /head pass/); assert.match(comments[1], /head fail verifier/);
-  assert.doesNotMatch(JSON.stringify({ comments, warnings }), /secret-/);
-});
 test('stale head events do nothing', async () => {
-  const f = fixture(); f.eventName = 'check_run'; f.event = { check_run: { head_sha: 'old' } };
+  const f = fixture(readyLabeled, { verifier: ['completed', 'failure'] });
+  f.eventName = 'check_run'; f.event = { check_run: { head_sha: 'old' } };
   await run(f); assert.deepEqual(f.writes, []);
 });
-test('missing credentials warn but preserve GitHub promotion', async () => {
-  const f = fixture(); const warnings = [];
-  f.linear = linearReporter({ clientId: 'only-id' }); f.warn = s => warnings.push(s);
-  await run(f);
-  assert.ok(f.writes.some(w => w.body.labels?.includes('ready-to-merge')));
-  assert.match(warnings[0], /credentials missing/);
-  assert.doesNotMatch(JSON.stringify(warnings), /only-id/);
+
+test('a push that lands mid-run stops the mutation', async () => {
+  const f = fixture(); let reads = 0; const original = f.request;
+  f.request = async (path, body, method) => path.endsWith('/pulls/1') && ++reads === 2 ?
+    { ...f.pr, head: { ...f.pr.head, sha: 'newer' } } : original(path, body, method);
+  await run(f); assert.deepEqual(f.writes, []);
 });
