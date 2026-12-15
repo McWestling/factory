@@ -51,9 +51,11 @@ It reports its result as a commit status named `autopilot`:
 
 With both workflows above current and squash merging allowed, set the repository
 variable `AUTOPILOT_MERGE` to exactly `true`. Any other value, including leaving
-it unset, keeps merges manual. Add `no-autopilot` to skip an individual PR.
+it unset, keeps merges manual. Add `no-autopilot` to hold an individual PR.
+Returning it to draft alone lets Autopilot mark it ready and merge it again.
 
-Autopilot only merges passing PRs it marked ready. The body must have exactly
+For an already ready PR, Autopilot requires both the label and a latest
+ready event from `github-actions[bot]`. The body must have exactly
 one line starting with `✅ **Low risk:**` and no `**Needs you:**` anywhere.
 Missing, ambiguous or higher-risk ratings leave the PR ready for a person.
 Editing a ready PR to meet those conditions triggers another evaluation.
@@ -63,8 +65,10 @@ the PR stays ready and Autopilot tries again on the next event.
 
 GitHub's [workflow token](https://docs.github.com/en/actions/concepts/security/github_token)
 doesn't trigger push workflows. Autopilot uses `actions: write` to dispatch full
-Factory Verifier checks on the squash commit on `main`. That run also triggers
-the conflict check below. **Other workflows that rely on a push to main won't
+Factory Verifier checks on the squash commit on `main` and separately dispatches
+the conflict check below. Each dispatch gets three attempts. If one still fails,
+the job names the merged commit and the missing check.
+**Other workflows that rely on a push to main won't
 start.** Check that your deploy starts after the first Autopilot merge.
 
 ### Back to draft

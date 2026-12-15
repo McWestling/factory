@@ -1,5 +1,6 @@
 name: factory-autopilot
 on:
+  workflow_dispatch:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   check_run:
@@ -40,9 +41,7 @@ jobs:
           script: |
             const e = context.payload;
             const sha = e.check_run?.head_sha ?? e.workflow_run?.head_sha ?? e.sha;
-            // A token merge skips push events. Its dispatched verifier run stands in.
-            const recheck = context.eventName === 'push' || (e.workflow_run?.name === 'factory-verifier' &&
-              e.workflow_run.event === 'workflow_dispatch' && e.workflow_run.head_branch === e.repository.default_branch);
+            const recheck = ['push', 'workflow_dispatch'].includes(context.eventName);
             const prs = e.pull_request ? [e.pull_request] :
               recheck ?
                 (await github.paginate(github.rest.pulls.list, { ...context.repo,

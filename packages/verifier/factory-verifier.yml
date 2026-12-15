@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.after || github.sha }}
+          ref: ${{ needs.plan.outputs.after }}
       - name: Set up repo tools
         if: hashFiles('.github/actions/factory-verifier-setup/**') != ''
         uses: ./.github/actions/factory-verifier-setup
@@ -104,7 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.after || github.sha }}
+          ref: ${{ needs.plan.outputs.after }}
           fetch-depth: 0
       - name: Collect failed checks
         id: failures
@@ -124,7 +124,7 @@ jobs:
       - name: Report failures to Linear
         env:
           BEFORE_SHA: ${{ needs.plan.outputs.before || github.event.before }}
-          AFTER_SHA: ${{ needs.plan.outputs.after || github.sha }}
+          AFTER_SHA: ${{ needs.plan.outputs.after }}
           FAILED_CHECKS: ${{ steps.failures.outputs.checks }}
           FACTORY_LINEAR_CLIENT_ID: ${{ secrets.FACTORY_LINEAR_CLIENT_ID }}
           FACTORY_LINEAR_CLIENT_SECRET: ${{ secrets.FACTORY_LINEAR_CLIENT_SECRET }}

@@ -5,8 +5,7 @@ export async function run({ request, repo, eventName, event, number, merge,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const base = '/repos/' + repo;
   const repository = await request(base);
-  const recheck = eventName === 'push' || (event.workflow_run?.name === 'factory-verifier' &&
-    event.workflow_run.event === 'workflow_dispatch' && event.workflow_run.head_branch === repository.default_branch);
+  const recheck = ['push', 'workflow_dispatch'].includes(eventName);
   const sha = event.check_run?.head_sha ?? event.workflow_run?.head_sha ?? event.sha;
   const path = base + '/pulls/' + number;
   let pr = await request(path);
@@ -52,6 +51,16 @@ export async function run({ request, repo, eventName, event, number, merge,
   const redraft = !pr.draft && (problems.length > 0 || pending.length > 0);
   const canMerge = merge === 'true' && pr.mergeable === true && !pending.length && !failed.length;
   if (!pr.draft && !redraft && !canMerge) return;
+  if (!pr.draft && canMerge) {
+    // The label can survive a manual draft/ready cycle.
+    let actor;
+    for (let page = 1; ; page++) {
+      const events = await request(base + '/issues/' + number + '/events?per_page=100&page=' + page);
+      for (const e of events) if (e.event === 'ready_for_review') actor = e.actor?.login;
+      if (events.length < 100) break;
+    }
+    if (actor !== 'github-actions[bot]') return;
+  }
   const [state, description] = problems.length ? ['failure', 'needs fix: ' + problems.join(', ')] :
     pending.length ? ['pending', 'waiting on: ' + pending.join(', ')] :
     pr.mergeable !== true ? ['pending', 'waiting on: mergeability'] : ['success', 'ready to merge'];
@@ -86,10 +95,23 @@ export async function run({ request, repo, eventName, event, number, merge,
     if ([405, 409].includes(error.status)) return;
     throw error;
   }
-  if (result.merged) {
-    await request(base + '/actions/workflows/factory-verifier.yml/dispatches',
-      { ref: repository.default_branch, inputs: { after: result.sha } });
+  if (!result.merged) return;
+  const failures = [];
+  const ref = repository.default_branch;
+  async function dispatch(workflow, payload, failure) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await request(base + '/actions/workflows/' + workflow + '/dispatches', payload);
+        return;
+      } catch (error) {
+        if (attempt === 3) failures.push(failure + ': ' + error.message);
+        else await sleep(3000);
+      }
+    }
   }
+  await dispatch('factory-verifier.yml', { ref, inputs: { after: result.sha } }, ref + ' was not verified');
+  await dispatch('autopilot.yml', { ref }, 'conflicts were not rechecked');
+  if (failures.length) throw Error('Merged ' + result.sha + ' but ' + failures.join(', '));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

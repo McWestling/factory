@@ -20,6 +20,7 @@ function fixture(overrides = {}, checks = {}) {
     }
     if (path === '/repos/example/repo') return { default_branch: 'main' };
     if (path.includes('/pulls/')) return { ...pr };
+    if (path.includes('/events?')) return [{ event: 'ready_for_review', actor: { login: 'github-actions[bot]' } }];
     if (path.includes('/check-runs')) return { check_runs: verifier ?
       [{ name: 'verifier', status: verifier[0], conclusion: verifier[1] }] : [] };
     if (path.includes('/actions/runs?head_sha=head')) return { workflow_runs: [
@@ -207,11 +208,13 @@ test('opt-in marks ready, labels, squash-merges the checked head and dispatches 
   const f = fixture({ body: low });
   await run({ ...f, merge: 'true' });
   assert.ok(mutation(f, 'markPullRequestReadyForReview'));
-  assert.deepEqual(f.writes.slice(-3), [
+  assert.deepEqual(f.writes.slice(-4), [
     { path: '/repos/example/repo/issues/1/labels', body: { labels: ['ready-to-merge'] }, method: undefined },
     { path: '/repos/example/repo/pulls/1/merge', body: { sha: 'head', merge_method: 'squash' }, method: 'PUT' },
     { path: '/repos/example/repo/actions/workflows/factory-verifier.yml/dispatches',
       body: { ref: 'main', inputs: { after: 'merged' } }, method: undefined },
+    { path: '/repos/example/repo/actions/workflows/autopilot.yml/dispatches',
+      body: { ref: 'main' }, method: undefined },
   ]);
 });
 
@@ -231,6 +234,18 @@ test('editing a labeled ready PR to low risk merges without marking ready again'
   f.event.action = 'edited';
   await run({ ...f, merge: 'true' });
   assert.equal(f.writes[0].method, 'PUT');
+});
+
+test('a later manual ready event overrides the label and earlier bot event', async () => {
+  const f = fixture({ ...readyLabeled, body: low });
+  const original = f.request;
+  f.request = async (path, ...args) => {
+    if (path.endsWith('&page=1')) return Array(100).fill({ event: 'ready_for_review', actor: { login: 'github-actions[bot]' } });
+    if (path.endsWith('&page=2')) return [{ event: 'ready_for_review', actor: { login: 'maintainer' } }];
+    return original(path, ...args);
+  };
+  await run({ ...f, merge: 'true' });
+  assert.deepEqual(f.writes, []);
 });
 
 test('only literal true and an eligible Autopilot PR can merge', async () => {
@@ -258,10 +273,26 @@ test('a merge refusal leaves the PR ready without dispatching verification', asy
   assert.ok(!f.writes.some(w => w.path.endsWith('/dispatches')));
 });
 
-test('dispatched main verification rechecks conflicts even though its SHA differs from the PR', async () => {
+test('failed verification dispatch retries independently and identifies the unverified commit', async () => {
+  const f = fixture({ body: low });
+  let attempts = 0;
+  const original = f.request;
+  f.request = async (path, ...args) => {
+    if (path.endsWith('factory-verifier.yml/dispatches')) {
+      attempts++;
+      throw Error('422');
+    }
+    return original(path, ...args);
+  };
+  await assert.rejects(run({ ...f, merge: 'true' }), /merged.*main was not verified.*422/);
+  assert.equal(attempts, 3);
+  assert.equal(f.writes.filter(w => w.method === 'PUT').length, 1);
+  assert.ok(f.writes.some(w => w.path.endsWith('autopilot.yml/dispatches')));
+});
+
+test('explicit Autopilot dispatch rechecks conflicts', async () => {
   const f = fixture({ ...readyLabeled, mergeable: null });
-  f.eventName = 'workflow_run';
-  f.event = { workflow_run: { name: 'factory-verifier', event: 'workflow_dispatch', head_branch: 'main', head_sha: 'merged' } };
+  f.eventName = 'workflow_dispatch'; f.event = {};
   f.sleep = async () => { f.pr.mergeable = false; };
   await run(f);
   assert.ok(mutation(f, 'convertPullRequestToDraft'));
