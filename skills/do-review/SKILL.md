@@ -82,6 +82,7 @@ Read the issue and its comments, or the PR body when there is no ticket, and the
 - what is out of scope;
 - the issue's **Help:** line (or "(missing)" when it has none), when the repo's `AGENTS.md` has a `## Help` heading;
 - the riskiest places to look;
+- the merge-risk rules: the **Rate merge risk** section of `do-implement`'s [pr-template.md](../do-implement/pr-template.md), copied whole;
 - the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
 - the commit under review (`git rev-parse HEAD`);
 - the scope: the whole PR, or the changes since the last reviewed commit, with the earlier report and any merge of the default branch.
@@ -111,16 +112,18 @@ Leave out `--model` or `--effort` when the reviewer has no value for it. Keep th
 
 A **round** is one review by the reviewer. The first review is round 1. The loop stops when the reviewer's verdict is `happy`, or after round 3's verdict.
 
+After every round, whatever its verdict, **raise each merge-risk rating** the reviewer found too low. Edit the PR body's **Merge Danger** table with a reason specific to this PR, and change its result line to match. This is a fix, not an item for the person, and it doesn't fail the review. Never lower a rating; only the maintainer does.
+
 After round 1 or 2, when the verdict isn't `happy`:
 
 1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
-2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary or Evidence wrong, update them.
-3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix, and a finding about the PR's merge-risk rating, are **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
+2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary, Evidence or Merge Danger wrong, update them, raising a rating but never lowering one.
+3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix is **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.
 5. **Verify and push** as `do-implement`'s step 7 says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed.
 6. **Ask for a re-review.** Post `review` as `pending` on the new head. Send the reviewer the last reviewed commit, the new head commit, any merge of the default branch between them, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
-After round 3, change nothing more, except the final check's merge, and go to the report.
+After round 3, change nothing more, except raising ratings and the final check's merge, and go to the report.
 
 If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape or has no verdict line, ask it once to restate; a second miss counts as `not happy` for that round.
 
@@ -188,6 +191,6 @@ End the session with a short report per **Comment shape**:
 ## Boundaries
 
 - Never mark the PR ready, merge it, or change the issue's status or assignee.
-- Never write or change the PR's merge-risk rating (its **Merge Danger** section). The reviewer may raise a wrong one as an ordinary finding; it is left to the person, per [the loop](#4-the-loop).
+- Never lower the PR's merge-risk rating (its **Merge Danger** section); only the maintainer does. Raising one the reviewer found too low is part of [the loop](#4-the-loop).
 - One PR, its own branch, and this checkout only.
 - The reviewer stays read-only. If it edits, commits, pushes or comments anyway, stop the loop and put what it did under **Needs you**.
