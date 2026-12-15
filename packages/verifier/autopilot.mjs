@@ -1,21 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export async function run({ request, repo, eventName, event, number,
+export async function run({ request, repo, eventName, event, number, merge,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const base = '/repos/' + repo;
   const repository = await request(base);
+  const recheck = eventName === 'push' || (event.workflow_run?.name === 'factory-verifier' &&
+    event.workflow_run.event === 'workflow_dispatch' && event.workflow_run.head_branch === repository.default_branch);
   const sha = event.check_run?.head_sha ?? event.workflow_run?.head_sha ?? event.sha;
   const path = base + '/pulls/' + number;
   let pr = await request(path);
   // GitHub works out mergeability after a push to main in the background.
-  for (let i = 0; eventName === 'push' && pr.mergeable === null && i < 10; i++) {
+  for (let i = 0; recheck && pr.mergeable === null && i < 10; i++) {
     await sleep(3000);
     pr = await request(path);
   }
   if (pr.state === 'closed' || pr.head.repo?.full_name !== repo ||
       pr.base.ref !== repository.default_branch) return;
-  if (sha && pr.head.sha !== sha) return;
+  if (!recheck && sha && pr.head.sha !== sha) return;
   const labels = pr.labels.map(l => l.name);
   // A ready PR is Autopilot's only if Autopilot marked it ready.
   if (!pr.draft && !labels.includes('ready-to-merge')) return;
@@ -48,7 +50,8 @@ export async function run({ request, repo, eventName, event, number,
   // A ready PR goes back to draft once its head stops passing. Unknown
   // mergeability alone isn't a reason; being behind main isn't either.
   const redraft = !pr.draft && (problems.length > 0 || pending.length > 0);
-  if (!pr.draft && !redraft) return;
+  const canMerge = merge === 'true' && pr.mergeable === true && !pending.length && !failed.length;
+  if (!pr.draft && !redraft && !canMerge) return;
   const [state, description] = problems.length ? ['failure', 'needs fix: ' + problems.join(', ')] :
     pending.length ? ['pending', 'waiting on: ' + pending.join(', ')] :
     pr.mergeable !== true ? ['pending', 'waiting on: mergeability'] : ['success', 'ready to merge'];
@@ -60,13 +63,32 @@ export async function run({ request, repo, eventName, event, number,
   const now = await request(path);
   if (now.head.sha !== pr.head.sha || now.draft !== pr.draft ||
       String(now.labels.map(l => l.name).sort()) !== String([...labels].sort())) return;
-  await status(state, description);
+  if (pr.draft || redraft) await status(state, description);
   if (redraft) {
     await request('/graphql', { query: 'mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{id}}}', variables: { id: pr.node_id } });
     await request(base + '/issues/' + number + '/labels/ready-to-merge', null, 'DELETE');
-  } else if (state === 'success') {
+  } else if (pr.draft && state === 'success') {
     await request('/graphql', { query: 'mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}}}', variables: { id: pr.node_id } });
     await request(base + '/issues/' + number + '/labels', { labels: ['ready-to-merge'] });
+  }
+  if (!canMerge) return;
+  const ready = pr.draft ? await request(path) : now;
+  const body = ready.body ?? '';
+  if (ready.draft || ready.state === 'closed' || ready.head.sha !== pr.head.sha ||
+      ready.base.ref !== repository.default_branch || ready.mergeable !== true ||
+      !ready.labels.some(l => l.name === 'ready-to-merge') ||
+      ready.labels.some(l => l.name === 'no-autopilot') ||
+      body.includes('**Needs you:**') || body.match(/^✅ \*\*Low risk:\*\*/gm)?.length !== 1) return;
+  let result;
+  try {
+    result = await request(path + '/merge', { sha: pr.head.sha, merge_method: 'squash' }, 'PUT');
+  } catch (error) {
+    if ([405, 409].includes(error.status)) return;
+    throw error;
+  }
+  if (result.merged) {
+    await request(base + '/actions/workflows/factory-verifier.yml/dispatches',
+      { ref: repository.default_branch, inputs: { after: result.sha } });
   }
 }
 
@@ -78,14 +100,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
           Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {}) });
-      if (!response.ok) throw Error('GitHub request failed: ' + response.status);
+      if (!response.ok) throw Object.assign(Error('GitHub request failed: ' + response.status), { status: response.status });
       if (response.status === 204) return {};
       const result = await response.json();
       if (result.errors) throw Error('GitHub GraphQL request failed');
       return result;
     };
     await run({ request, number: process.env.AUTOPILOT_PR, repo: process.env.GITHUB_REPOSITORY,
-      eventName: process.env.GITHUB_EVENT_NAME,
+      merge: process.env.AUTOPILOT_MERGE, eventName: process.env.GITHUB_EVENT_NAME,
       event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) });
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

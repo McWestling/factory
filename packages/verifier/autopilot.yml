@@ -16,7 +16,7 @@ on:
 # draft. It's safe because this workflow never checks out or runs PR code.
 permissions:
   contents: write
-  actions: read
+  actions: write
   checks: read
   pull-requests: write
   statuses: write
@@ -40,9 +40,11 @@ jobs:
           script: |
             const e = context.payload;
             const sha = e.check_run?.head_sha ?? e.workflow_run?.head_sha ?? e.sha;
-            // A push to the default branch rechecks only PRs Autopilot marked ready.
+            // A token merge skips push events. Its dispatched verifier run stands in.
+            const recheck = context.eventName === 'push' || (e.workflow_run?.name === 'factory-verifier' &&
+              e.workflow_run.event === 'workflow_dispatch' && e.workflow_run.head_branch === e.repository.default_branch);
             const prs = e.pull_request ? [e.pull_request] :
-              context.eventName === 'push' ?
+              recheck ?
                 (await github.paginate(github.rest.pulls.list, { ...context.repo,
                   state: 'open', base: e.repository.default_branch, per_page: 100 }))
                   .filter(p => !p.draft && p.labels.some(l => l.name === 'ready-to-merge')) :
@@ -69,5 +71,6 @@ jobs:
       - name: Evaluate the PR
         run: node scripts/autopilot.mjs
         env:
+          AUTOPILOT_MERGE: ${{ vars.AUTOPILOT_MERGE }}
           AUTOPILOT_PR: ${{ matrix.pr }}
           GITHUB_TOKEN: ${{ github.token }}

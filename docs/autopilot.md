@@ -2,7 +2,7 @@
 
 Agents open their PRs as drafts. Autopilot watches those drafts on GitHub and,
 once Factory Verifier's checks pass, the review passes and the PR merges
-cleanly, marks the PR ready so a person can merge it. If any of that stops being
+cleanly, marks the PR ready. By default a person merges it. If any of that stops being
 true, it returns the PR to draft.
 
 In the [glossary](../GLOSSARY.md), Autopilot is the part that drives a PR from
@@ -47,6 +47,26 @@ It reports its result as a commit status named `autopilot`:
 | failure: `needs fix: ...` | Keeps a draft a draft. Names `verifier`, `review` or `conflicts with main` |
 | success: `skipped: no-autopilot` | Nothing; the PR has the `no-autopilot` label. Remove it to turn autopilot back on |
 
+### Optional low-risk merges
+
+With both workflows above current and squash merging allowed, set the repository
+variable `AUTOPILOT_MERGE` to exactly `true`. Any other value, including leaving
+it unset, keeps merges manual. Add `no-autopilot` to skip an individual PR.
+
+Autopilot only merges passing PRs it marked ready. The body must have exactly
+one line starting with `✅ **Low risk:**` and no `**Needs you:**` anywhere.
+Missing, ambiguous or higher-risk ratings leave the PR ready for a person.
+Editing a ready PR to meet those conditions triggers another evaluation.
+
+Autopilot squash-merges only the head commit it checked. If GitHub refuses,
+the PR stays ready and Autopilot tries again on the next event.
+
+GitHub's [workflow token](https://docs.github.com/en/actions/concepts/security/github_token)
+doesn't trigger push workflows. Autopilot uses `actions: write` to dispatch full
+Factory Verifier checks on the squash commit on `main`. That run also triggers
+the conflict check below. **Other workflows that rely on a push to main won't
+start.** Check that your deploy starts after the first Autopilot merge.
+
 ### Back to draft
 
 Autopilot only returns PRs it marked ready, the ones with the `ready-to-merge`
@@ -77,7 +97,6 @@ scratch PR returned to draft by `github.token`: Linear moved its issue from
 
 ## Limits
 
-- It never merges. A person does.
 - It doesn't start the review. It only waits on the `review` status.
 - It only reads GitHub's results. It does not see the agent's local test runs;
   Factory Verifier's push hook covers those.

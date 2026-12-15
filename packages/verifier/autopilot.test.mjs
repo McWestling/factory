@@ -12,9 +12,14 @@ function fixture(overrides = {}, checks = {}) {
   const { verifier, review, run } = { ...pass, ...checks };
   const writes = [];
   const request = async (path, body, method) => {
-    if (body || method) { writes.push({ path, body, method }); return {}; }
+    if (body || method) {
+      writes.push({ path, body, method });
+      if (body?.query?.includes('markPullRequestReadyForReview')) pr.draft = false;
+      if (body?.labels) pr.labels = body.labels.map(name => ({ name }));
+      return method === 'PUT' ? { merged: true, sha: 'merged' } : {};
+    }
     if (path === '/repos/example/repo') return { default_branch: 'main' };
-    if (path.includes('/pulls/')) return pr;
+    if (path.includes('/pulls/')) return { ...pr };
     if (path.includes('/check-runs')) return { check_runs: verifier ?
       [{ name: 'verifier', status: verifier[0], conclusion: verifier[1] }] : [] };
     if (path.includes('/actions/runs?head_sha=head')) return { workflow_runs: [
@@ -195,4 +200,83 @@ test('a label change just before the write stops the re-draft', async () => {
   f.request = async (path, body, method) => path.endsWith('/pulls/1') && ++reads === 2 ?
     { ...f.pr, labels: [] } : original(path, body, method);
   await run(f); assert.deepEqual(f.writes, []);
+});
+
+const low = '✅ **Low risk:** Easy to revert.';
+test('opt-in marks ready, labels, squash-merges the checked head and dispatches main verification', async () => {
+  const f = fixture({ body: low });
+  await run({ ...f, merge: 'true' });
+  assert.ok(mutation(f, 'markPullRequestReadyForReview'));
+  assert.deepEqual(f.writes.slice(-3), [
+    { path: '/repos/example/repo/issues/1/labels', body: { labels: ['ready-to-merge'] }, method: undefined },
+    { path: '/repos/example/repo/pulls/1/merge', body: { sha: 'head', merge_method: 'squash' }, method: 'PUT' },
+    { path: '/repos/example/repo/actions/workflows/factory-verifier.yml/dispatches',
+      body: { ref: 'main', inputs: { after: 'merged' } }, method: undefined },
+  ]);
+});
+
+for (const [name, body] of [
+  ['missing', null], ['needs attention', '⚠️ **Needs you:** deploy'],
+  ['repeated', low + '\r\n' + low], ['section', '👉 **Needs you:**\n' + low],
+  ['unreadable', ' ✅ **Low risk:** typo'],
+]) test(name + ' rating waits for the maintainer without blocking readiness', async () => {
+  const f = fixture({ body });
+  await run({ ...f, merge: 'true' });
+  assert.ok(mutation(f, 'markPullRequestReadyForReview'));
+  assert.ok(!f.writes.some(w => w.method === 'PUT'));
+});
+
+test('editing a labeled ready PR to low risk merges without marking ready again', async () => {
+  const f = fixture({ ...readyLabeled, body: low });
+  f.event.action = 'edited';
+  await run({ ...f, merge: 'true' });
+  assert.equal(f.writes[0].method, 'PUT');
+});
+
+test('only literal true and an eligible Autopilot PR can merge', async () => {
+  for (const [merge, overrides] of [
+    [undefined, {}], ['TRUE', {}], ['true', { draft: false, labels: [] }],
+    ['true', { labels: [...readyLabeled.labels, { name: 'no-autopilot' }] }],
+    ['true', { mergeable: null }], ['true', { body: '⚠️ **Needs you:** check' }],
+  ]) {
+    const f = fixture({ ...readyLabeled, body: low, ...overrides });
+    await run({ ...f, merge });
+    assert.ok(!f.writes.some(w => w.method === 'PUT' || w.body?.query));
+  }
+});
+
+test('a merge refusal leaves the PR ready without dispatching verification', async () => {
+  const f = fixture({ body: low });
+  const original = f.request;
+  f.request = async (...args) => {
+    if (args[2] === 'PUT') throw Object.assign(Error('refused'), { status: 405 });
+    return original(...args);
+  };
+  await run({ ...f, merge: 'true' });
+  assert.equal(f.pr.draft, false);
+  assert.deepEqual(f.pr.labels, readyLabeled.labels);
+  assert.ok(!f.writes.some(w => w.path.endsWith('/dispatches')));
+});
+
+test('dispatched main verification rechecks conflicts even though its SHA differs from the PR', async () => {
+  const f = fixture({ ...readyLabeled, mergeable: null });
+  f.eventName = 'workflow_run';
+  f.event = { workflow_run: { name: 'factory-verifier', event: 'workflow_dispatch', head_branch: 'main', head_sha: 'merged' } };
+  f.sleep = async () => { f.pr.mergeable = false; };
+  await run(f);
+  assert.ok(mutation(f, 'convertPullRequestToDraft'));
+  assert.ok(unlabeled(f));
+});
+
+test('a maintainer edit during labeling stops the merge', async () => {
+  const f = fixture({ body: low });
+  const original = f.request;
+  f.request = async (...args) => {
+    const response = await original(...args);
+    if (args[1]?.labels) f.pr.body = '⚠️ **Needs you:** deploy';
+    return response;
+  };
+  await run({ ...f, merge: 'true' });
+  assert.equal(f.pr.draft, false);
+  assert.ok(!f.writes.some(w => w.method === 'PUT'));
 });
