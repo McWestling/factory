@@ -126,6 +126,8 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
     /** What setup stored in the Keychain for the menu bar app. */
     keychain: null as null | { url: string; secret: string },
     installs: 0,
+    /** What the Impeccable step reports for each agent, and whether it finds a matching copy to offer for adoption. */
+    impeccable: { ok: true, offer: false },
     output: [] as string[],
     answers: [] as string[],
     deps: undefined as unknown as SetupDeps,
@@ -140,6 +142,15 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
     print: (line) => m.output.push(line),
     ask: null,
     async keychain(url, secret) { m.keychain = { url, secret }; },
+    async impeccable(agents, adopt) {
+      m.calls.push(`impeccable ${agents.join(' ')}`);
+      const results = [];
+      for (const agent of agents) {
+        const done = m.impeccable.offer ? (await adopt(agent, `~/${agent}/impeccable`) ? 'adopted' : 'left') : m.impeccable.ok ? 'installed' : 'failed';
+        results.push({ ok: m.impeccable.ok, line: `impeccable (${agent}): ${done}.` });
+      }
+      return results;
+    },
     async interact(_file, args) {
       m.calls.push(`interact ${args.at(-1)}`);
       return m.inbox[args.at(-1)!]?.() ?? false;
@@ -279,6 +290,28 @@ test('a fresh install from a fork installs Factory and supporting skills for the
   assert.ok(!mac.m.calls.some((call) => call.startsWith('codex exec')), "doesn't touch the unselected agent");
   assert.ok(!mac.m.output.join('\n').includes('person@example.com'), 'never prints the identity payload');
   assert.match(mac.m.output.at(-1)!, /^claude: verified/);
+});
+
+test('setup installs Impeccable for each chosen agent, and a failure there fails setup without skipping later steps', async () => {
+  const mac = machine({ agents: ['claude', 'codex'] });
+  mac.m.impeccable.ok = false;
+  assert.equal(await mac.run(), 1);
+  assert.ok(mac.m.calls.includes('impeccable claude codex'));
+  assert.ok(mac.m.output.includes('impeccable (codex): failed.'));
+  assert.match(mac.m.output.at(-1)!, /^codex: verified/, 'the live checks still run');
+});
+
+test('setup adopts a matching Impeccable copy only when the person at the terminal agrees', async () => {
+  let mac = machine();
+  mac.m.impeccable.offer = true;
+  await mac.run();
+  assert.ok(mac.m.output.includes('impeccable (claude): left.'), 'nobody at the terminal means no');
+  mac = machine();
+  mac.m.impeccable.offer = true;
+  answer(mac, ['y']);
+  await mac.run();
+  assert.equal(mac.m.questions[0]!.question, "impeccable (claude): ~/claude/impeccable already matches Factory's pinned copy. Let Factory manage and update it? [y/N] ");
+  assert.ok(mac.m.output.includes('impeccable (claude): adopted.'));
 });
 
 test('a repeat install keeps each agent on its existing form', async () => {
