@@ -137,7 +137,7 @@ test('the guard runs nothing outside an approved clone with a valid config, or w
 test('linked worktrees share the approval, and revoking it silences every app at once', () => {
   const { home, deps } = machine(['claude', 'codex', 'antigravity']);
   const dir = repo(home);
-  git(dir, 'commit', '-q', '--allow-empty', '-m', 'start');
+  git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'start');
   const linked = join(home, 'linked');
   git(dir, 'worktree', 'add', '-q', linked);
   mkdirSync(join(linked, '.impeccable'), { recursive: true });
