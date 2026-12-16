@@ -226,6 +226,10 @@ test('an app that already runs Impeccable unguarded, or whose manifest is unread
   const disabled = readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8');
   assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\./, 'switched off, it is still the person\'s');
   assert.equal(readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8'), disabled);
+  writeFileSync(join(home, '.gemini/config/hooks.json'), JSON.stringify({ impeccable: { enabled: false, Stop: [{ type: 'command', command: '"../skills/impeccable/scripts/impeccable" hook && say done' }] } }));
+  const combined = readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8');
+  assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\./, 'the launcher plus the person\'s own action is still theirs');
+  assert.equal(readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8'), combined);
 
   // Impeccable on the PATH counts as unguarded too.
   const bare = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"impeccable hook"}]}]}}';

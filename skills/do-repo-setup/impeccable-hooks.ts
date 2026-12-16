@@ -64,6 +64,8 @@ function app(deps: HookDeps, name: string) {
 
 /** Whether a command runs Impeccable's launcher, by its skills path or as `impeccable hook`. */
 const launches = (command: string) => command.includes('skills/impeccable/scripts/impeccable') || /(?:^|[\s/'"])impeccable['"]?\s+hook\b/.test(command);
+/** Whether a command is Impeccable's launcher alone, safe to replace: one plain path to it, then `hook`, and nothing else. */
+const upstream = (command: string) => /^\s*(?:"(?:[^"$`\\]*\/)?impeccable"|'(?:[^']*\/)?impeccable'|(?:[^\s"'`$;&|<>()\\]*\/)?impeccable)\s+hook\s*$/.test(command);
 
 /** Whether a manifest part runs Impeccable's launcher, counting only enabled entries and skipping Factory's own. */
 function unguarded(value: unknown, guard: string): boolean {
@@ -77,7 +79,7 @@ function unguarded(value: unknown, guard: string): boolean {
 function foreign(value: unknown, guard: string, launcher: boolean): boolean {
   if (Array.isArray(value)) return value.some((item) => foreign(item, guard, launcher));
   return object(value) && Object.entries(value).some(([key, item]) => key === 'command'
-    ? typeof item === 'string' && !item.includes(guard) && !(launcher && launches(item))
+    ? typeof item === 'string' && !item.includes(guard) && !(launcher && upstream(item))
     : foreign(item, guard, launcher));
 }
 
