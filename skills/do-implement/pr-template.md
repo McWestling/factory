@@ -31,7 +31,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
 
   Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
 - **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
-- **Leave out:** preamble, file lists, review history, follow-up lists, post-merge closeout steps, and private details (people's names, machine names, workspace ids).
+- **Leave out:** preamble, file lists, review history, follow-up lists, tracker closeout (moving the issue, its completion comment; PR steps still go under **What you need to do**), and private details (people's names, machine names, workspace ids).
 
 ## Pick a form
 
@@ -90,6 +90,10 @@ Add `👉 **Needs you:**` second if the reviewer must decide or act. Drop `## Li
 ## Links
 
 - [<ABC-123>: the issue](<issue URL>)
+
+## What you need to do
+
+<Steps as in the full form, or the one no-steps line.>
 ```
 
 ## Full form
@@ -118,7 +122,7 @@ Example of **Needs you** with choices:
 
 Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wide blast radius, `❌` when checks fail, and `✅` otherwise):
 
-```markdown
+````markdown
 <✅, ⚠️ or ❌> **<Verdict, such as "Ready for review.">**
 
 👉 **Needs you:**
@@ -174,24 +178,45 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 
 ## What you need to do
 
-<Only when a person must act. Open with "Merging changes nothing that's running." when that's true.>
+<Open with "Merging changes nothing that's running." when that's true.>
 
 👉 **Before merge**
 
-- [ ] <step>
+- [ ] **You run it:** <step>
 
 👉 **After merge**
 
-- [ ] <step>
+- [ ] **Closeout runs it:** <step>
+
+  ```sh
+  <exact command>
+  ```
+
+  Pass: <what a pass looks like.>
 
 👉 **After pulling**
 
-- [ ] <step>
+- [ ] **You run it:** <step>
+````
+
+With no steps in any group, the section holds one line:
+
+```markdown
+## What you need to do
+
+Nothing to do before or after merge.
 ```
 
-Keep only the checkbox groups that have steps. Write each step so the maintainer can do it without working anything out:
+Every PR body has this section, in both forms. List every step, including the ones closeout runs, so the maintainer sees all that happens around the merge. Keep only the checkbox groups that have steps.
 
-- **Something to paste:** under the checkbox, a fenced block with the exact command or prompt, then one line on what a pass looks like.
+Open each step with who runs it:
+
+- **Closeout runs it:** an **After merge** or **After pulling** step with an exact command and a `Pass:` line, which `do-closeout` runs after the merge. Git actions on the branch or worktree, manual checks, and steps on another machine aren't, even with a command.
+- **You run it:** every other step, including every **Before merge** step.
+
+Write each step so the maintainer can do it without working anything out:
+
+- **Something to paste:** under the checkbox, a fenced block with the exact command or prompt, then a `Pass:` line on what a pass looks like.
 - **Existing state:** point the step at an issue, branch or file that already exists. Never ask the maintainer to make a scratch one.
 - **Refresh first:** when the PR changes installed skills or a locally installed service, the first **After pulling** step is the repo's upkeep or reinstall command from its README, if it has one, with its pass line.
 - **Setup:** when the PR changes what a checkout needs (dependencies, generated files, local tools), an **After pulling** step runs `scripts/setup`, never the install commands it holds.
