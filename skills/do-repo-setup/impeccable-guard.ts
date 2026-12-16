@@ -4,7 +4,7 @@
 // Setup copies it into Factory's state dir; it reads the consent and copy records beside it, and imports nothing outside Node.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,27 +12,32 @@ const stateDir = dirname(dirname(import.meta.filename));
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 const object = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The paths an event touches: its files, then its working directory or workspace roots. */
-function paths(event: Record<string, any>) {
+/** The paths an event touches: its working directory and workspace roots, then its files. A tool event must name its files. */
+function paths(event: unknown) {
+  if (!object(event)) throw new Error('unreadable event');
   const input = object(event.tool_input) ? event.tool_input : {};
   const args = object(event.toolCall?.args) ? event.toolCall.args : {};
-  const files = [input.file_path, input.path, event.file_path, args.file_path, args.Path, args.TargetFile, args.path];
+  const files = [input.file_path, input.path, event.file_path, args.file_path, args.Path, args.TargetFile, args.path].filter((file) => file !== undefined);
   // Codex's apply_patch names its files inside the patch.
   if (typeof input.command === 'string') files.push(...input.command.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm).map((match) => match[1] ?? match[2]));
-  const roots = [event.workspacePaths, event.workspace_roots].find(Array.isArray) ?? [];
-  const base = typeof event.cwd === 'string' ? [event.cwd] : roots.length ? roots : [process.cwd()];
+  if (('tool_input' in event || 'toolCall' in event || 'tool_name' in event) && !files.length) throw new Error('edit names no files');
+  const base = [...(event.cwd === undefined ? [] : [event.cwd]), ...[event.workspacePaths, event.workspace_roots].filter(Array.isArray).flat()];
+  if (!base.length) throw new Error('no working directory');
   const at = (path: unknown) => {
     if (typeof path !== 'string' || !path) throw new Error('unreadable path');
     return path.startsWith('file://') ? fileURLToPath(path) : path;
   };
   const cwd = at(base[0]);
-  return [...base.map(at), ...files.filter((file) => file !== undefined).map((file) => resolve(cwd, at(file)))];
+  return [...base.map(at), ...files.map((file) => resolve(cwd, at(file)))];
 }
 
 /** The worktree and canonical Git common directory holding a path, read with no inherited Git environment. */
 function clone(path: string) {
+  // Resolve links first, so a link in an approved clone can't stand in for a file elsewhere; a dangling link throws.
   let dir = path;
-  while (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) dir = dirname(dir);
+  while (!lstatSync(dir, { throwIfNoEntry: false })) dir = dirname(dir);
+  dir = realpathSync(dir);
+  if (!statSync(dir).isDirectory()) dir = dirname(dir);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
   const out = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { env, encoding: 'utf8' });
   const [top, common] = out.status === 0 ? out.stdout.split('\n') : [];

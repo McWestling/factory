@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -113,6 +113,20 @@ test('the guard runs nothing outside an approved clone with a valid config, or w
   silent('no repo at all', home, join(home, 'notes.css'));
   silent('a file in another repo', dir, join(home, 'unrelated/page.css'));
   silent('a missing config', repo(home, 'bare', null));
+  symlinkSync(join(home, 'unrelated/page.css'), join(dir, 'linked.css'));
+  silent('a link in the clone to a file in another repo', dir, join(dir, 'linked.css'));
+  symlinkSync(join(home, 'gone.css'), join(dir, 'dangling.css'));
+  silent('a dangling link', dir, join(dir, 'dangling.css'));
+
+  const quiet = (label: string, payload: unknown) => {
+    const fired = fire(home, 'claude', payload as object, dir);
+    assert.deepEqual([fired.invoked, fired.status], [null, 0], label);
+  };
+  quiet('an empty event, even from inside the clone', {});
+  quiet('an event that is not an object', []);
+  quiet('a workspace root in another repo', { hook_event_name: 'Stop', cwd: dir, workspace_roots: [join(home, 'unrelated')] });
+  quiet('an edit that names no files', { hook_event_name: 'PostToolUse', cwd: dir, tool_name: 'apply_patch', tool_input: { command: 'garbled' } });
+  assert.ok(fire(home, 'claude', { hook_event_name: 'Stop', cwd: dir }).invoked, 'a Stop event in the clone runs');
 
   const config = join(dir, '.impeccable/config.json');
   const local = join(dir, '.impeccable/config.local.json');
@@ -200,4 +214,17 @@ test('an app that already runs Impeccable unguarded, or whose manifest is unread
 
   writeFileSync(join(home, '.gemini/config/hooks.json'), JSON.stringify({ impeccable: { Stop: [{ type: 'command', command: '"../skills/impeccable/scripts/impeccable" hook' }] } }));
   assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\./, 'an enabled one is');
+
+  // A person's own command added to Factory's entry survives a refresh.
+  const added = manifest(home, '.gemini/config/hooks.json');
+  writeFileSync(join(home, '.gemini/config/hooks.json'), JSON.stringify({ impeccable: { ...added.impeccable ?? {}, Stop: [{ type: 'command', command: 'say done' }] } }));
+  const before = readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8');
+  assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\. .* has an "impeccable" entry with commands Factory didn't write/);
+  assert.equal(readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8'), before);
+
+  // Impeccable on the PATH counts as unguarded too.
+  const bare = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"impeccable hook"}]}]}}';
+  writeFileSync(join(home, '.claude/settings.json'), bare);
+  assert.match(refresh(deps)[0]!.line, /^impeccable hooks \(claude\): conflict\./);
+  assert.equal(readFileSync(join(home, '.claude/settings.json'), 'utf8'), bare);
 });

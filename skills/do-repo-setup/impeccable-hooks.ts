@@ -64,10 +64,16 @@ function app(deps: HookDeps, name: string) {
 
 /** Whether a manifest part runs Impeccable's launcher, counting only enabled entries and skipping Factory's own. */
 function unguarded(value: unknown, guard: string): boolean {
-  if (typeof value === 'string') return value.includes('skills/impeccable/scripts/impeccable') && !value.includes(guard);
+  if (typeof value === 'string') return (value.includes('skills/impeccable/scripts/impeccable') || /(?:^|[\s/'"])impeccable['"]?\s+hook\b/.test(value)) && !value.includes(guard);
   if (Array.isArray(value)) return value.some((item) => unguarded(item, guard));
   if (!object(value) || value.enabled === false) return false;
   return Object.values(value).some((item) => unguarded(item, guard));
+}
+
+/** Whether a manifest part holds a hook command Factory didn't write. */
+function foreign(value: unknown, guard: string): boolean {
+  if (Array.isArray(value)) return value.some((item) => foreign(item, guard));
+  return object(value) && Object.entries(value).some(([key, item]) => key === 'command' ? typeof item === 'string' && !item.includes(guard) : foreign(item, guard));
 }
 
 /** A Claude or Codex hooks table with Factory's earlier entries taken out. */
@@ -99,6 +105,9 @@ function register(deps: HookDeps, name: string): Result {
     const guard = paths(deps).guard;
     if (unguarded(hooks ? file.hooks : file, guard)) {
       return { ok: false, line: line(`conflict. ${where} already runs Impeccable without Factory's clone check, so Factory left it untouched. Remove those Impeccable entries by hand, then rerun ${deps.rerun}.`) };
+    }
+    if (named && object(file[NAME]) && file[NAME].enabled !== false && foreign(file[NAME], guard)) {
+      return { ok: false, line: line(`conflict. ${where} has an "${NAME}" entry with commands Factory didn't write, so Factory left it untouched. Move those commands to another entry, then rerun ${deps.rerun}.`) };
     }
     if (hooks) {
       const kept = withoutFactory(file.hooks ?? {}, guard);
