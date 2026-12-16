@@ -10,8 +10,12 @@ opened to ready. This script does all of that except starting the review.
 
 ## Turning it on
 
-Nothing installs autopilot for you yet. Its two files are in
-[`packages/verifier/`](../packages/verifier); copy them by hand.
+Run [do-repo-setup](../skills/do-repo-setup/SKILL.md) and choose Autopilot.
+Setup records the review rule in the repo's `AGENTS.md`. Merging stays manual
+unless you separately enable [low-risk merges](#optional-low-risk-merges).
+Rerun setup after the workflows land to apply any deferred settings.
+
+For manual installation, use the files in [`packages/verifier/`](../packages/verifier).
 
 1. Install [Factory Verifier](../packages/verifier/README.md) in the repo first.
    Autopilot waits on its `verifier` check.

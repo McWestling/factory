@@ -26,7 +26,13 @@ This folder also holds [agent PR autopilot](../../docs/autopilot.md), a
 workflow that marks an agent's draft PR ready once its checks and review pass,
 and returns it to draft when that stops being true. Repos can opt into automatic
 squash merges of low-risk PRs.
-Nothing installs Verifier for you yet: copy `factory-verifier` to the consuming
+Run [do-repo-setup](../../skills/do-repo-setup/SKILL.md) in the consuming repo.
+It fetches the script and workflow from the same Factory main commit via GitHub,
+installs the hook and offers GitHub settings. Rerun setup to refresh the copies.
+Add real build and integration checks to `.factory/verifier.toml`. The starter
+verifies nothing. The hosted workflow expects a default branch named `main`.
+
+For manual installation, copy `factory-verifier` to the consuming
 repo's `scripts/factory-verifier`, keeping it executable. The committed copy is
 the version pin.
 
@@ -34,8 +40,8 @@ the version pin.
 
 Copy `factory-verifier.yml` to
 `.github/workflows/factory-verifier.yml` in a consuming repo. It expects
-`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Installation
-and ruleset configuration are separate work; this repo does not run the workflow.
+`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Factory itself
+does not run this workflow.
 
 Give the consuming repo's default branch a ruleset that requires the `verifier`
 check, without requiring branches to be up to date. Checks run against the merge
