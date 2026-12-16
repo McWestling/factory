@@ -141,7 +141,7 @@ We built three pieces to connect tools we already use.
 
 **What we built**
 
-- [Skills](https://github.com/mcwestling/factory#skills) give an agent written instructions for each step. You can use them on their own. Setup also installs a pinned version of [Impeccable](https://github.com/pbakaus/impeccable), a design skill, for each agent.
+- [Skills](https://github.com/mcwestling/factory#skills) give an agent written instructions for each step. You can use them on their own. Setup also installs a pinned version of [Impeccable](https://github.com/pbakaus/impeccable), a design skill, for each agent. If you approve a clone, Impeccable also gives the agent design feedback on its UI edits, in every worktree of that clone and nowhere else.
 - [Hopper](https://github.com/mcwestling/factory/tree/main/packages/hopper#readme) starts an agent in its own Orca workspace when a Linear task is ready. A hosted service keeps the queue of tasks, and a small macOS app on the machine that runs Orca takes the next one. It picks each launch's model by how much of each subscription is left and which resets soonest. It saves its strongest model for deep work that a quick check says needs it.
 - [Verifier](https://github.com/mcwestling/factory/tree/main/packages/verifier#readme) runs the product's checks. Factory’s repo setup installs Verifier and offers Autopilot, which marks a pull request ready when checks and review pass and there are no conflicts. Teams can also let it merge low-risk changes.
 

@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from '../hopper/runner/runner.ts';
 import { lastLine, outsideRunner, readJson, runnerPid, updateRunner, withLock, type Result, type UpkeepDeps } from '../hopper/upkeep.ts';
+import { hookDeps, refresh } from '../../skills/do-repo-setup/impeccable-hooks.ts';
 import { impeccable, local } from '../../skills/do-repo-setup/impeccable.ts';
 import { events, output, readRoots } from './read-roots.ts';
 
@@ -617,7 +618,8 @@ if (process.argv[1] === import.meta.filename) {
     exec,
     rpc,
     keychain,
-    impeccable: (agents, adopt) => impeccable(local('npm run setup', adopt), agents),
+    // After installing, refresh the clone-gated hooks so a newly configured app joins clones already approved.
+    impeccable: async (agents, adopt) => [...await impeccable(local('npm run setup', adopt), agents), ...refresh(hookDeps('npm run setup'))],
     ask: process.stdin.isTTY ? ask : null,
     interact: (file, args) => new Promise((done) => {
       spawn(file, args, { stdio: 'inherit' }).on('error', () => done(false)).on('close', (code) => done(code === 0));
