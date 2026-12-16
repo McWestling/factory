@@ -43,8 +43,8 @@ active hook as described in [repo setup](../../skills/do-repo-setup/SKILL.md#9-f
 
 Copy `factory-verifier.yml` to
 `.github/workflows/factory-verifier.yml` in a consuming repo. It expects
-`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Factory itself
-does not run this workflow.
+`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Factory runs
+its own installed copy.
 
 Give the consuming repo's default branch a ruleset that requires the `verifier`
 check, without requiring branches to be up to date. Checks run against the merge

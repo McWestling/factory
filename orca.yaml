@@ -1,2 +1,2 @@
 scripts:
-  setup: ./scripts/setup
+  setup: ./scripts/setup && ./scripts/factory-verifier install-hook
