@@ -11,8 +11,11 @@ if sys.version_info < (3, 11):
 
 import fcntl
 import argparse
+import hashlib
+import http.client
 import json
 import os
+import platform
 import tempfile
 from datetime import datetime, timezone
 from collections import deque
@@ -168,6 +171,205 @@ def write_evidence(path, passed):
             os.unlink(temporary)
 
 
+# Impeccable's native engine, paired with Impeccable skill 4.13.16. Digests are the
+# reviewed skill/scripts/engine-checksums.txt at skill-v4.13.16; no local skill is used.
+IMPECCABLE_ENGINE = "0.1.51"
+IMPECCABLE_URL = "https://github.com/pbakaus/impeccable/releases/download/engine-v{version}/{asset}"
+IMPECCABLE_SHA256 = {
+    "impeccable-darwin-arm64": "4259718ccdbf4152b70dc0fada0e7242479046fc579e5fb3f8f7841db373e1f4",
+    "impeccable-darwin-x64": "a40aac34a2b8bdfc213b93278bd2301a891729c3514c6f35ab03d855ec505ef2",
+    "impeccable-linux-arm64": "7e46fd579493d0c9c99af8b86c8efde4dacd423d88597fa4db18847a5bf39177",
+    "impeccable-linux-x64": "0354725e3ddf16801514decb27d0a21d41c2451b524608065f07689cfa57c3d8",
+}
+IMPECCABLE_CONFIG = ".impeccable/config.json"
+# The engine's own UI file rules (detect --changed in engine 0.1.51).
+UI_EXTENSIONS = [".html", ".htm", ".css", ".scss", ".sass", ".less", ".jsx", ".tsx", ".js",
+                 ".ts", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".blade.php"]
+SKIPPED_DIRS = {"node_modules", "dist", "build", "__pycache__"}
+HIDDEN_SOURCE_DIRS = {".vitepress", ".vuepress", ".storybook"}
+GENERATED_PATH = re.compile(
+    r"(?i)(?:\.generated\.[a-z]+$|\.d\.ts$|\.min\.[a-z]+$|/(?:node_modules|generated|dist|build"
+    r"|out|\.next|\.cache|coverage|\.impeccable)/|[^/]+\.lock(?:\.json)?$)")
+
+
+def merge_base(root, commit):
+    result = subprocess.run(["git", "merge-base", "origin/main", commit], cwd=root,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError("missing history: no merge base with origin/main; "
+                         "run git fetch origin main (unshallow if needed)")
+    return result.stdout.strip()
+
+
+def impeccable_detector(root, folder=Path()):
+    """A folder's shared detector settings, or None when it has no Impeccable config."""
+    name = (folder / IMPECCABLE_CONFIG).as_posix()
+    path = root / name
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise ValueError(f"invalid {name}: {error}") from error
+    detector = data.get("detector", {}) if isinstance(data, dict) else None
+    if not isinstance(detector, dict) or not isinstance(detector.get("extensions", []), list):
+        raise ValueError(f"invalid {name}: expected an object whose detector "
+                         "is an object with an optional extensions array")
+    return detector
+
+
+def git_paths(root, *args):
+    # Bytes, not text mode: universal newlines would turn a \r in a file name into \n.
+    output = subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+    return os.fsdecode(output).split("\0")
+
+
+def changed_ui_files(root, base, detector):
+    extensions = list(UI_EXTENSIONS)
+    for entry in detector.get("extensions", []):
+        ext = entry.get("ext") if isinstance(entry, dict) else entry
+        if isinstance(ext, str) and ext.strip():
+            ext = ext.strip().lower()
+            extensions.append(ext if ext.startswith(".") else "." + ext)
+    # Base through the worktree: committed, staged, unstaged and nonignored untracked.
+    # Without rename detection a rename destination is an added path; deletions drop out below.
+    paths = (git_paths(root, "diff", "--name-only", "--no-renames", "-z", base, "--")
+             + git_paths(root, "ls-files", "-z", "--others", "--exclude-standard"))
+    selected = set()
+    for path in filter(None, paths):
+        *dirs, name = path.split("/")
+        if any(d in SKIPPED_DIRS or (d.startswith(".") and d not in HIDDEN_SOURCE_DIRS)
+               for d in dirs):
+            continue
+        lower = name.lower()
+        if (any(len(lower) > len(ext) and lower.endswith(ext) for ext in extensions)
+                and not GENERATED_PATH.search("/" + path) and (root / path).is_file()):
+            selected.add(path)
+    return sorted(selected)
+
+
+def engine_asset():
+    system = platform.system().lower()
+    arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}.get(
+        platform.machine().lower(), platform.machine())
+    return f"impeccable-{system}-{arch}"
+
+
+def impeccable_engine():
+    """Path to the pinned engine, verified against its reviewed digest on every use."""
+    asset = engine_asset()
+    expected = IMPECCABLE_SHA256.get(asset)
+    if not expected:
+        raise ValueError(f"engine unavailable: no pinned {asset} build")
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    path = cache / "factory/impeccable" / IMPECCABLE_ENGINE / asset
+    if path.exists():
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"engine corrupt: {path} does not match its pinned SHA-256; "
+                             "delete it to download again")
+        return path
+    url = IMPECCABLE_URL.format(version=IMPECCABLE_ENGINE, asset=asset)
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            data = response.read()
+    except (OSError, http.client.HTTPException) as error:
+        raise ValueError(f"engine unavailable: download failed: {url}: {error}") from None
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError(f"engine corrupt: download from {url} does not match its pinned SHA-256")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+            output.write(data)
+        os.chmod(output.name, 0o755)
+        os.replace(output.name, path)
+    except OSError as error:
+        raise ValueError(f"engine unavailable: can't save it to {path.parent}: {error}") from None
+    return path
+
+
+def impeccable_scan(root, detector, paths, engine):
+    """Run the engine from a scan root that mirrors the repo through symlinks, minus
+    private overrides (config.local.json), hook settings and critique ignores."""
+    # The engine reads the nearest .impeccable above each file, so every folder from the
+    # root down to one is real and its .impeccable is sanitized; the rest are symlinks.
+    real = {Path()}
+    for path in paths:
+        for parent in Path(path).parents:
+            if (root / parent / ".impeccable").is_dir():
+                real.update([parent, *parent.parents])
+    with tempfile.TemporaryDirectory(prefix="factory-impeccable-") as temporary:
+        scan = Path(temporary).resolve()
+        for folder in sorted(real):
+            (scan / folder).mkdir(exist_ok=True)
+            for entry in (root / folder).iterdir():
+                if folder / entry.name not in real and entry.name != ".impeccable" and not (
+                        folder == Path() and entry.name == ".git"):
+                    (scan / folder / entry.name).symlink_to(entry)
+            if not (root / folder / ".impeccable").is_dir():
+                continue
+            (scan / folder / ".impeccable").mkdir()
+            for entry in (root / folder / ".impeccable").iterdir():
+                if entry.name not in ("config.json", "config.local.json", "critique"):
+                    (scan / folder / ".impeccable" / entry.name).symlink_to(entry)
+            shared = detector if folder == Path() else impeccable_detector(root, folder)
+            if shared is not None:
+                (scan / folder / IMPECCABLE_CONFIG).write_text(
+                    json.dumps({"detector": shared}), encoding="utf-8")
+        # A .git marker stops the engine's config and design walk at the scan root.
+        (scan / ".git").mkdir()
+        try:
+            result = subprocess.run(
+                [str(engine), "detect", "--json", *[str(scan / p) for p in paths]],
+                cwd=scan, capture_output=True, text=True)
+        except OSError as error:
+            raise ValueError(f"engine unavailable: can't run {engine}: {error}") from None
+        try:
+            findings = json.loads(result.stdout) if result.stdout.strip() else []
+            if not isinstance(findings, list):
+                raise ValueError
+            lines = []
+            for finding in findings:
+                location = os.path.relpath(finding.get("file", ""), scan)
+                lines.append(f"  {'advisory' if finding.get('advisory') else 'primary'} "
+                             f"{finding.get('antipattern')} {location}:{finding.get('line')} "
+                             f"{finding.get('name')}: {finding.get('snippet')}")
+        except (ValueError, AttributeError, TypeError):
+            lines = [result.stdout]
+            if result.returncode in (0, 2):
+                result.returncode = 1
+    return result.returncode, lines, result.stderr
+
+
+def impeccable(root, passed):
+    """Scan changed UI files. Returns (proof to save or None, failed)."""
+    try:
+        detector = impeccable_detector(root)
+        if detector is None:
+            return None, False
+        base = merge_base(root, "HEAD")
+        proof = f"impeccable:{base}"
+        if proof in passed:
+            print("SKIP impeccable (already passed)", flush=True)
+            return None, False
+        paths = changed_ui_files(root, base, detector)
+        if not paths:
+            print("SKIP impeccable (no changed UI files)", flush=True)
+            return proof, False
+        status, lines, errors = impeccable_scan(root, detector, paths, impeccable_engine())
+    except (OSError, ValueError) as error:
+        print(f"FAIL impeccable: {error}", flush=True)
+        return None, True
+    if status == 0:
+        print("PASS impeccable", *lines, sep="\n", flush=True)
+        return proof, False
+    if status == 2:
+        print("FAIL impeccable: primary findings", *lines, sep="\n", flush=True)
+    else:
+        print(f"FAIL impeccable: scan incomplete (engine exit {status})", *lines,
+              *deque(errors.splitlines(), maxlen=20), sep="\n", flush=True)
+    return None, True
+
+
 def preflight(root, checks):
     install_hook(root)
     head = git_output(root, "rev-parse", "HEAD")
@@ -205,6 +407,14 @@ def preflight(root, checks):
         if clean:
             write_evidence(record, passed)
             wrote = True
+    # Impeccable proof is keyed by tree and merge base: the same tree on a new base reruns it.
+    proof, impeccable_failed = impeccable(root, passed)
+    failed |= impeccable_failed
+    clean = clean and unchanged()
+    if proof and clean:
+        passed.append(proof)
+        write_evidence(record, passed)
+        wrote = True
     if not (clean and unchanged()):
         # Earlier checks may have saved partial proof before a later check dirtied HEAD.
         if wrote:
@@ -239,6 +449,9 @@ def pre_push(root):
     for update in refs:
         checks = read_checks(root, update["sha"])
         local = [name for name, check in checks.items() if check.get("local", True)]
+        if not subprocess.run(["git", "cat-file", "-e", f"{update['sha']}:{IMPECCABLE_CONFIG}"],
+                              cwd=root, stderr=subprocess.DEVNULL).returncode:
+            local.append(f"impeccable:{merge_base(root, update['sha'])}")
         if not local:
             continue
         tree = git_output(root, "rev-parse", f"{update['sha']}^{{tree}}")
@@ -437,10 +650,14 @@ def main():
     return 0
 
 
-if __name__ == "__main__":
+def cli():
     try:
         sys.exit(main())
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
     except (OSError, ValueError) as error:
         sys.exit(f"factory-verifier: {error}")
+
+
+if __name__ == "__main__":
+    cli()
