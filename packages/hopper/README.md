@@ -146,6 +146,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `refineRepo` | Optional `owner/name` planning repo for decision tickets, which launch `do-refine`. While it's unset, decision tickets wait in the queue. |
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
 | `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
+| `fixes` | Optional switch, off unless `true`. Let Hopper [fix draft PRs](#automated-fixes) when Autopilot reports a failed verifier or a merge conflict. |
 | `reviews` | Optional switch, off unless `true`. While on, each draft PR Hopper opened gets an [automated review](#automated-review) once its checks pass. Needs `reviewer`. |
 | `reviewer` | The `models` name that reviews those PRs, like `"GPT-6 Astra"`, unless the Fable check said yes for the issue. Its usage isn't checked. |
 | `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless the Picker says Fable is running out. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |
@@ -168,7 +169,7 @@ pin. Pins match without case or punctuation: exact match first, then a unique
 substring. Unknown or ambiguous pins fall back to the level's model with a thought
 in Linear. See the [issue format](../../docs/issue-format.md).
 
-Closeouts use the standard level, Refinement the deep one, and reviews the model that
+Closeouts use the standard level, Refinement the deep one, and reviews and fixes the model that
 built the PR. To change models,
 edit the file and run `settings import` again.
 
@@ -176,6 +177,18 @@ Cloud Inbox applies the three switches when a Runner claims: a switched-off kind
 keep Linear's "Queued" thought and run once it's back on. A job already claimed or
 launched carries on. A Runner older than the switches doesn't claim Refinement jobs,
 so decision tickets wait until it updates itself after the deploy.
+
+### Automated fixes
+
+With `fixes` on, Hopper can resume work on a draft PR a Runner opened.
+When Autopilot reports a failed verifier or a conflict with main, the Runner
+waits for an idle worktree. It starts `do-implement` in a new tab of the same
+Orca workspace, marked 🛠️, with the reason and instructions to merge the
+default branch first on conflict. It uses the original model if available,
+otherwise the standard level.
+
+Each head commit gets at most one [fix job](cloud-inbox/README.md#fix-jobs),
+even if the agent pushes nothing. A failed review alone stays with the maintainer.
 
 ### Automated review
 
@@ -315,7 +328,7 @@ a repeated thought; delivery is at least once.
 PR watches run every 45 seconds and survive restarts in
 `watching.json` under `${XDG_STATE_HOME:-~/.local/state}/factory/` (relative
 `XDG_STATE_HOME` is ignored). Cloud Inbox can recover this machine's open watches.
-Once the PR is linked the watch goes on quietly, so a [review](#automated-review) can start,
+Once the PR is linked the watch goes on quietly, so a [review](#automated-review) or [fix](#automated-fixes) can start,
 until the PR merges or closes; the menu bar stops counting it.
 It verifies PRs against the recorded repository and exact branch before
 the Runner posts the final PR response. This ends Linear's working state; it

@@ -32,7 +32,7 @@ const METADATA_TIMEOUT_MS = 5_000;
 // Without a token GitHub allows 60 requests an hour, and the Runner's stop clock is 10 minutes.
 const TOKENLESS_LIST_EVERY_MS = 5 * 60_000;
 /**
- * How often an opened PR is read from GitHub, three requests each time: while reviews are on and
+ * How often an opened PR is read from GitHub, three requests each time: while reviews or fixes are on and
  * there is a token, and otherwise.
  * ponytail: 90 requests an hour per open PR with a token, so about 55 open PRs reach its 5,000 an
  * hour; without one 6 of the 60. GitHub webhooks would replace the reads if a pool outgrows that.
@@ -123,9 +123,9 @@ type Delegation = { issue: string; creator: string | null };
 /** A merged-PR `Attachment` update: the issue, and the PR's URL, repo (`owner/name`) and head branch. */
 export type MergeEvent = { action: 'merged'; issueId: string; url: string; repo: string; branch: string };
 /** The kinds of job that follow a launch, on its machine. */
-type FollowUpKind = 'closeout' | 'review';
-/** A closeout's or review's outbox body: the launch job it follows, its issue, machine and PR URL. */
-type FollowUp = { launch: string; issue: string; machine: string; pr: string };
+type FollowUpKind = NonNullable<Task['kind']>;
+/** A follow-up's outbox body: the launch job it follows, its issue, machine and PR URL. */
+type FollowUp = { launch: string; issue: string; machine: string; pr: string; fixReason?: string };
 
 /**
  * `waiting`: a delegation notification is waiting for Linear's `created`. `covered`: the
@@ -139,7 +139,7 @@ export type WebhookResult = 'queued' | 'duplicate' | 'no-match' | 'own-session' 
  * `review` create that kind of job's session and then the job; their body is a `FollowUp`.
  * `delegation` does the same for an issue delegated without a session; its body is a `Delegation`.
  */
-type RowType = UpdateType | 'launch' | 'release' | 'closeout' | 'review' | 'delegation';
+type RowType = UpdateType | 'launch' | 'release' | FollowUpKind | 'delegation';
 
 /** Why a job operation was refused: no current claim, an ended session, no PR, or Linear failed. */
 type JobRefusal = Exclude<Refusal, 'no-settings'>;
@@ -178,7 +178,7 @@ type LaunchData = {
 const HEAD = 'NOT EXISTS (SELECT 1 FROM outbox p WHERE p.session_id = o.session_id AND p.id < o.id)';
 
 // A launch job whose PR is linked and, at its last read, still open.
-const OPENED = "(state = 'launched' AND kind NOT IN ('closeout', 'review') AND pull_request IS NOT NULL)";
+const OPENED = "(state = 'launched' AND kind NOT IN ('closeout', 'review', 'fix') AND pull_request IS NOT NULL)";
 
 /**
  * A job's id is its session id. Any machine may claim a new job; the claim records
@@ -227,10 +227,10 @@ export class JobQueue {
     this.#now = now;
     this.#schedule = schedule;
     this.#githubToken = githubToken;
-    // `machine` is the machine whose claim holds the job. A closeout or review job `closes` a
+    // `machine` is the machine whose claim holds the job. A follow-up job `closes` a
     // launch job, whose PR is `pull_request`. A launch job has its own there from when the PR is
     // linked until it merges or closes. `creator` is who delegated, for a session Cloud Inbox opened.
-    const added = { kind: "TEXT NOT NULL DEFAULT 'delegation'", closes: 'TEXT', pull_request: 'TEXT', creator: 'TEXT' };
+    const added = { kind: "TEXT NOT NULL DEFAULT 'delegation'", closes: 'TEXT', pull_request: 'TEXT', creator: 'TEXT', fix_reason: 'TEXT' };
     sql.exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, issue_id TEXT NOT NULL,
       state TEXT NOT NULL, lease_until INTEGER, updated_at INTEGER NOT NULL, claim_id TEXT, machine TEXT,
       launch_repo TEXT, launch_branch TEXT)`);
@@ -247,7 +247,7 @@ export class JobQueue {
     sql.exec('CREATE TABLE IF NOT EXISTS superseded (session_id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     // Launch jobs whose merge already queued a closeout, so it queues once.
     sql.exec('CREATE TABLE IF NOT EXISTS closeouts (launch_id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, at INTEGER NOT NULL)');
-    // Head commits that already queued a review, so each queues once.
+    // Head commits that already queued a review or fix, once per kind.
     sql.exec('CREATE TABLE IF NOT EXISTS reviews (head TEXT PRIMARY KEY, issue_id TEXT NOT NULL, at INTEGER NOT NULL)');
     // Delegation notifications already handled, so each starts one session at most.
     sql.exec('CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, at INTEGER NOT NULL)');
@@ -301,9 +301,9 @@ export class JobQueue {
     const now = this.#now();
     const seen = new Map(this.#sql.exec('SELECT name, snapshot, seen_at FROM machines').toArray()
       .map((row) => [String(row.name), row]));
-    // A closeout or review waits for its own machine, not the pool, so it isn't counted.
+    // A follow-up waits for its own machine, not the pool, so it isn't counted.
     const [waiting] = this.#sql.exec(`SELECT COUNT(DISTINCT issue_id) AS n FROM jobs
-      WHERE kind NOT IN ('closeout', 'review') AND (state = 'queued' OR (state = 'claimed' AND lease_until <= ?))`, now).toArray();
+      WHERE kind NOT IN ('closeout', 'review', 'fix') AND (state = 'queued' OR (state = 'claimed' AND lease_until <= ?))`, now).toArray();
     return {
       queueDepth: Number(waiting?.n ?? 0),
       machines: names.map((name) => {
@@ -437,7 +437,7 @@ export class JobQueue {
   #merged(event: MergeEvent): WebhookResult {
     const now = this.#now();
     const [launch] = this.#sql.exec(`SELECT id, machine, launch_repo, launch_branch FROM jobs
-      WHERE issue_id = ? AND state = 'launched' AND kind NOT IN ('closeout', 'review') AND id NOT IN (SELECT session_id FROM superseded)
+      WHERE issue_id = ? AND state = 'launched' AND kind NOT IN ('closeout', 'review', 'fix') AND id NOT IN (SELECT session_id FROM superseded)
       ORDER BY rowid DESC LIMIT 1`, event.issueId).toArray();
     // A refine launch has no evidence, so it never matches.
     if (!launch?.launch_repo || String(launch.launch_repo).toLowerCase() !== event.repo.toLowerCase()
@@ -452,10 +452,10 @@ export class JobQueue {
   }
 
   /**
-   * True for Linear's `created` webhook of a session Cloud Inbox made, for a closeout, a review or a
+   * True for Linear's `created` webhook of a session Cloud Inbox made, for a follow-up or a
    * delegation that came without one: a session with no human creator, on an issue that has a
-   * closeout, a recent review or delegation notification, or one still waiting. Linear may send it before, or without, the create's
-   * response, so a closeout, review or delegation still waiting on that create adopts the session.
+   * closeout, a recent review, fix or delegation notification, or one still waiting. Linear may send it before, or without, the create's
+   * response, so a follow-up or delegation still waiting on that create adopts the session.
    */
   #ownSession(event: AgentEvent, app: { appUserId: string; appName?: string }, kind: 'delegation' | 'refinement'): boolean {
     if (event.creatorId && event.creatorId !== app.appUserId) return false;
@@ -464,11 +464,11 @@ export class JobQueue {
     if (!this.#sql.exec(`SELECT 1 FROM closeouts WHERE issue_id = ?
       UNION ALL SELECT 1 FROM notifications WHERE issue_id = ? AND at > ?
       UNION ALL SELECT 1 FROM reviews WHERE issue_id = ? AND at > ?
-      UNION ALL SELECT 1 FROM outbox WHERE type IN ('delegation', 'review') AND json_extract(body, '$.issue') = ?`,
+      UNION ALL SELECT 1 FROM outbox WHERE type IN ('delegation', 'review', 'fix') AND json_extract(body, '$.issue') = ?`,
       issueId, issueId, now - OWN_SESSION_MS, issueId, now - OWN_SESSION_MS, issueId).toArray().length) return false;
     // A replay of a session already handled must not take another pending create.
     if (this.#sql.exec('SELECT 1 FROM seen WHERE session_id = ?', event.sessionId).toArray().length) return true;
-    const [pending] = this.#sql.exec(`SELECT id, type, body FROM outbox WHERE type IN ('closeout', 'review', 'delegation')
+    const [pending] = this.#sql.exec(`SELECT id, type, body FROM outbox WHERE type IN ('closeout', 'review', 'fix', 'delegation')
       AND json_extract(body, '$.issue') = ? ORDER BY id LIMIT 1`, issueId).toArray();
     // ponytail: a retry that created a second session before this webhook arrived leaves this one
     // empty, as does a human's `created` that took the waiting delegation while its create was in
@@ -493,7 +493,7 @@ export class JobQueue {
 
   /**
    * Claims the oldest waiting job of `kinds` new or last held by `machine`, with a fresh
-   * lease, or returns undefined. Only a Runner that asks for closeout, review or Refinement jobs gets
+   * lease, or returns undefined. Only a Runner that asks for closeout, review, fix or Refinement jobs gets
    * them, and only while the pool settings' switches allow them; withheld jobs keep waiting.
    * The job carries the settings it was filtered with. With none saved, nothing is handed out.
    * Every claim first keeps `machine`'s latest snapshot and when it arrived, which is how the
@@ -526,7 +526,7 @@ export class JobQueue {
 
   /**
    * Records a claim's outcome and queues a delegation's write-back: a launch's field changes,
-   * or clearing a failed job's delegate. A closeout or review has none. False unless it's the job's current claim, held by
+   * or clearing a failed job's delegate. A follow-up has none. False unless it's the job's current claim, held by
    * `machine`, and its lease hasn't expired.
    */
   async finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence): Promise<boolean> {
@@ -536,7 +536,7 @@ export class JobQueue {
        WHERE id = ? AND state = 'claimed' AND claim_id = ? AND machine = ? AND lease_until > ? RETURNING issue_id, kind`,
       outcome, now, launch?.repo ?? null, launch?.branch ?? null, id, claimId, machine, now).toArray();
     if (!row) return false;
-    if (row.kind === 'closeout' || row.kind === 'review') return true;
+    if (row.kind === 'closeout' || row.kind === 'review' || row.kind === 'fix') return true;
     this.#enqueue(id, outcome === 'launched' ? 'launch' : 'release', String(row.issue_id), now);
     this.#wake();
     return true;
@@ -568,8 +568,8 @@ export class JobQueue {
   async task(machine: string, id: string, claimId: string): Promise<Task | JobRefusal> {
     const issueId = this.#held(machine, id, claimId);
     if (!issueId) return 'not-claimed';
-    // A closeout's or review's launch is the job it `closes`, kept as long as it is.
-    const [job] = this.#sql.exec(`SELECT c.kind, c.creator, c.pull_request, l.launch_repo, l.launch_branch FROM jobs c
+    // A follow-up's launch is the job it `closes`, kept as long as it is.
+    const [job] = this.#sql.exec(`SELECT c.kind, c.creator, c.fix_reason, c.pull_request, l.launch_repo, l.launch_branch FROM jobs c
       LEFT JOIN jobs l ON l.id = c.closes WHERE c.id = ?`, id).toArray();
     const closeout = job?.kind === 'closeout';
     const data = await this.#read<TaskData>(closeout ? CLOSEOUT_TASK : TASK, { issue: issueId, session: id });
@@ -589,7 +589,7 @@ export class JobQueue {
       labels: (issue.labels?.nodes ?? []).flatMap((label) => typeof label.name === 'string' ? [label.name] : []),
     };
     const kind = job?.kind;
-    if (kind !== 'closeout' && kind !== 'review') return task;
+    if (kind !== 'closeout' && kind !== 'review' && kind !== 'fix') return task;
     const launch = job!.launch_repo && job!.launch_branch
       ? { repo: String(job!.launch_repo), branch: String(job!.launch_branch) } : undefined;
     if (issue.state.type === 'canceled') return { ...task, kind, launch, skip: 'canceled' };
@@ -597,8 +597,8 @@ export class JobQueue {
     const github = this.#github('task', id);
     const found = launch ? await this.#launchPullRequests(github, id, urls, launch, false) : [];
     const ready = ({ pr }: { pr: PullRequest }) => closeout ? pr.merged === true : pr.state === 'open' && pr.draft === true;
-    if (found.some(ready)) return { ...task, kind, launch };
-    // A review's PR may have moved on while the job waited.
+    if (found.some(ready)) return { ...task, kind, launch, ...(job?.fix_reason ? { fixReason: String(job.fix_reason) } : {}) };
+    // A draft PR may have moved on while the job waited.
     if (!closeout && found.length) return { ...task, kind, launch, skip: 'not-draft' };
     return { ...task, kind, launch, skip: github.unreadable ? 'unreadable' : 'unverified' };
   }
@@ -660,8 +660,8 @@ export class JobQueue {
 
   /**
    * A launch whose PR is linked: its session is over, so only GitHub is asked, at most once per
-   * `OPENED_EVERY_MS`. A PR seen merged or closed ends the watch. A read that finds the draft ready
-   * for review, while the Runner reports the worktree `idle`, queues a review once per head commit.
+   * `OPENED_EVERY_MS`. A PR seen merged or closed ends the watch. An idle draft can queue one
+   * fix and one review per head commit.
    */
   async #watchOpened(machine: string, id: string, claimId: string, issue: string, pr: string, launch: LaunchEvidence,
     idle: boolean): Promise<Watch | JobRefusal> {
@@ -669,7 +669,7 @@ export class JobQueue {
     const { settings } = this.#savedSettings();
     const last = this.#heads.get(id);
     const answer = (head?: Head): Watch => ({ sessionStatus: 'complete', pullRequests: [pr], opened: true, ...(head && { head }) });
-    const every = settings?.reviews && this.#githubToken ? OPENED_EVERY_MS : OPENED_SLOW_MS;
+    const every = (settings?.reviews || settings?.fixes) && this.#githubToken ? OPENED_EVERY_MS : OPENED_SLOW_MS;
     if (last && this.#now() - last.at < every) return answer(last.head);
     this.#heads.set(id, { ...last, at: this.#now() });
 
@@ -681,7 +681,7 @@ export class JobQueue {
       // The run, not the check: a fine-grained token can't read checks in a private repo.
       github.get(`${launch.repo}/actions/workflows/${VERIFIER_WORKFLOW}/runs?head_sha=${sha}&event=pull_request&per_page=1`),
       github.get(`${launch.repo}/commits/${sha}/status?per_page=100`),
-    ]) as [{ workflow_runs?: { status?: string; conclusion?: string | null }[] } | undefined, { statuses?: { context?: string }[] } | undefined] : [];
+    ]) as [{ workflow_runs?: { status?: string; conclusion?: string | null }[] } | undefined, { statuses?: { context?: string; state?: string; description?: string | null }[] } | undefined] : [];
 
     // No await from here on. A newer delegation may have landed during the reads.
     if (this.#held(machine, id, claimId) !== issue || this.#superseded(id)) return 'not-claimed';
@@ -697,20 +697,30 @@ export class JobQueue {
     if (found) this.#sql.exec('UPDATE jobs SET updated_at = ? WHERE id = ?', now, id);
     if (!sha || !runs?.workflow_runs || !commit?.statuses) return answer(last?.head);
     const run = runs.workflow_runs[0];
+    const status = commit.statuses.find(({ context }) => context === 'autopilot');
     const head: Head = {
+      ...(status?.state && { autopilot: { state: status.state, description: status.description ?? null } }),
       sha,
       draft: found!.pr.draft === true,
       verifier: !run ? 'none' : run.status !== 'completed' ? 'pending' : run.conclusion === 'success' ? 'success' : 'failure',
       reviewed: commit.statuses.some(({ context }) => context === 'review'),
     };
     this.#heads.set(id, { at: now, head });
-    if (settings?.reviews && idle && head.draft && head.verifier === 'success' && !head.reviewed
-      && this.#sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING head',
-        sha, issue, now).toArray().length) {
-      const review: FollowUp = { launch: id, issue, machine, pr };
-      this.#enqueue(`review:${sha}`, 'review', JSON.stringify(review), now);
+    if (!idle || !head.draft) return answer(head);
+    const reason = head.autopilot?.description;
+    // Only pass Autopilot’s known failure reasons into an agent prompt.
+    const fix = settings?.fixes && head.autopilot?.state === 'failure' && reason
+      && /^needs fix: (verifier|review|conflicts with main)(, (verifier|review|conflicts with main))*$/.test(reason)
+      && /verifier|conflicts with main/.test(reason);
+    const kind = fix ? 'fix' : settings?.reviews && head.verifier === 'success' && !head.reviewed ? 'review' : undefined;
+    // Keep existing review keys and give fixes their own namespace on the same head.
+    const key = fix ? `fix:${sha}` : sha;
+    if (kind && this.#sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING head',
+      key, issue, now).toArray().length) {
+      const followUp: FollowUp = { launch: id, issue, machine, pr, ...(fix && { fixReason: reason }) };
+      this.#enqueue(`${kind}:${sha}`, kind, JSON.stringify(followUp), now);
       this.#wake();
-      log({ event: 'review', session: id, outcome: 'queued' });
+      log({ event: kind, session: id, outcome: 'queued' });
     }
     return answer(head);
   }
@@ -904,16 +914,16 @@ export class JobQueue {
 
   /**
    * Drops expired history, including activities Linear has refused for the whole window, and
-   * ends closeouts and reviews no machine claimed in that window. True if it ended any.
+   * ends follow-ups no machine claimed in that window. True if it ended any.
    */
   #expire(now: number): boolean {
     // Remove stopped claims before pruning the markers that prevent requeueing.
     this.#sql.exec(`DELETE FROM jobs WHERE state = 'claimed' AND lease_until <= ?
       AND id IN (SELECT session_id FROM ended)`, now);
-    // A launch stays while a closeout or review of it is in the window, so its task can still name the launch.
+    // A launch stays while a follow-up of it is in the window, so its task can still name the launch.
     this.#sql.exec(`DELETE FROM jobs WHERE state IN ('launched', 'failed') AND updated_at <= ?
       AND id NOT IN (SELECT closes FROM jobs WHERE closes IS NOT NULL AND updated_at > ?)`, now - HISTORY_MS, now - HISTORY_MS);
-    const unclaimed = this.#sql.exec("DELETE FROM jobs WHERE kind IN ('closeout', 'review') AND state = 'queued' AND updated_at <= ? RETURNING id, kind",
+    const unclaimed = this.#sql.exec("DELETE FROM jobs WHERE kind IN ('closeout', 'review', 'fix') AND state = 'queued' AND updated_at <= ? RETURNING id, kind",
       now - HISTORY_MS).toArray();
     for (const { id, kind } of unclaimed) this.#end(String(id), MESSAGES.expired(String(kind)), now);
     this.#sql.exec('DELETE FROM seen WHERE at <= ?', now - HISTORY_MS);
@@ -950,7 +960,7 @@ export class JobQueue {
     for (const { id, issue_id, kind } of waiting) {
       if (issues.has(issue_id)) {
         this.#sql.exec('DELETE FROM jobs WHERE id = ?', String(id));
-        this.#end(String(id), kind === 'review' ? MESSAGES.newer : MESSAGES.replaced, now);
+        this.#end(String(id), kind === 'review' || kind === 'fix' ? MESSAGES.newer : MESSAGES.replaced, now);
         replaced = true;
       } else {
         issues.add(issue_id);
@@ -968,7 +978,7 @@ export class JobQueue {
       if (!this.#sql.exec('SELECT 1 FROM outbox WHERE id = ?', id).toArray().length) return true;
       if (type === 'launch') return await this.#launch(token, id, body, sessionId);
       if (type === 'release') return await this.#release(token, id, body, sessionId);
-      if (type === 'closeout' || type === 'review') return await this.#followUp(token, type, body);
+      if (type === 'closeout' || type === 'review' || type === 'fix') return await this.#followUp(token, type, body);
       if (type === 'delegation') return await this.#delegation(token, id, body);
       const data = await this.#linear<{ agentActivityCreate?: { success?: boolean } }>(token, ACTIVITY,
         { input: { agentSessionId: sessionId, content: { type, body } } });
@@ -1023,7 +1033,7 @@ export class JobQueue {
   }
 
   /**
-   * Creates a closeout's or review's session on the issue, then queues the job pinned to the launch's
+   * Creates a follow-up's session on the issue, then queues the job pinned to the launch's
    * machine, with the session id as its id. Dropped once a newer delegation supersedes the
    * launch, so it never replaces a waiting delegation.
    */
@@ -1095,16 +1105,16 @@ export class JobQueue {
   }
 
   /**
-   * Queues the closeout or review job for its new session, unless the session was already handled
+   * Queues the follow-up job for its new session, unless the session was already handled
    * (adopted from Linear's webhook) or a newer delegation superseded the launch meanwhile.
    */
-  #queueFollowUp(session: string, kind: FollowUpKind, { launch, issue, machine, pr }: FollowUp, now: number) {
+  #queueFollowUp(session: string, kind: FollowUpKind, { launch, issue, machine, pr, fixReason }: FollowUp, now: number) {
     // Marked seen, so a later `created` webhook for it is a duplicate.
     if (!this.#sql.exec('INSERT INTO seen (session_id, at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING session_id',
       session, now).toArray().length) return;
     if (this.#superseded(launch)) return this.#end(session, MESSAGES.replaced, now);
-    this.#sql.exec(`INSERT INTO jobs (id, issue_id, state, updated_at, machine, kind, closes, pull_request)
-      VALUES (?, ?, 'queued', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, session, issue, now, machine, kind, launch, pr);
+    this.#sql.exec(`INSERT INTO jobs (id, issue_id, state, updated_at, machine, kind, closes, pull_request, fix_reason)
+      VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, session, issue, now, machine, kind, launch, pr, fixReason ?? null);
   }
 
   #superseded(sessionId: string): boolean {

@@ -7,7 +7,7 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 8;
+export const CONTRACT_VERSION = 9;
 
 /**
  * Why Cloud Inbox refused a Runner request, sent as JSON `{error: <name>}` with this status.
@@ -34,10 +34,10 @@ export const LIVE_STATUSES: readonly string[] = ['pending', 'active', 'awaitingI
  * `delegation` jobs come from Linear's `created` event, or from its delegation notification when
  * no `created` comes with it; one on an issue with a `wayfinder:` label is a `refinement` job.
  * Cloud Inbox queues a `closeout` job itself when a launch's PR merges, and a `review` job when
- * a launch's draft PR is ready for one.
+ * a launch's draft PR is ready for one. A `fix` job resumes work after an Autopilot failure.
  */
-export type JobKind = 'delegation' | 'closeout' | 'refinement' | 'review';
-export const JOB_KINDS: readonly JobKind[] = ['delegation', 'closeout', 'refinement', 'review'];
+export type JobKind = 'delegation' | 'closeout' | 'refinement' | 'review' | 'fix';
+export const JOB_KINDS: readonly JobKind[] = ['delegation', 'closeout', 'refinement', 'review', 'fix'];
 
 /** A GitHub pull request URL, the only kind a watch reports or a link adds. */
 export const PULL_REQUEST = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+(?:[/?#]|$)/;
@@ -47,13 +47,15 @@ export type UpdateType = 'thought' | 'response' | 'error';
 
 /** What the Runner checks before launch. */
 export type Task = {
-  /** Set only for a closeout or review job, with the launch whose PR it works on and, when there is nothing to do, why. */
-  kind?: 'closeout' | 'review';
+  /** Autopilot description for a fix. */
+  fixReason?: string;
+  /** Follow-ups identify the original launch. */
+  kind?: 'closeout' | 'review' | 'fix';
   launch?: LaunchEvidence;
   /**
    * `canceled`: the issue was canceled. `unreadable`: no attached PR is the launch's, merged, and
    * GitHub refused one for a token problem. `unverified`: no attached PR is the launch's, merged.
-   * For a review, `unreadable` and `unverified` mean its PR couldn't be read or isn't the launch's,
+   * For a review or fix, `unreadable` and `unverified` mean its PR couldn't be read or isn't the launch's,
    * and `not-draft` that the PR was merged, closed or marked ready for review.
    */
   skip?: 'canceled' | 'unreadable' | 'unverified' | 'not-draft';
@@ -79,6 +81,7 @@ export type Head = {
   verifier: 'success' | 'pending' | 'failure' | 'none';
   /** The commit has a `review` commit status, whatever its state. */
   reviewed: boolean;
+  autopilot?: { state: string; description: string | null };
 };
 
 /**

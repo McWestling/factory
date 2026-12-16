@@ -107,3 +107,9 @@ test('a model with a blank name is refused', () => {
   assert.throws(() => parseSettings({ ...valid, models: { ...valid.models, ' ': { agent: 'claude', model: 'x' } } }),
     (error: SettingsError) => error.key === 'models');
 });
+
+test('fixes require explicit opt-in independently of reviews', () => {
+  assert.equal(kindAllowed(parseSettings(valid), 'fix'), false);
+  assert.equal(kindAllowed(parseSettings({ ...valid, fixes: true }), 'fix'), true);
+  assert.throws(() => parseSettings({ ...valid, fixes: 'on' }), /fixes/);
+});

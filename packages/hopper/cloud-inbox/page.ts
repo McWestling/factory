@@ -172,10 +172,11 @@ function modelRows(form: URLSearchParams) {
 const KINDS = [
   ['closeouts', 'Closeouts', 'Finish an issue after its PR merges. While off, closeout jobs wait in the queue.'],
   ['refinement', 'Refinement', 'Run <code>do-refine</code> for delegated decision tickets. While off, or with no planning repo, they wait.'],
+  ['fixes', 'Fixes', 'Run <code>do-implement</code> on draft PRs Hopper opened when Autopilot reports a failed verifier or a conflict with main.'],
   ['reviews', 'Reviews', 'Run <code>do-review</code> on each draft PR Hopper opened once its checks pass. Needs a reviewer.'],
 ] as const;
-/** Reviews are off until set; the other kinds are on. */
-const kindOn = (settings: Partial<PoolSettings>, key: typeof KINDS[number][0]) => key === 'reviews' ? settings.reviews === true : settings[key] !== false;
+/** Reviews and fixes are off until set; the other kinds are on. */
+const kindOn = (settings: Partial<PoolSettings>, key: typeof KINDS[number][0]) => key === 'reviews' || key === 'fixes' ? settings[key] === true : settings[key] !== false;
 
 /** A select of model names after a blank first option, the posted one selected. */
 const modelSelect = (name: string, label: string, blank: string, names: string[], form: URLSearchParams, invalid: boolean, hint = '') =>
@@ -237,9 +238,9 @@ for (const ul of document.querySelectorAll('ul[data-level]')) {
 const SECTIONS: Record<string, Section> = {
   kinds: {
     title: 'Job kinds',
-    keys: ['closeouts', 'refinement', 'reviews', 'reviewer'],
-    summary: ({ closeouts, refinement, refineRepo, reviews, reviewer }) => `<dl><dt>Closeouts</dt><dd>${closeouts === false ? 'Off' : 'On'}</dd><dt>Refinement</dt><dd>${
-      refinement === false ? 'Off' : refineRepo ? 'On' : 'On, but waiting: no planning repo is set'}</dd><dt>Reviews</dt><dd>${
+    keys: ['closeouts', 'refinement', 'fixes', 'reviews', 'reviewer'],
+    summary: ({ closeouts, refinement, refineRepo, fixes, reviews, reviewer }) => `<dl><dt>Closeouts</dt><dd>${closeouts === false ? 'Off' : 'On'}</dd><dt>Refinement</dt><dd>${
+      refinement === false ? 'Off' : refineRepo ? 'On' : 'On, but waiting: no planning repo is set'}</dd><dt>Fixes</dt><dd>${fixes ? 'On' : 'Off'}</dd><dt>Reviews</dt><dd>${
       reviews === true ? 'On' : 'Off'}</dd><dt>Reviewer</dt><dd>${escape(reviewer ?? 'None')}</dd></dl>`,
     edit: {
       fields: (settings) => [...KINDS.filter(([key]) => kindOn(settings, key)).map(([key]) => [key, 'on'] as [string, string]), ['reviewer', settings.reviewer ?? '']],
