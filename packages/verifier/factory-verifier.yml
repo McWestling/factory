@@ -23,6 +23,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       after: ${{ steps.merge.outputs.after }}
@@ -77,6 +78,9 @@ jobs:
         check: ${{ fromJSON(needs.plan.outputs.checks) }}
     name: ${{ matrix.check }}
     runs-on: ubuntu-latest
+    # A job runs up to 6 hours by default; a frozen one would burn Actions minutes.
+    # 30 leaves room for slow repo checks (Piumosso's longest is about 6).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -94,6 +98,7 @@ jobs:
     needs: [plan, checks]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require successful checks
         env:
@@ -104,6 +109,7 @@ jobs:
     needs: [plan, checks]
     if: always() && (github.event_name == 'push' || needs.plan.outputs.after != '') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       checks: read

@@ -23,6 +23,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       after: ${{ steps.merge.outputs.after }}
@@ -52,13 +53,19 @@ jobs:
           import json
           import os
           import subprocess
+          import sys
 
           args = ["scripts/factory-verifier", "plan"]
           if os.environ["EVENT_NAME"] == "pull_request":
+              # Also runs the Impeccable design check on the PR's changed UI files when the
+              # repo has .impeccable/config.json. Its results print to the log; a failure fails this job.
               args += ["--base", os.environ["BASE_SHA"], "--head", os.environ["HEAD_SHA"]]
           else:
               args += ["--all"]
-          plan = json.loads(subprocess.check_output(args, text=True))
+          result = subprocess.run(args, stdout=subprocess.PIPE, text=True)
+          if result.returncode:
+              sys.exit(result.returncode)
+          plan = json.loads(result.stdout)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("checks=" + json.dumps(plan["checks"], separators=(",", ":")) + "\n")
 
@@ -71,6 +78,9 @@ jobs:
         check: ${{ fromJSON(needs.plan.outputs.checks) }}
     name: ${{ matrix.check }}
     runs-on: ubuntu-latest
+    # A job runs up to 6 hours by default; a frozen one would burn Actions minutes.
+    # 30 leaves room for slow repo checks (Piumosso's longest is about 6).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -88,6 +98,7 @@ jobs:
     needs: [plan, checks]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require successful checks
         env:
@@ -98,6 +109,7 @@ jobs:
     needs: [plan, checks]
     if: always() && (github.event_name == 'push' || needs.plan.outputs.after != '') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       checks: read

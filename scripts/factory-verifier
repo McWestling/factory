@@ -224,17 +224,19 @@ def git_paths(root, *args):
     return os.fsdecode(output).split("\0")
 
 
-def changed_ui_files(root, base, detector):
+def changed_ui_files(root, detector, diff, untracked=False):
     extensions = list(UI_EXTENSIONS)
     for entry in detector.get("extensions", []):
         ext = entry.get("ext") if isinstance(entry, dict) else entry
         if isinstance(ext, str) and ext.strip():
             ext = ext.strip().lower()
             extensions.append(ext if ext.startswith(".") else "." + ext)
-    # Base through the worktree: committed, staged, unstaged and nonignored untracked.
-    # Without rename detection a rename destination is an added path; deletions drop out below.
-    paths = (git_paths(root, "diff", "--name-only", "--no-renames", "-z", base, "--")
-             + git_paths(root, "ls-files", "-z", "--others", "--exclude-standard"))
+    # Preflight diffs the merge base through the worktree, plus nonignored untracked files;
+    # PR planning diffs base...head. Without rename detection a rename destination is an
+    # added path; deletions drop out below, since only files present in root are kept.
+    paths = git_paths(root, "diff", "--name-only", "--no-renames", "-z", diff, "--")
+    if untracked:
+        paths += git_paths(root, "ls-files", "-z", "--others", "--exclude-standard")
     selected = set()
     for path in filter(None, paths):
         *dirs, name = path.split("/")
@@ -340,34 +342,38 @@ def impeccable_scan(root, detector, paths, engine):
     return result.returncode, lines, result.stderr
 
 
-def impeccable(root, passed):
-    """Scan changed UI files. Returns (proof to save or None, failed)."""
+def impeccable(root, select, passed=(), out=sys.stdout):
+    """Scan the changed UI files select(detector) returns, if root has the config.
+    Returns (proof to save or None, failed)."""
     try:
         detector = impeccable_detector(root)
         if detector is None:
             return None, False
-        base = merge_base(root, "HEAD")
-        proof = f"impeccable:{base}"
+        paths, proof = select(detector)
         if proof in passed:
-            print("SKIP impeccable (already passed)", flush=True)
+            print("SKIP impeccable (already passed)", file=out, flush=True)
             return None, False
-        paths = changed_ui_files(root, base, detector)
         if not paths:
-            print("SKIP impeccable (no changed UI files)", flush=True)
+            print("SKIP impeccable (no changed UI files)", file=out, flush=True)
             return proof, False
         status, lines, errors = impeccable_scan(root, detector, paths, impeccable_engine())
     except (OSError, ValueError) as error:
-        print(f"FAIL impeccable: {error}", flush=True)
+        print(f"FAIL impeccable: {error}", file=out, flush=True)
         return None, True
     if status == 0:
-        print("PASS impeccable", *lines, sep="\n", flush=True)
+        print("PASS impeccable", *lines, sep="\n", file=out, flush=True)
         return proof, False
     if status == 2:
-        print("FAIL impeccable: primary findings", *lines, sep="\n", flush=True)
+        print("FAIL impeccable: primary findings", *lines, sep="\n", file=out, flush=True)
     else:
         print(f"FAIL impeccable: scan incomplete (engine exit {status})", *lines,
-              *deque(errors.splitlines(), maxlen=20), sep="\n", flush=True)
+              *deque(errors.splitlines(), maxlen=20), sep="\n", file=out, flush=True)
     return None, True
+
+
+def preflight_ui_files(root, detector):
+    base = merge_base(root, "HEAD")
+    return changed_ui_files(root, detector, base, untracked=True), f"impeccable:{base}"
 
 
 def preflight(root, checks):
@@ -408,7 +414,8 @@ def preflight(root, checks):
             write_evidence(record, passed)
             wrote = True
     # Impeccable proof is keyed by tree and merge base: the same tree on a new base reruns it.
-    proof, impeccable_failed = impeccable(root, passed)
+    proof, impeccable_failed = impeccable(root, lambda detector: preflight_ui_files(root, detector),
+                                          passed)
     failed |= impeccable_failed
     clean = clean and unchanged()
     if proof and clean:
@@ -645,9 +652,15 @@ def main():
         if args.check not in checks:
             raise ValueError(f"unknown check: {args.check}")
         return run_check(root, args.check, checks[args.check])
-    result = {"checks": list(checks)} if args.all else plan_checks(root, checks, args.base, args.head)
-    print(json.dumps(result))
-    return 0
+    if args.all:
+        print(json.dumps({"checks": list(checks)}))
+        return 0
+    print(json.dumps(plan_checks(root, checks, args.base, args.head)), flush=True)
+    # PR planning runs in GitHub's merge checkout: the PR's own paths, the merged contents.
+    # Results go to stderr so stdout stays the plan JSON.
+    _, failed = impeccable(root, lambda detector: (
+        changed_ui_files(root, detector, f"{args.base}...{args.head}"), None), out=sys.stderr)
+    return int(failed)
 
 
 def cli():
