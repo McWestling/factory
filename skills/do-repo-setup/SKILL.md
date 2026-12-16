@@ -75,7 +75,7 @@ After the step 3 answer, run `node impeccable.ts <agent>` for **Install** or **U
 6. **Working tree:** note the current branch, whether this is the main checkout (the first entry in `git worktree list`) or a linked worktree, and which files `git status` already shows as changed, so [Finish](#10-finish) can tell setup's changes from the user's. Note the issue the run is for, when the user named one or the current branch name holds its id.
 
 7. **Verifier:** even in pointer repos and repos without a dev server, check Git, Python 3.11+, authenticated `gh`, the contract, vendored files, hooks and root `prepare`. Keep the repo's Review rule from `AGENTS.md`, falling back to a repo-specific rule in the old local tracker doc before migration. Ignore the shared pointer to each repo's rule.
-8. **GitHub:** confirm the destination against origin. Read its default branch, squash setting, effective rulesets, Actions variables and reporter secret **names only**. Distinguish missing from unreadable. The shipped Verifier workflow targets `main`. For another default branch, flag the mismatch and defer hosted settings and Autopilot. Never guess a target or change protections you can't inspect.
+8. **GitHub:** confirm the destination against origin. Read its default branch, squash setting, effective rulesets, Actions variables and reporter secret **names only**, from both the repo's own secrets (`gh secret list`) and the organization secrets available to it (`gh api repos/<owner>/<repo>/actions/organization-secrets`, which needs only repo access). A secret in either counts as present. Distinguish missing from unreadable. The shipped Verifier workflow targets `main`. For another default branch, flag the mismatch and defer hosted settings and Autopilot. Never guess a target or change protections you can't inspect.
 
 ## 2. Read Linear
 
@@ -274,12 +274,22 @@ Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are
 
 ## 10. Finish
 
-Include vendored files in the file summary. Report missing checks, pending settings and any need to rerun after workflows land. When automatic merging is chosen, ask the maintainer to check deployment after the first Autopilot merge. For missing or unconfirmed reporter secrets, give the maintainer the applicable commands to run personally. Never ask for, read or set secret values.
+Include vendored files in the file summary. Report missing checks, pending settings and any need to rerun after workflows land. When automatic merging is chosen, ask the maintainer to check deployment after the first Autopilot merge. For each reporter secret that neither the repo nor its organization provides, or that step 8 couldn't confirm, give the maintainer its command to run personally; give none when both are present. Never ask for, read or set secret values. For an organization-owned repo (`gh api repos/<owner>/<repo> --jq .owner.type` says `Organization`), give the organization form, which shares the secrets with every repo:
+
+```sh
+gh auth refresh -h github.com -s admin:org
+gh secret set FACTORY_LINEAR_CLIENT_ID --org <owner> --visibility all
+gh secret set FACTORY_LINEAR_CLIENT_SECRET --org <owner> --visibility all
+```
+
+For a user-owned repo, give the repo form:
 
 ```sh
 gh secret set FACTORY_LINEAR_CLIENT_ID
 gh secret set FACTORY_LINEAR_CLIENT_SECRET
 ```
+
+Point to the Verifier README's **Main-run reporting** for making the Linear app the secrets come from.
 
 
 If all dependencies are advertised and usable, say "Looks good, we're set up!". Otherwise say "Repo setup finished; supporting skills are still pending", name the missing skills or failed install, and give the fresh-session instruction above when needed. Add a few words if the setup script was skipped for having nothing to set up, if dev ports were skipped for having no dev server, or if you replaced a `scripts/dev-port` that had drifted. If an Adding a repo block ran, failed or was skipped for want of Python, add one line naming the maintainer steps left to do and any page that failed, with its failed step and exit code. In a pointer repo whose home repo doc couldn't be read, add one line saying why (no checkout in `orca repo list`, no Orca, or no doc at that path). If the Impeccable step reported `conflict.` or `failed.`, or was skipped, add its line verbatim. If the [machine check](#machine-check) didn't find Orca, add one line recommending it, with the link <https://onorca.dev/download>. If you wrote a first public page, add one line saying so and that the maintainer should read it before it's published. If you wrote nothing, stop there.
