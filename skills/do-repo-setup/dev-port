@@ -4,7 +4,7 @@
 set -eu
 
 first=55000
-last=55990
+last=59990
 state="${XDG_STATE_HOME:-$HOME/.local/state}/factory"
 registry="$state/dev-ports"
 lock="$registry.lock"
@@ -55,5 +55,6 @@ while [ "$port" -le "$last" ]; do
   port=$((port + 10))
 done
 
-echo "dev-port: all 100 port blocks ($first-$((last + 9))) are taken; see $registry" >&2
+echo "dev-port: all $(((last - first) / 10 + 1)) port blocks ($first-$((last + 9))) are taken by existing worktrees; see $registry" >&2
+echo "dev-port: free some with \"Clear finished worktrees\" in the Runner menu" >&2
 exit 1

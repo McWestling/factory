@@ -1,7 +1,7 @@
 #!/bin/sh
 # Self-check for dev-port: sh skills/do-repo-setup/dev-port.test.sh
 # Uses a temporary XDG_STATE_HOME and temporary git repos. Assumes nothing
-# else on this machine is listening on 55000-55020.
+# else on this machine is listening on 55000-55020 or 56000.
 set -eu
 
 script="$(cd "$(dirname "$0")" && pwd)/dev-port"
@@ -45,16 +45,27 @@ echo "ok: listening port skipped"
 
 rm -rf "$tmp/d"
 : > "$registry"
+claim() {
+  while [ "$i" -lt "$1" ]; do
+    mkdir "$tmp/full $i"
+    echo "$tmp/full $i $((55000 + i * 10))" >> "$registry"
+    i=$((i + 1))
+  done
+}
 i=0
-while [ "$i" -lt 100 ]; do
-  mkdir "$tmp/full $i"
-  echo "$tmp/full $i $((55000 + i * 10))" >> "$registry"
-  i=$((i + 1))
-done
+claim 100
+repo f
+[ "$(port_in f)" = 56000 ] || fail "the 101st worktree should get 56000"
+grep -q "^$tmp/full 0 55000\$" "$registry" || fail "existing entries should keep their ports"
+echo "ok: range reaches past the first 100 blocks"
+
+rm -rf "$tmp/f"
+claim 500
 cp "$registry" "$tmp/before"
 repo e
 if port_in e 2>"$tmp/err"; then fail "a full range should exit non-zero"; fi
-[ -s "$tmp/err" ] || fail "a full range should explain on stderr"
+grep -q "all 500 port blocks (55000-59999)" "$tmp/err" || fail "a full range should name 500 blocks and the range"
+grep -q "Clear finished worktrees" "$tmp/err" || fail "a full range should name the Runner's clear command"
 cmp -s "$registry" "$tmp/before" || fail "a full range should leave the registry alone"
 [ -d "$registry.lock" ] && fail "the lock should be removed on failure"
 echo "ok: full range fails cleanly"
