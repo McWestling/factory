@@ -19,6 +19,51 @@ checks in each pushed branch commit’s contract; tags and deletes are ignored.
 agents need explicit user authorization to use it. Local proof does not test a
 later merge result or replace hosted checks.
 
+## Impeccable
+
+Preflight also runs the [Impeccable](https://github.com/pbakaus/impeccable)
+design detector when the repo root has `.impeccable/config.json`. Without that
+file it does nothing. To adopt it, commit that file; `{}` is enough.
+
+It scans existing UI files that changed since the merge base with `origin/main`,
+counting commits, staged, unstaged and untracked files that Git doesn't ignore.
+A rename's new path counts; deleted files don't. It uses the detector's file
+extensions plus any in the config's `detector.extensions`, and skips the folders,
+hidden folders and generated files the detector skips. With nothing selected it
+prints `SKIP impeccable (no changed UI files)` and downloads nothing.
+
+Verifier downloads detector engine 0.1.51, the engine paired with Impeccable
+skill 4.13.16, from Impeccable's GitHub releases into
+`${XDG_CACHE_HOME:-~/.cache}/factory/impeccable/0.1.51/`. It checks the download
+and every cached copy against a reviewed SHA-256 pinned in the script. No local
+Impeccable install or skill is needed, and none is used. Builds are pinned for
+macOS and Linux on arm64 and x64.
+
+The scan reads the `detector` section of each shared `.impeccable/config.json`,
+design context such as `DESIGN.md`, and inline waivers. In every `.impeccable`
+folder, root or nested, it leaves out `config.local.json`, the `hook` section and
+`critique`, so personal settings can't change the result.
+
+Every finding prints its severity, rule, `file:line` and message, even on a pass.
+
+- `PASS impeccable`: no findings, or only advisories.
+- `FAIL impeccable: primary findings`: any primary finding in a selected file blocks.
+- `FAIL impeccable: scan incomplete (engine exit N)`: the engine stopped partway
+  or printed output Verifier can't read; the last 20 lines of its stderr follow.
+- `FAIL impeccable: engine unavailable: …`: the download failed, the cache can't
+  be written, the engine can't run, or there is no pinned build for this machine.
+- `FAIL impeccable: engine corrupt: …`: the download or cached copy doesn't
+  match its pin. Delete the named file to download it again.
+- `FAIL impeccable: invalid .impeccable/config.json: …`: the config isn't valid JSON
+  or has the wrong shape.
+- `FAIL impeccable: missing history: …`: there is no merge base with
+  `origin/main`. Run `git fetch origin main`, unshallowing a shallow clone.
+
+A pass is saved with the tree's other proof as `impeccable:<merge-base>`, so
+the same tree on a newer `origin/main` scans again. Runs with uncommitted changes
+save no proof. When the pushed commit has the config, the pre-push hook also
+requires this proof for its current merge base.
+
 [Verifier screenshots](screenshots/README.md) take screenshots of a project's app,
 for its Help articles or as a pull request's evidence.
 
