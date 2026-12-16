@@ -45,7 +45,7 @@ gh api "repos/{owner}/{repo}/statuses/<sha>" -f context=review -f state=<state> 
 ```
 
 - **When a round starts:** `pending` on the commit it reviews, described as `Round <N> started`.
-- **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report leaves nothing under **Needs you**. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
+- **When a round ends:** that round's result on the same commit. It is `success` only when the Verdict is `happy` and the report leaves nothing under **Needs you** but a merge requirement from the final check (updating a behind branch before merging), which is not a review finding. Anything else is `failure`: a `not happy` Verdict, a `happy` one with items left to the person, a round cut short, or a reviewer that broke read-only.
 - **Description and link:** every description is cut to GitHub's 140 characters. A round that isn't the last is described by its verdict line. The last round's result is described by the report's dateline verdict and links to the PR report comment as its `target_url`; it is posted with the report, per [the report](#5-report).
 - **A head past the last reviewed commit** (fixes nobody re-reviewed) gets no status.
 - **If posting fails,** the review carries on, and the report says which status wasn't posted.
