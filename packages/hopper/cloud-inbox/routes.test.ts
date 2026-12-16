@@ -3111,7 +3111,7 @@ test('unchecking Closeouts saves closeouts: false and the summary shows it Off, 
 
   const res = await section('kinds', { method: 'POST', form: { version: String((await inbox().versionedSettings()).version), refinement: 'on' } });
   assert.equal(res.status, 303);
-  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: false, refinement: true, reviews: false });
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: false, refinement: true, reviews: false, fixes: false });
   assert.match(await summary(), /<dt>Closeouts<\/dt><dd>Off<\/dd>/);
   assert.match(await (await section('kinds')).text(), /<input type="checkbox" name="closeouts"> Closeouts/);
 
@@ -3127,6 +3127,7 @@ test('Reviews is off until checked, and saving it on needs a configured reviewer
   assert.match(await summary(), /<dt>Reviews<\/dt><dd>Off<\/dd><dt>Reviewer<\/dt><dd>None<\/dd>/);
   assert.match(await (await section('kinds')).text(), /<input type="checkbox" name="reviews"> Reviews/);
 
+  assert.match(await (await section('kinds')).text(), /name="fixes"> Fixes/);
   const refused = await post({ reviews: 'on', reviewer: '' });
   assert.equal(refused.status, 400);
   const html = await refused.text();
@@ -3135,13 +3136,13 @@ test('Reviews is off until checked, and saving it on needs a configured reviewer
   assert.equal((await post({ reviews: 'on', reviewer: 'Nobody' })).status, 400);
   assert.deepEqual(await saved(), SETTINGS);
 
-  assert.equal((await post({ reviews: 'on', reviewer: 'Opus' })).status, 303);
-  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: true, reviewer: 'Opus' });
+  assert.equal((await post({ reviews: 'on', fixes: 'on', reviewer: 'Opus' })).status, 303);
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: true, fixes: true, reviewer: 'Opus' });
   assert.match(await summary(), /<dt>Reviews<\/dt><dd>On<\/dd><dt>Reviewer<\/dt><dd>Opus<\/dd>/);
   assert.match(await (await section('kinds')).text(), /name="reviews" checked>[^]*<option value="Opus" selected>/);
 
   assert.equal((await post({ reviewer: '' })).status, 303);
-  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: false });
+  assert.deepEqual(await saved(), { ...SETTINGS, closeouts: true, refinement: true, reviews: false, fixes: false });
 });
 
 test('the Fable check form lists every model for Fable and only Claude models as judge; Off and No judge remove keys', async () => {
@@ -3437,7 +3438,7 @@ const REVIEWS: PoolSettings = { ...SETTINGS, reviews: true, reviewer: 'Opus' };
 const PR = 'https://github.com/owner/repo/pull/7';
 /** The launch's open draft PR on GitHub, green and not yet reviewed until a test changes it. */
 const readyPr = () => ({ sha: 'a'.repeat(40), draft: true, state: 'open', merged: false, branch: LAUNCH.branch,
-  run: { status: 'completed', conclusion: 'success' } as { status: string; conclusion: string | null } | undefined, statuses: ['deploy'] });
+  run: { status: 'completed', conclusion: 'success' } as { status: string; conclusion: string | null } | undefined, autopilot: undefined as { state: string; description: string } | undefined, statuses: ['deploy'] });
 /** session-1 launched and its PR linked, on GitHub as `pr`. `watched()` is the Runner's watch, two minutes after the last. */
 async function openedJob(settings: PoolSettings = REVIEWS, githubToken: string | undefined = 'github-example') {
   const h = setup(undefined, githubToken, settings);
@@ -3453,7 +3454,7 @@ async function openedJob(settings: PoolSettings = REVIEWS, githubToken: string |
     if (path === `actions/workflows/factory-verifier.yml/runs?head_sha=${pr.sha}&event=pull_request&per_page=1`) {
       return Response.json({ workflow_runs: pr.run ? [pr.run] : [] });
     }
-    if (path === `commits/${pr.sha}/status?per_page=100`) return Response.json({ statuses: pr.statuses.map((context) => ({ context })) });
+    if (path === `commits/${pr.sha}/status?per_page=100`) return Response.json({ statuses: [...pr.statuses.map((context) => ({ context })), ...(pr.autopilot ? [{ context: 'autopilot', ...pr.autopilot }] : [])] });
     return new Response(null, { status: 404 });
   };
   await h.created('session-1');
@@ -3652,4 +3653,35 @@ test('a review nobody claims waits while reviews are off, is not queue depth, an
   await h.flush();
   assert.deepEqual(reviewJobs(h), []);
   assert.deepEqual(sent(h.posts), [['session-created-1', 'response', 'No machine picked up this review within 30 days, so it was dropped.']]);
+});
+
+test('only idle drafts with an actionable Autopilot failure get one pinned fix per head', async () => {
+  const h = await openedJob({ ...REVIEWS, reviews: false });
+  const status = h.pr.autopilot = { state: 'failure', description: 'needs fix: verifier' };
+  assert.deepEqual((await h.watched()).body.head.autopilot, status);
+  await h.inbox().saveSettings({ ...REVIEWS, reviews: false, fixes: true });
+  await h.watched(false);
+  h.pr.draft = false;
+  await h.watched();
+  h.pr.draft = true;
+  status.state = 'pending';
+  await h.watched();
+  status.state = 'failure';
+  status.description = 'needs fix: review';
+  await h.watched();
+  assert.equal(sessionsCreated(h), 0);
+  for (const reason of ['needs fix: verifier', 'needs fix: review, conflicts with main']) {
+    status.description = reason;
+    await h.watched();
+    h.rebuild();
+    await h.watched();
+    assert.equal((await h.runner('POST', '/jobs/claim?kinds=fix', OTHER_BEARER)).status, 204);
+    const { sessionId, claimId } = await (await h.runner('POST', '/jobs/claim?kinds=fix')).json() as Record<string, string>;
+    const task = await (await call(h, 'GET', 'task', claimId, undefined, sessionId)).json() as Record<string, unknown>;
+    assert.deepEqual([task.kind, task.launch, task.fixReason], ['fix', LAUNCH, reason]);
+    await call(h, 'POST', 'launched', claimId, undefined, sessionId);
+    await h.watched();
+    h.pr.sha = 'b'.repeat(40);
+  }
+  assert.equal(sessionsCreated(h), 2);
 });

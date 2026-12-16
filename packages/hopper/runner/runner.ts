@@ -471,12 +471,12 @@ export function launchArgs(pool: PoolSettings, repoPath: string, model: string, 
   ];
 }
 
-/** The exact argv for `orca agent launch` in an existing worktree (a retry, review or closeout). `reviewer` is a review's reviewer line. */
-function agentLaunchArgs(pool: PoolSettings, worktree: string, model: string, identifier: string, skill: string, reviewer?: string) {
+/** The exact argv for `orca agent launch` in an existing worktree (a retry or follow-up). */
+function agentLaunchArgs(pool: PoolSettings, worktree: string, model: string, identifier: string, skill: string, extra?: string) {
   const { agent, id, effort } = settings(pool, model);
   return ['agent', 'launch', '--agent', agent, '--worktree', `path:${worktree}`, '--model', id,
     ...(effort ? ['--effort', effort] : []),
-    '--prompt', `${agent === 'codex' ? '$' : '/'}${skill} ${identifier}\n${DELEGATED}${reviewer ? `\n${reviewer}` : ''}`, '--json'];
+    '--prompt', `${agent === 'codex' ? '$' : '/'}${skill} ${identifier}\n${DELEGATED}${extra ? `\n${extra}` : ''}`, '--json'];
 }
 
 /** The line `do-review` reads its reviewer from. */
@@ -523,14 +523,14 @@ async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string |
 type Reply = { operationId?: string; worktree?: string; branch?: string };
 
 /** Each stage the Runner launches, marked on its Orca workspace and Linear messages; GLOSSARY.md defines them. */
-const STAGES = { refine: '🗺️', implement: '🛠️', review: '🔍', closeout: '🧹' } as const;
+const STAGES = { refine: '🗺️', implement: '🛠️', fix: '🛠️', review: '🔍', closeout: '🧹' } as const;
 export type Stage = keyof typeof STAGES;
 /** The stages Cloud Inbox starts itself, in the worktree of an earlier launch's PR. */
-type FollowUp = 'review' | 'closeout';
-const isFollowUp = (stage: Stage): stage is FollowUp => stage === 'review' || stage === 'closeout';
+type FollowUp = NonNullable<Task['kind']>;
+const isFollowUp = (stage: Stage): stage is FollowUp => stage === 'review' || stage === 'fix' || stage === 'closeout';
 const isStage = (value: unknown): value is Stage => typeof value === 'string' && Object.hasOwn(STAGES, value);
 /** Decides the stage once when the Runner takes a Job. */
-const stageOf = (task: Partial<Task>): Stage => task.kind === 'closeout' || task.kind === 'review' ? task.kind
+const stageOf = (task: Partial<Task>): Stage => task.kind !== undefined && isFollowUp(task.kind) ? task.kind
   : Array.isArray(task.labels) && task.labels.some((label) => typeof label === 'string' && label.startsWith('wayfinder:')) ? 'refine'
   : 'implement';
 
@@ -766,7 +766,8 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
         const { head } = status;
         if (head && heads.get(job.sessionId) !== JSON.stringify(head)) {
           heads.set(job.sessionId, JSON.stringify(head));
-          log('pr-open', { head: head.sha, draft: head.draft ? 'yes' : 'no', verifier: head.verifier, reviewed: head.reviewed ? 'yes' : 'no' });
+          log('pr-open', { head: head.sha, draft: head.draft ? 'yes' : 'no', verifier: head.verifier, reviewed: head.reviewed ? 'yes' : 'no',
+            autopilot: head.autopilot?.state ?? 'none' });
         }
         continue;
       }
@@ -817,6 +818,7 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
 
 const stageResponse = (stage: Exclude<Stage, 'implement'>, { machine }: RunnerConfig) => `${STAGES[stage]} ${{
   closeout: `Closing out in Orca on ${machine}; its completion comment lists anything still open.`,
+  fix: `Fixing the draft PR in Orca on ${machine}.`,
   review: `Reviewing in Orca on ${machine}; its report goes on the PR and this issue.`,
   refine: `Refining in Orca on ${machine}; continue there.`,
 }[stage]}`;
@@ -886,7 +888,7 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claimed
   finally {
     const entry = { identifier: value.current.identifier, outcome, ...job, time: time(deps) };
     value.recent = [...value.recent, entry].slice(-10);
-    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft'].includes(outcome) ? null : entry;
+    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head'].includes(outcome) ? null : entry;
     value.current = null;
     writeStatus(deps);
   }
@@ -927,7 +929,8 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
   const stage = stageOf(task);
   job.stage = stage;
-  const byHand = `Run do-${stage} by hand if it's still needed.`;
+  const skill = stage === 'fix' ? 'do-implement' : `do-${stage}`;
+  const byHand = `Run ${skill} by hand if it's still needed.`;
   const retry = isFollowUp(stage) ? byHand : RETRY;
   const description = typeof task.description === 'string' ? task.description : '';
   let issue: HopperIssue;
@@ -936,21 +939,25 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   let reviewer: { name: string; reason: string } | undefined;
   if (isFollowUp(stage)) {
     // Cloud Inbox made this session itself and verified the launch, so the delegate and creator don't apply.
-    const pr = stage === 'review' ? 'draft PR' : 'merged PR';
+    const pr = stage === 'closeout' ? 'merged PR' : 'draft PR';
     if (task.skip === 'canceled') return refuse('canceled', `Issue canceled; no ${stage} launched.`, 'response');
-    if (task.skip === 'not-draft') return refuse('not-draft', 'The PR is no longer an open draft; no review launched.', 'response');
+    if (task.skip === 'new-head') return refuse('new-head', 'The PR has a newer commit. No fix launched.', 'response');
+    if (task.skip === 'not-draft') return refuse('not-draft', `The PR is no longer an open draft; no ${stage} launched.`, 'response');
     if (task.skip === 'unreadable') {
       return refuse('unreadable', `Couldn't read the ${pr} from GitHub; check Cloud Inbox's GitHub token. Nothing launched. ${byHand}`, 'response');
     }
     if (task.skip !== undefined || !isLaunchEvidence(task.launch)) {
       return refuse('unverified', `Couldn't verify the ${pr} came from this launch; nothing launched. ${byHand}`, 'response');
     }
+    if (stage !== 'closeout') built = builtBy(launches, task.launch);
+    if (stage === 'fix' && (!pool.fixes || !task.fixReason)) {
+      return refuse('refused', `Automated fixes are off or the reason is missing. ${byHand}`, 'response');
+    }
     if (stage === 'review') {
       // Cloud Inbox hands out reviews only with both set, so this guards only against a broken answer.
       if (pool.reviews !== true || !pool.reviewer) {
         return refuse('refused', `Automated review is off in the pool settings; nothing launched. ${byHand}`, 'response');
       }
-      built = builtBy(launches, task.launch);
       reviewer = built?.fableCheck === 'yes' && pool.fableCheck
         ? { name: pool.fableCheck.model, reason: 'Fable check: yes' } : { name: pool.reviewer, reason: 'pool reviewer' };
     }
@@ -1093,7 +1100,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     if (!isText(path) || !isAbsolute(path) || path.includes('\0')) {
       return refuse('no-worktree', `The worktree for ${branchName} is gone on ${config.machine}; nothing launched. ${byHand}`, 'response');
     }
-    if (stage === 'review') {
+    if (stage !== 'closeout') {
       // Cloud Inbox queued this with no agent working, but one may have started since.
       const ps = await worktreePs(deps);
       const done = ps ? agentsDone({ repos, worktrees: ps }, { repo: issue.repo, branch: branchName }) : undefined;
@@ -1127,7 +1134,10 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
-  const args = isFollowUp(stage) ? agentLaunchArgs(pool, worktree!, model, identifier, `do-${stage}`, reviewer && reviewerLine(pool, reviewer))
+  const extra = stage === 'fix'
+    ? `Autopilot: ${task.fixReason}.${task.fixReason?.includes('conflicts with main') ? ' Merge the default branch first.' : ''}`
+    : reviewer && reviewerLine(pool, reviewer);
+  const args = isFollowUp(stage) ? agentLaunchArgs(pool, worktree!, model, identifier, skill, extra)
     : worktree ? agentLaunchArgs(pool, worktree, model, identifier, pool.skill)
     : launchArgs(pool, repoPath, model, { identifier, branchName }, stage);
   const reply: Reply = {};
@@ -1148,7 +1158,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
   if (worktree && code === 'agent_session_operation_unknown') {
     return refuse(`orca-${code}`, isFollowUp(stage)
-      ? `Orca lost the launch reply, so the ${stage} may have started. Check the worktree for ${branchName} on ${config.machine} before you run do-${stage} by hand.`
+      ? `Orca lost the launch reply, so the ${stage} may have started. Check the worktree for ${branchName} on ${config.machine} before you run ${skill} by hand.`
       : `Orca lost the launch reply, so the agent may have started. Check the worktree for ${branchName} on ${config.machine} before you delegate again.`);
   }
   if (code) return refuse(`orca-${code}`, `Orca couldn't start the agent (\`${code}\`). Check Orca on ${config.machine}. ${retry}`);

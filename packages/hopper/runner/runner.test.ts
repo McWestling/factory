@@ -72,14 +72,14 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   const status = { sessionStatus: 'active', issueState: task?.skip === 'canceled' ? 'canceled' : task?.statusType,
     pullRequests: [] as string[], head: goodTask.branchName };
   /** The launch's PR on GitHub: an open draft, green and not yet reviewed. */
-  const pr = { state: 'open', draft: true, sha: 'a'.repeat(40), conclusion: 'success', statuses: [] as string[] };
+  const pr = { state: 'open', draft: true, sha: 'a'.repeat(40), conclusion: 'success', fixReason: task?.fixReason, statuses: [] as string[] };
   const linear: typeof fetch = async (input, init) => {
     if (String(input).startsWith('https://api.github.com/')) {
       // As in Workers, whose fetch throws on `redirect: 'error'`.
       if (init?.redirect === 'error') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
       if (hooks.unreadable) return new Response(null, { status: 401 });
       if (String(input).includes('/actions/')) return Response.json({ workflow_runs: [{ status: 'completed', conclusion: pr.conclusion }] });
-      if (String(input).includes('/status?')) return Response.json({ statuses: pr.statuses.map((context) => ({ context })) });
+      if (String(input).includes('/status?')) return Response.json({ statuses: pr.fixReason ? [{ context: 'autopilot', state: 'failure', description: pr.fixReason }] : pr.statuses.map((context) => ({ context })) });
       return Response.json({ merged: task?.kind === 'closeout' && task.skip !== 'unverified', state: pr.state, draft: pr.draft,
         base: { repo: { full_name: 'owner/repo' } }, head: { ref: status.head, sha: pr.sha, repo: { full_name: 'owner/repo' } } });
     }
@@ -157,8 +157,8 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     thoughts.length = 0;
     responses.length = 0;
     issueEdits.length = 0;
-  } else if (task?.kind === 'review') {
-    await queue.saveSettings(reviewPool);
+  } else if (task?.kind === 'review' || task?.kind === 'fix') {
+    await queue.saveSettings({ ...reviewPool, fixes: true });
     await queue.webhook({ action: 'created', appUserId: 'app-user', sessionId: 'launch-1', issueId: 'issue-1', stop: false });
     const launch = await queue.claim('example-machine', {}, ['delegation']);
     assert.ok(launch && launch !== 'no-settings');
@@ -173,6 +173,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     responses.length = 0;
     issueEdits.length = 0;
     if (task.skip === 'canceled') status.issueState = 'canceled';
+    if (task.skip === 'new-head') pr.sha = 'b'.repeat(40);
     if (task.skip === 'not-draft') pr.draft = false;
     if (task.skip === 'unreadable') hooks.unreadable = true;
     if (task.skip === 'unverified') status.head = 'someone/else';
@@ -364,6 +365,9 @@ test('an opened PR is logged only when its head commit\'s state changes', async 
   f.inbox.pr.statuses = ['review'];
   await f.pass();
   assert.deepEqual(states(), [['yes', 'success', 'no'], ['yes', 'success', 'yes']]);
+  f.inbox.pr.fixReason = 'needs fix: verifier';
+  await f.pass();
+  assert.equal(f.logs.filter((fields) => fields.outcome === 'pr-open').at(-1)?.autopilot, 'failure');
 });
 
 test('an older Cloud Inbox that calls the session complete ends the watch as before', async () => {
@@ -2628,7 +2632,7 @@ test('the Runner claims every kind it can run, and leaves the switches to Cloud 
   f.deps.fetch = async (input, init) => { urls.push(String(input)); return fetch(input, init); };
   await poll(config, f.deps);
   const claimUrl = new URL(urls.find((url) => url.includes('/jobs/claim'))!);
-  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout,refinement,review');
+  assert.equal(claimUrl.searchParams.get('kinds'), 'delegation,closeout,refinement,review,fix');
 });
 
 test('a closeout with its worktree launches do-closeout there with the standard model, responds and is never watched', async () => {
@@ -2814,10 +2818,11 @@ test('a lost review launch reply is replayed once, and a second loss says the re
  * From delegation to review on one Mac: an implement launch of `task` with the judge answering `answer`, its PR linked
  * and checked, then the review Job it queues. `settings` are the pool's, changed to `later` before the review.
  */
-async function builtThenReviewed(task: Partial<Task>, answer: string | Error, { reading = usage(), later = {} as Partial<PoolSettings> } = {}) {
+async function builtThenReviewed(task: Partial<Task>, answer: string | Error, { reading = usage(), later = {} as Partial<PoolSettings>, fixReason = '' } = {}) {
   const settings: PoolSettings = { ...judgePool, models: { ...judgePool.models, ...reviewPool.models,
-    'Claude Fable 5.2': { agent: 'claude', model: 'claude-fable-5-2', effort: 'medium' } }, reviews: true, reviewer: 'GPT-6 Astra' };
+    'Claude Fable 5.2': { agent: 'claude', model: 'claude-fable-5-2', effort: 'medium' } }, fixes: !!fixReason, reviews: true, reviewer: 'GPT-6 Astra' };
   const f = await judgeFakes(answer, { reading, task, settings });
+  f.inbox.pr.fixReason = fixReason;
   assert.equal(await f.run(), 'launched');
   const exec = f.deps.exec;
   f.deps.exec = async (file, args, timeout, options) => {
@@ -3313,4 +3318,26 @@ test('list mode never removes anything', async () => {
   assert.equal((await finishedWorktrees(config, f.deps)).length, 2);
   assert.deepEqual(f.argv.filter(([file, ...args]) => file === 'orca' && args[1] !== 'ps'), []);
   assert.deepEqual(f.logs, []);
+});
+
+test('a fix resumes implementation in the launch workspace on its builder or standard', async () => {
+  const fixReason = 'needs fix: conflicts with main';
+  for (const [f, model] of [
+    [await builtThenReviewed(deepTask, 'yes\nHard.', { fixReason }), 'claude-fable-5-2'],
+    [await reviewFakes({ ...reviewTask, kind: 'fix', fixReason }), 'claude-opus-5-5'],
+  ] as const) {
+    assert.equal(await handleJob(config, f.deps, await f.claim()), 'fix-launched');
+    const args = agentLaunches(f.argv).at(-1)!;
+    assert.equal(argAfter(args, '--worktree'), 'path:/worktrees/abc-123');
+    assert.equal(argAfter(args, '--model'), model);
+    assert.equal(argAfter(args, '--prompt'), '/do-implement ABC-123\nDelegated run: nobody is watching this session.\nAutopilot: needs fix: conflicts with main. Merge the default branch first.');
+    assert.match(f.updates[0]![1], /^🛠️/);
+  }
+});
+
+test('a waiting fix skips a newer draft head without launching an agent', async () => {
+  const f = await reviewFakes({ ...reviewTask, kind: 'fix', fixReason: 'needs fix: verifier', skip: 'new-head' });
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'fix-new-head');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(f.updates, [['response', 'The PR has a newer commit. No fix launched.']]);
 });

@@ -88,6 +88,14 @@ PR still merges cleanly, waiting briefly while GitHub works it out. It returns
 any that conflict with `failure: needs fix: conflicts with main`. It never
 re-runs checks or updates a branch, so a PR that is only behind stays ready.
 
+### Automated fixes
+
+Hopper watches PRs its Runners opened. With the pool's `fixes` switch on
+(off by default), an idle draft gets one fix job per failing head when
+`autopilot` reports a failed `verifier` or a conflict with main. The Runner
+resumes `do-implement` in the original workspace. A new commit starts the
+checks again. A failed `review` alone leaves the remaining work to a person.
+
 ### Linear
 
 Autopilot posts nothing to Linear. Linear's GitHub automation moves an issue to

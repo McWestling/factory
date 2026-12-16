@@ -93,8 +93,8 @@ Only Cloud Inbox stores and refreshes Linear access and refresh tokens.
 without it only public repos' PRs are seen. Use a fine-grained token, not a classic
 one, owned by the account or org that owns the repos, with **All repositories** and
 **Pull requests**, **Actions** and **Commit statuses**, each **Read-only**, nothing else, so
-new repos need no change. [Review jobs](#review-jobs) need the last two: a token without
-them starts no review and only logs `pr-metadata-403`. The token
+new repos need no change. [Review jobs](#review-jobs) and [fix jobs](#fix-jobs) need the last two: a token without
+them starts neither and only logs `pr-metadata-403`. The token
 has no general **Contents** access, but it can read any source code that PR diffs and
 patches show, across all of that owner's repos, plus repo metadata. One token covers
 one owner. An org that requires approval returns 404 until it approves the token (an
@@ -182,9 +182,9 @@ accepts a viewer secret.
 | `POST /webhook` | Receives signed Linear Agent session events, PR `Attachment` events and Inbox notifications. Every other event is logged as `ignored`, with its `type` and `action`. |
 | `GET /settings` | Owner reads the pool settings; 404 before any are saved. |
 | `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
-| `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement,review`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
+| `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement,review,fix`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs, with `opened: true` on one whose PR is linked and still open. |
-| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs) or [review job](#review-jobs), also what to close out or review. |
+| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs), [review](#review-jobs) or [fix job](#fix-jobs), also the launch details. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
 | `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. |
 | `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. Once the PR is linked, answers `opened: true` and the [head commit](#review-jobs) until the PR merges or closes; `&idle=true` says no agent is working in the launch's worktree. |
@@ -228,14 +228,14 @@ starting with `wayfinder:`: then it's a `refinement` job, which the Runner gives
 `do-refine`. Cloud Inbox reads the issue's labels when it queues the job, giving the read
 two seconds so the webhook still answers in time; a read that fails or runs late queues a
 plain delegation. Labels that change after that don't change the kind. Cloud Inbox
-queues `closeout` and `review` jobs itself, as below.
+queues `closeout`, `review` and `fix` jobs itself, as below.
 
 A claim names the kinds it takes; absent or unknown kinds take nothing, so a claim
 asking for none only marks the machine seen. On top of that, the pool settings withhold a kind:
 no `closeout` job while `closeouts` is `false`, no `refinement` job while
-`refinement` is `false` or `refineRepo` is unset, and no `review` job unless `reviews` is
+`refinement` is `false` or `refineRepo` is unset, no `fix` job unless `fixes` is `true`, and no `review` job unless `reviews` is
 `true`. Withheld jobs keep waiting and are handed out once the setting allows them, though
-a closeout or review still expires after 30 days;
+a follow-up still expires after 30 days;
 a job already claimed or launched is unaffected.
 
 ### Closeout jobs
@@ -284,9 +284,10 @@ merges or closes. Each answer then carries `head`, from Cloud Inbox's last read 
 - `verifier`: the newest `factory-verifier.yml` run on that commit: `none`, `pending`,
   `success` or `failure`. A fine-grained token can't read checks in a private repo, so
   this reads the workflow run instead.
+- `autopilot` gives the commit status state and description when present.
 - `reviewed`: whether the commit has a `review` status, in any state.
 
-It reads GitHub every two minutes per open PR while `reviews` is on and there is a
+It reads GitHub every two minutes per open PR while `reviews` or `fixes` is on and there is a
 `GITHUB_TOKEN`, and every 30 minutes otherwise.
 
 When a read finds a draft with `verifier` green and no `review` status, `reviews` is on and
@@ -300,13 +301,26 @@ Its task adds `kind: "review"` and `launch`. It can add `skip: "canceled"`, `"un
 closed while the job waited. PRs linked before Cloud Inbox had review jobs aren't watched,
 and a PR that is closed and reopened isn't picked up again.
 
+### Fix jobs
+
+With `fixes` enabled (off by default), an idle draft gets a `fix` job when its
+`autopilot` status is `failure` and lists `verifier` or `conflicts with main`.
+A review failure alone needs human attention. A fix takes precedence if the
+same read would also start a review.
+
+Each head queues at most one fix, independently of its review. Cloud Inbox opens
+a new Linear session pinned to the launch machine. A claim with `?kinds=fix`
+gets the same draft checks as a review and a task with `kind: "fix"`, `launch`
+and the Autopilot description in `fixReason`. If the head changed while the job
+waited, the task returns `skip: "new-head"` instead of launching the old fix.
+
 ### Pool status
 
 Each Runner poll is one claim carrying its `status.json`, even while the Runner is paused
 or draining: then it asks for no kinds. Cloud Inbox stores the snapshot and marks the
 machine seen in the same step as the claim, keeping only each machine's latest snapshot.
 A machine is offline after 5 minutes unseen, so a long job can show offline until it ends.
-`queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Closeout and review jobs wait for their own machine, so they don't count.
+`queueDepth` counts issues waiting to be claimed, expired leases and withheld Refinement jobs included. Follow-up jobs wait for their own machine, so they don't count.
 
 `npm run inbox -- viewer <name>` prints a viewer secret once and uploads only its
 hash. A viewer secret reads `GET /pool` and gets 403 everywhere else; running the
