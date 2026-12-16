@@ -48,10 +48,25 @@ with open(os.environ["FAKE_IMPECCABLE_LOG"], "a") as log:
         "critique": os.path.exists(".impeccable/critique"),
         "design": os.path.exists("DESIGN.md") and os.path.exists(".impeccable/design.json"),
     }}) + "\\n")
+def ignored(path):
+    # The real engine's rule: the nearest folder above the file with a config, read lexically.
+    folder = os.path.dirname(path)
+    while True:
+        names = [os.path.join(folder, ".impeccable", n) for n in ("config.json", "config.local.json")]
+        if any(map(os.path.exists, names)):
+            rules = set()
+            for name in filter(os.path.exists, names):
+                data = json.load(open(name))
+                for section in ("detector", "hook"):
+                    rules.update(data.get(section, {{}}).get("ignoreRules", []))
+            return rules
+        if os.path.exists(os.path.join(folder, ".git")) or os.path.dirname(folder) == folder:
+            return set()
+        folder = os.path.dirname(folder)
 findings, partial = [], False
 for path in sys.argv[3:]:
     for number, line in enumerate(open(path), 1):
-        if "PRIMARY" in line:
+        if "PRIMARY" in line and not {{"*", "gradient-text"}} & ignored(path):
             findings.append({{"antipattern": "gradient-text", "name": "Gradient text", "file": path,
                              "line": number, "snippet": "background-clip: text"}})
         if "ADVISORY" in line:
@@ -813,10 +828,11 @@ paths = ["also-unmodified/**"]
         (self.root / "src/untracked.html").write_text("x\n")
         (self.root / "ignored.css").write_text("x\n")
         (self.root / "page.erb").write_text("x\n")
+        (self.root / "src/odd\rname.css").write_text("x\n")
         result = self.impeccable("preflight")
         self.assertIn("PASS impeccable", result.stdout)
-        self.assertEqual(self.scanned(), ["src/kept.tsx", "src/new.css", "src/staged.vue",
-                                          "src/untracked.html"])
+        self.assertEqual(self.scanned(), ["src/kept.tsx", "src/new.css", "src/odd\rname.css",
+                                          "src/staged.vue", "src/untracked.html"])
         self.assertIn("No evidence saved", result.stdout)
         (self.root / ".impeccable/config.json").write_text('{"detector": {"extensions": ["ERB"]}}')
         self.impeccable("preflight")
@@ -839,6 +855,49 @@ paths = ["also-unmodified/**"]
         self.assertEqual(scan["config"], {"detector": {"ignoreRules": ["overused-font"]}})
         self.assertEqual((scan["local"], scan["critique"], scan["design"]), (False, False, True))
         self.assertTrue(all(arg.startswith(scan["cwd"] + "/") for arg in scan["args"][2:]))
+
+    def test_impeccable_nested_configs_keep_only_shared_detector_settings(self):
+        self.adopt_impeccable()
+        (self.root / ".gitignore").write_text("config.local.json\n")
+        (self.root / "web/a/.impeccable").mkdir(parents=True)
+        (self.root / "web/a/.impeccable/config.json").write_text(
+            '{"hook": {"ignoreRules": ["gradient-text"]}}')
+        (self.root / "web/b/.impeccable").mkdir(parents=True)
+        (self.root / "web/b/.impeccable/config.json").write_text(
+            '{"detector": {"ignoreRules": ["gradient-text"]}}')
+        (self.root / "web/a/.impeccable/config.local.json").write_text(
+            '{"detector": {"ignoreRules": ["*"]}}')
+        (self.root / "web/.impeccable").mkdir()
+        (self.root / "web/.impeccable/config.local.json").write_text(
+            '{"detector": {"ignoreRules": ["*"]}}')
+        for path in ("web/a/page.css", "web/b/page.css", "web/c/page.css"):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("PRIMARY\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "nested")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("primary gradient-text web/a/page.css:1", result.stdout)
+        self.assertNotIn("web/b/page.css", result.stdout)
+        self.assertIn("primary gradient-text web/c/page.css:1", result.stdout)
+
+    def test_impeccable_engine_that_cannot_be_saved_or_run_is_unavailable(self):
+        self.adopt_impeccable()
+        self.commit_change("src/page.css")
+        self.cache.mkdir()
+        self.cache.chmod(0o500)
+        self.addCleanup(self.cache.chmod, 0o700)
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("FAIL impeccable: engine unavailable: can't save it", result.stdout)
+        self.cache.chmod(0o700)
+        self.assertIn("PASS impeccable", self.impeccable("preflight").stdout)
+        next((self.cache / "factory/impeccable").glob("*/*")).chmod(0o644)
+        self.commit_change("src/page.css", "again\n")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("FAIL impeccable: engine unavailable: can't run", result.stdout)
 
     def test_impeccable_advisories_pass_visibly_and_failures_are_distinct(self):
         self.adopt_impeccable()

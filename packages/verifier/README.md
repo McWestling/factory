@@ -39,10 +39,10 @@ and every cached copy against a reviewed SHA-256 pinned in the script. No local
 Impeccable install or skill is needed, and none is used. Builds are pinned for
 macOS and Linux on arm64 and x64.
 
-The scan reads the committed config's `detector` section, design context such as
-`DESIGN.md`, and inline waivers. It leaves out `config.local.json`, the `hook`
-section and `.impeccable/critique`, so personal settings can't change the
-result.
+The scan reads the `detector` section of each shared `.impeccable/config.json`,
+design context such as `DESIGN.md`, and inline waivers. In every `.impeccable`
+folder, root or nested, it leaves out `config.local.json`, the `hook` section and
+`critique`, so personal settings can't change the result.
 
 Every finding prints its severity, rule, `file:line` and message, even on a pass.
 
@@ -50,8 +50,8 @@ Every finding prints its severity, rule, `file:line` and message, even on a pass
 - `FAIL impeccable: primary findings`: any primary finding in a selected file blocks.
 - `FAIL impeccable: scan incomplete (engine exit N)`: the engine stopped partway
   or printed output Verifier can't read; the last 20 lines of its stderr follow.
-- `FAIL impeccable: engine unavailable: …`: the download failed, or there is no
-  pinned build for this machine.
+- `FAIL impeccable: engine unavailable: …`: the download failed, the cache can't
+  be written, the engine can't run, or there is no pinned build for this machine.
 - `FAIL impeccable: engine corrupt: …`: the download or cached copy doesn't
   match its pin. Delete the named file to download it again.
 - `FAIL impeccable: invalid .impeccable/config.json: …`: the config isn't valid JSON
