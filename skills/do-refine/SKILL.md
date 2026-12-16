@@ -175,3 +175,9 @@ The verdict is ✅ **Good to close** only when nothing this session started is u
 - The session left uncommitted or unpushed work in a checkout, such as a prototype.
 
 Open tickets this session didn't claim, and **Waiting on you** items for later sessions, don't count: they belong to later sessions and are already under **What you can do next**. When an item under **Needs you** finishes later in the same thread, give the verdict again. A refine thread doesn't need `do-closeout` to find out; this verdict is the answer.
+
+**Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set, mark the workspace ✅ in Orca's sidebar. Run it from this thread's checkout, and only when its branch is the one the session started on; otherwise skip it. Do it after every other step, just before you print the report, so nothing renames the workspace after it and the report stays the session's last message. Ignore a failure: it never changes the verdict or reaches **Needs you**. A **Not yet** verdict leaves the name alone.
+
+```sh
+b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "✅ ${b##*/}" --json >/dev/null 2>&1 || true
+```
