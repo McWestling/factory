@@ -52,7 +52,7 @@ To bump the engine, change `IMPECCABLE_ENGINE` and the four `IMPECCABLE_SHA256`
 digests in the script in the same commit as the skill pin in
 [Bumping Impeccable](../../README.md#bumping-impeccable). Take the digests from
 `scripts/engine-checksums.txt` in that skill release's bundle, and check the
-extension list in `UI_EXTENSIONS` against the new engine's. Consuming repos get
+UI file rules (`UI_EXTENSIONS` through `GENERATED_PATH`) against the new engine's. Consuming repos get
 the new pin when setup next refreshes their copy of the script.
 
 The scan reads the `detector` section of each shared `.impeccable/config.json`,
@@ -60,10 +60,11 @@ design context such as `DESIGN.md`, and inline waivers. In every `.impeccable`
 folder, root or nested, it leaves out `config.local.json`, the `hook` section and
 `critique`, so personal settings can't change the result.
 
-To accept a finding, use one of the exceptions every agent and run shares: list
-the rule in `detector.ignoreRules` in a committed `.impeccable/config.json`, or
-waive it inline in the file the way Impeccable documents. Local ignores don't
-count.
+To accept a finding, use an exception every agent and run shares: the `detector`
+section of a committed `.impeccable/config.json`, or an inline waiver in the file.
+Take the narrowest, as Impeccable's hooks guide says: `ignoreValues` for one value
+or one rule in one file, then `ignoreFiles`, and `ignoreRules` only when the
+maintainer wants that rule off for the whole repo. Local ignores don't count.
 
 Every finding prints its severity, rule, `file:line` and message, even on a pass.
 
