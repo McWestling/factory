@@ -133,9 +133,11 @@ To set it up:
 
 1. In Linear's API settings, create a private OAuth app and turn on
    client-credentials tokens.
-2. Use this app only for the reporter. A client-credentials request replaces any
-   existing install of the same app, so sharing it with an app that uses the
-   authorization-code grant (such as an agent's) would break that install.
+2. Use this app only for the reporter. A client-credentials request replaces an
+   existing authorization-code install of the same app, so sharing it with an
+   app that uses that grant (such as an agent's) would break that install.
 3. Store its client ID and secret as `FACTORY_LINEAR_CLIENT_ID` and
    `FACTORY_LINEAR_CLIENT_SECRET`. Organization secrets visible to the repo work,
    so one app can serve every repo in an organization; repo secrets work too.
+   Private repos in a GitHub Free organization can't read organization secrets,
+   so they need repo secrets. Both values must come from the same app.
