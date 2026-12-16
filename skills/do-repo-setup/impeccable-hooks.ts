@@ -62,18 +62,23 @@ function app(deps: HookDeps, name: string) {
   } };
 }
 
+/** Whether a command runs Impeccable's launcher, by its skills path or as `impeccable hook`. */
+const launches = (command: string) => command.includes('skills/impeccable/scripts/impeccable') || /(?:^|[\s/'"])impeccable['"]?\s+hook\b/.test(command);
+
 /** Whether a manifest part runs Impeccable's launcher, counting only enabled entries and skipping Factory's own. */
 function unguarded(value: unknown, guard: string): boolean {
-  if (typeof value === 'string') return (value.includes('skills/impeccable/scripts/impeccable') || /(?:^|[\s/'"])impeccable['"]?\s+hook\b/.test(value)) && !value.includes(guard);
+  if (typeof value === 'string') return launches(value) && !value.includes(guard);
   if (Array.isArray(value)) return value.some((item) => unguarded(item, guard));
   if (!object(value) || value.enabled === false) return false;
   return Object.values(value).some((item) => unguarded(item, guard));
 }
 
-/** Whether a manifest part holds a hook command Factory didn't write. */
-function foreign(value: unknown, guard: string): boolean {
-  if (Array.isArray(value)) return value.some((item) => foreign(item, guard));
-  return object(value) && Object.entries(value).some(([key, item]) => key === 'command' ? typeof item === 'string' && !item.includes(guard) : foreign(item, guard));
+/** Whether a manifest part holds a hook command that is neither Factory's nor, when `launcher`, Impeccable's own. */
+function foreign(value: unknown, guard: string, launcher: boolean): boolean {
+  if (Array.isArray(value)) return value.some((item) => foreign(item, guard, launcher));
+  return object(value) && Object.entries(value).some(([key, item]) => key === 'command'
+    ? typeof item === 'string' && !item.includes(guard) && !(launcher && launches(item))
+    : foreign(item, guard, launcher));
 }
 
 /** A Claude or Codex hooks table with Factory's earlier entries taken out. */
@@ -106,7 +111,8 @@ function register(deps: HookDeps, name: string): Result {
     if (unguarded(hooks ? file.hooks : file, guard)) {
       return { ok: false, line: line(`conflict. ${where} already runs Impeccable without Factory's clone check, so Factory left it untouched. Remove those Impeccable entries by hand, then rerun ${deps.rerun}.`) };
     }
-    if (named && object(file[NAME]) && file[NAME].enabled !== false && foreign(file[NAME], guard)) {
+    // A switched-off entry of Impeccable's own gets replaced; any other command in the entry is the person's.
+    if (named && object(file[NAME]) && foreign(file[NAME], guard, file[NAME].enabled === false)) {
       return { ok: false, line: line(`conflict. ${where} has an "${NAME}" entry with commands Factory didn't write, so Factory left it untouched. Move those commands to another entry, then rerun ${deps.rerun}.`) };
     }
     if (hooks) {

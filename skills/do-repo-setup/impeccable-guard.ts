@@ -20,7 +20,7 @@ function paths(event: unknown) {
   const files = [input.file_path, input.path, event.file_path, args.file_path, args.Path, args.TargetFile, args.path].filter((file) => file !== undefined);
   // Codex's apply_patch names its files inside the patch.
   if (typeof input.command === 'string') files.push(...input.command.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm).map((match) => match[1] ?? match[2]));
-  if (('tool_input' in event || 'toolCall' in event || 'tool_name' in event) && !files.length) throw new Error('edit names no files');
+  if ((event.hook_event_name === 'PostToolUse' || 'tool_input' in event || 'toolCall' in event || 'tool_name' in event) && !files.length) throw new Error('edit names no files');
   const base = [...(event.cwd === undefined ? [] : [event.cwd]), ...[event.workspacePaths, event.workspace_roots].filter(Array.isArray).flat()];
   if (!base.length) throw new Error('no working directory');
   const at = (path: unknown) => {

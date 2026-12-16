@@ -125,6 +125,7 @@ test('the guard runs nothing outside an approved clone with a valid config, or w
   quiet('an empty event, even from inside the clone', {});
   quiet('an event that is not an object', []);
   quiet('a workspace root in another repo', { hook_event_name: 'Stop', cwd: dir, workspace_roots: [join(home, 'unrelated')] });
+  quiet('an edit event with its tool fields missing', { hook_event_name: 'PostToolUse', cwd: dir });
   quiet('an edit that names no files', { hook_event_name: 'PostToolUse', cwd: dir, tool_name: 'apply_patch', tool_input: { command: 'garbled' } });
   assert.ok(fire(home, 'claude', { hook_event_name: 'Stop', cwd: dir }).invoked, 'a Stop event in the clone runs');
 
@@ -221,6 +222,10 @@ test('an app that already runs Impeccable unguarded, or whose manifest is unread
   const before = readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8');
   assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\. .* has an "impeccable" entry with commands Factory didn't write/);
   assert.equal(readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8'), before);
+  writeFileSync(join(home, '.gemini/config/hooks.json'), JSON.stringify({ impeccable: { enabled: false, Stop: [{ type: 'command', command: 'say done' }] } }));
+  const disabled = readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8');
+  assert.match(refresh(deps)[2]!.line, /^impeccable hooks \(antigravity\): conflict\./, 'switched off, it is still the person\'s');
+  assert.equal(readFileSync(join(home, '.gemini/config/hooks.json'), 'utf8'), disabled);
 
   // Impeccable on the PATH counts as unguarded too.
   const bare = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"impeccable hook"}]}]}}';
