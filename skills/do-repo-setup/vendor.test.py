@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,16 @@ from vendor import vendor
 
 
 class VendorTest(unittest.TestCase):
+    def test_prepare_preserves_existing_exit_status_without_verifier(self):
+        skill = Path(__file__).with_name("SKILL.md").read_text()
+        example = re.search(r"`<existing> && (.*?factory-verifier install-hook[^`]*?)`", skill)
+        self.assertIsNotNone(example)
+        with tempfile.TemporaryDirectory() as directory:
+            for command, expected in [("true", 0), ("false", 1)]:
+                result = subprocess.run(["sh", "-c", f"{command} && {example[1]}"],
+                                        cwd=directory, capture_output=True)
+                self.assertEqual(result.returncode, expected)
+
     def test_one_revision_per_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -79,7 +79,7 @@ _Avoid_: phase, step
 ## Verifier
 
 **Verifier**:
-The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted checks, the review (`do-review`) and Verifier screenshots. It is separate from Hopper. Its code's canonical source is `packages/verifier`; the setup skill carries a generated delivery copy in `verifier/`. Formerly Verify.
+The tools that prove a change is good: the Verifier contract, its checks, preflight, the hosted checks, the review (`do-review`) and Verifier screenshots. It is separate from Hopper. Each `do-repo-setup` run fetches the selected files from `packages/verifier` at one commit on Factory’s `main`. Formerly Verify.
 _Avoid_: Verify, Factory Verify, Hopper checks
 
 **Autopilot**:

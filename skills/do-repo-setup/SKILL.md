@@ -232,7 +232,7 @@ Skip this step if step 1 found no dev server. Otherwise do each part that isn't 
 
 ## 9. Factory Verifier
 
-Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are missing or a vendored file had uncommitted edits in step 1, report what prevented installation. Stop this step on failure and skip dependent settings.
+Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are missing or a selected vendored file had uncommitted edits in step 1, report what prevented installation. For a previous setup left uncommitted, tell the maintainer to review and commit its files before rerunning. Stop this step on failure and skip dependent settings.
 
 1. **Vendor once per run.** From the consuming repo root run `python3 <skill-dir>/vendor.py` with the Python 3.11+ interpreter and the helper beside this skill. Append `--autopilot` only for an enabled repo. It resolves Factory main once at the start of installation and fetches the selected scripts and workflows at that SHA before replacing differing copies. Committing the copies pins them until setup runs again. Never remove existing Autopilot files on a manual run.
 2. **Contract.** Only if absent, create `.factory/verifier.toml` with:
@@ -245,7 +245,9 @@ Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are
    ```
 
    An empty contract verifies nothing. Tell the maintainer to declare real build and integration checks. Leave existing contracts intact.
-3. **Hook.** Run `./scripts/factory-verifier install-hook` now. Preserve foreign hooks and report conflicts. Chain that command once at the end of `orca.yaml` → `scripts.setup` as in step 8, creating the mapping if missing. Also append it once with `&&` to the root `package.json` scripts' `prepare` when the manifest exists, creating the entry if absent. Preserve existing commands.
+3. **Hook.** Run `./scripts/factory-verifier install-hook` now. Chain it once at the end of `orca.yaml` → `scripts.setup` as in step 8, creating the mapping if missing.
+   - When the root manifest exists, use `<existing> && (./scripts/factory-verifier install-hook || true)` for `prepare`, or just the parenthesized part for a new entry. Keep existing failures fatal. Package builds may lack Git, Python or the script. Recognize the guarded form on reruns and wrap an existing bare hook in place.
+   - Check `git config --get core.hooksPath` now and again after any setup or prepare commands, which can change it. Compare the resolved hooks directory with the common Git directory's `hooks`. If redirected or the installer warns of a foreign pre-push hook, leave the configuration and hook untouched. In Finish report the Factory guard as inactive and tell the maintainer to chain `./scripts/factory-verifier pre-push "$@"` into the active hook, passing the full ref updates on stdin to each consumer and propagating failures.
 4. **Push instructions.** Add the following once under Checks in `AGENTS.md`, keeping the repo's full check:
 
    > Integrate the latest default branch and commit. Before every branch push run `scripts/factory-verifier preflight` on the clean tree. All local checks count regardless of paths. Identical trees reuse passing evidence. Checks with `local = false` are hosted only. Hooks can be bypassed. Autopilot neither receives nor validates local proof. Main advancing can change the merge result.

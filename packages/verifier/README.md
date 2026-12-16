@@ -34,7 +34,10 @@ verifies nothing. The hosted workflow expects a default branch named `main`.
 
 For manual installation, copy `factory-verifier` to the consuming
 repo's `scripts/factory-verifier`, keeping it executable. The committed copy is
-the version pin.
+the version pin. Create `.factory/verifier.toml` with `version = 1` and your
+checks, then run `./scripts/factory-verifier install-hook`. If you use a custom
+hooks directory or already have a pre-push hook, integrate Verifier into the
+active hook as described in [repo setup](../../skills/do-repo-setup/SKILL.md#9-factory-verifier).
 
 ## Hosted checks
 
@@ -80,4 +83,4 @@ comments, and creates related-issue links. It exchanges credentials at
 only in memory. Client-credentials tokens act as the app, last 30 days, and have
 no refresh token; no separate `actor` parameter is required for this grant.
 See [Linear's OAuth documentation](https://linear.app/developers/oauth-2-0-authentication#client-credentials-tokens).
-Creating the app, installing this workflow, and setting secrets remain rollout work.
+Creating the app and setting secrets remain rollout work.
