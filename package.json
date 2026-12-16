@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "(./scripts/factory-verifier install-hook || true)",
     "setup": "node packages/setup/setup.ts",
     "test": "node scripts/test.ts"
   }
