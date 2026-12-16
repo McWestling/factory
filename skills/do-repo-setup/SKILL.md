@@ -1,6 +1,6 @@
 ---
 name: do-repo-setup
-description: Set up a repo for the factory skills. Points AGENTS.md at the home repo's tracker doc when the values live in another repo, removing any local copy; otherwise writes the repo's values-only tracker doc (`docs/issue-tracker.md`) from Linear and a fixed template, asking only what neither settles, and links it from AGENTS.md. It points AGENTS.md at the shared principles doc when the home repo has one. It writes the repo's own Review rule into AGENTS.md, copies the Tool Stack's scripts-language rule into AGENTS.md, links the repo's Help guide under `## Help` when it has one, offers to run the Adding a repo blocks on the Tool Stack's service pages, fills in any missing parts of the README's non-developer intro, writes a first public page when the repo has none, moves the repo's setup into `scripts/setup` when it has any, and installs the dev-port convention in a repo with a dev server. Re-running fills gaps and offers each template line the doc has drifted from. It ends by offering a draft PR of what it wrote.
+description: Set up a repo for the factory skills. Points AGENTS.md at the home repo's tracker doc when the values live in another repo, removing any local copy; otherwise writes the repo's values-only tracker doc (`docs/issue-tracker.md`) from Linear and a fixed template, asking only what neither settles, and links it from AGENTS.md. It points AGENTS.md at the shared principles doc when the home repo has one. It writes the repo's own Review rule into AGENTS.md, copies the Tool Stack's scripts-language rule into AGENTS.md, links the repo's Help guide under `## Help` when it has one, offers to run the Adding a repo blocks on the Tool Stack's service pages, fills in any missing parts of the README's non-developer intro, writes a first public page when the repo has none, moves the repo's setup into `scripts/setup` when it has any, installs Factory Verifier and optional Autopilot, and installs the dev-port convention in a repo with a dev server. Re-running fills gaps and offers each template line the doc has drifted from. It ends by offering a draft PR of what it wrote.
 disable-model-invocation: true
 ---
 
@@ -20,7 +20,7 @@ Run this before anything else; it asks nothing, so it doesn't count toward the q
 
 - **`gh`:** run `gh auth status`. If `gh` is missing or the command fails, stop and tell the user to install it or run `gh auth login`, then run setup again.
 - **Upstream skills:** inspect the current agent's advertised skills for `grilling`, `domain-modeling`, `research`, `prototype`, `tdd`, `codebase-design` and `code-review`, either all prefixed `mattpocock-skills:` or all bare from `mattpocock/skills`. The last two support upstream TDD. Use the agent's existing plugin list and skills-CLI list/lock to distinguish an enabled installation from one merely cached on disk. An installation that this session cannot discover is pending, not usable. Do not invoke a dependency just to check setup: it may start an interview or edit files.
-- **Orca:** recommended, never required. It's found if any `ORCA_*` environment variable is set or `orca` is on the `PATH`. If not, carry on and mention it in [Finish](#9-finish).
+- **Orca:** recommended, never required. It's found if any `ORCA_*` environment variable is set or `orca` is on the `PATH`. If not, carry on and mention it in [Finish](#10-finish).
 
 ### Dependency installation
 
@@ -53,18 +53,21 @@ After the step 3 answer, run only the approved route, then recheck the current a
 ## 1. Find what exists
 
 1. **Tracker doc path:** Find it through `AGENTS.md`, which names either a path in this repo or a doc in another repo (like `docs/issue-tracker.md` in `owner/name`); read another repo's doc from its checkout, found through `orca repo list --json`. If `AGENTS.md` names none, use `docs/issue-tracker.md`.
-   - **Pointer repo:** `AGENTS.md` names a doc in another repo, so that repo is the **home repo** and this one is settled: never ask the home repo question, never write a local doc, and never edit the home repo's checkout. Find its checkout in `orca repo list --json` by matching its `origin` remote, and read the doc there. If there is no checkout, no Orca, or no doc at that path, note it for [Finish](#9-finish). Skip the doc's gaps, drift and template questions below: they belong to the home repo's run.
+   - **Pointer repo:** `AGENTS.md` names a doc in another repo, so that repo is the **home repo** and this one is settled: never ask the home repo question, never write a local doc, and never edit the home repo's checkout. Find its checkout in `orca repo list --json` by matching its `origin` remote, and read the doc there. If there is no checkout, no Orca, or no doc at that path, note it for [Finish](#10-finish). Skip the doc's gaps, drift and template questions below: they belong to the home repo's run.
    - **Otherwise:** list the candidate home repos for [step 3](#3-ask-once): each repo in `orca repo list --json`, other than this one, whose checkout holds a tracker doc and whose `AGENTS.md` doesn't point elsewhere. Without Orca there are none.
 2. **Existing doc:** if it exists, read it. Every value already in it is settled: you never overwrite it, only fill gaps. A **gap** is a template heading that is missing or empty, or a line starting `TODO:`.
 3. **AGENTS.md:** note whether it links the tracker doc, whether it has a `## Principles` pointer, any other links to a local doc, whether it has a `## Scripts` section, whether it has a `## Help` heading (and whether the repo has a Help guide — a doc telling contributors how to write the repo's Help articles, such as `docs/help.md`; Help articles alone are not a guide), and whether it says how PRs are reviewed (a **Review** line under `## Pull requests`).
 4. **README:** read `README.md`, if any, and note which parts of the intro it has, using [step 6](#6-readme-intro)'s check, and whether `docs/public-page/README.md` exists.
 5. **Setup and dev server:** read `scripts/setup`, the CI workflows, the `dev` script in the root `package.json` (the workspace root's, in a monorepo), `scripts/dev-port`, and `orca.yaml`. No `package.json` or no `dev` script means no dev server: skip [Dev ports](#8-dev-ports).
    When writing or checking `orca.yaml` setup, recommend setting Orca's setup policy to off by default in the repo settings. This lets Linear-only sessions start without installing dependencies; delegated `do-implement` runs still get setup from the Runner when they request it.
-6. **Working tree:** note the current branch and which files `git status` already shows as changed, so [Finish](#9-finish) can tell setup's changes from the user's.
+6. **Working tree:** note the current branch and which files `git status` already shows as changed, so [Finish](#10-finish) can tell setup's changes from the user's.
+
+7. **Verifier:** even in pointer repos and repos without a dev server, check Git, Python 3.11+, authenticated `gh`, the contract, vendored files, hooks and root `prepare`. Keep the repo's Review rule from `AGENTS.md`, falling back to a repo-specific rule in the old local tracker doc before migration. Ignore the shared pointer to each repo's rule.
+8. **GitHub:** confirm the destination against origin. Read its default branch, squash setting, effective rulesets, Actions variables and reporter secret **names only**. Distinguish missing from unreadable. The shipped Verifier workflow targets `main`. For another default branch, flag the mismatch and defer hosted settings and Autopilot. Never guess a target or change protections you can't inspect.
 
 ## 2. Read Linear
 
-In a pointer repo, read only the Tool stack and its Adding a repo blocks. Otherwise, read in parallel:
+In a pointer repo, read the Tool stack, its Adding a repo blocks and the initiative mapping needed for the reporter. Otherwise, read in parallel:
 
 - **Workspace and team:** `get_workspace` for its name; `list_teams`, ignoring retired teams.
 - **Issue statuses:** `list_issue_statuses` for the team, in workflow order.
@@ -79,6 +82,9 @@ In a pointer repo, read only the Tool stack and its Adding a repo blocks. Otherw
 Collect everything below that applies, and ask it all in one AskUserQuestion round (at most 4 questions per call; more calls only if needed). Write each question for someone new to the factory: say what you found in plain words, say what each option will do, and put the recommended one first. If someone new couldn't answer it, don't ask: use the default. Skip anything the existing doc already settles.
 
 - **Home repo:** unless this is a pointer repo, ask once whether this repo's tracker values live in another repo. Ask it first, in its own call, since its answer decides which questions below apply. Offer each candidate from step 1 as `owner/name`, and **This repo holds them**; recommend the first candidate when there is one, otherwise **This repo holds them**. The user can type another `owner/name`. Picking another repo makes it the home repo and this a pointer repo for the rest of the run: check its doc as step 1 does, and skip the doc questions below. Picking this repo, or skipping, writes the doc here as usual.
+- **Review:** if unsettled, offer Autopilot (recommended) or manual readiness and merge. Explain that once merged to the default branch, Autopilot marks same-repo drafts ready only when `verifier` passes, Hopper's `do-review` posts success on `review` for that head and there is no conflict. Confirm the repo has a review source. Falling behind alone is fine. It returns PRs it marked ready to draft if they stop qualifying. The `no-autopilot` label holds a PR. Autopilot neither needs Linear credentials nor comments there.
+- **Merges:** only with Autopilot and no settled choice, offer **Manual merges** (default) or **Enable low-risk squash merges** separately. Preview the exact repo variable change. Warn that token merges can skip push-triggered deploys. Respect existing settings, including a live `AUTOPILOT_MERGE=true`. If the rule and live setting disagree, flag it and ask before reconciling. Treat an enabled switch on a repo without Autopilot as a conflict before installing it. Defer activation unless the maintainer explicitly approves automatic merges or disables the switch. Never infer consent from enabling Autopilot.
+- **GitHub settings:** show only missing or differing settings from step 9, naming the destination, current and proposed values. Offer **Apply shown changes** or **Skip for now**. Exclude the merge switch from this approval. If new workflows must land first, explain what must wait. Ask nothing for matching settings.
 - **Dependencies:** when the machine check finds missing upstream skills, offer **Install for this agent** (recommended) or **Skip for now**, naming the route and exact commands from [Dependency installation](#dependency-installation). If the current agent cannot be identified, ask which agent to target in this same round before running any installer.
 - **Team:** more than one active team. Which one does this repo's work live in?
 - **Repo line:** a product initiative whose first description line isn't exactly `Repo: owner/name` or `Repo: none`. Offer the likely repo (this one, if the name fits), `Repo: none`, and leaving it for later. Offer to write the answer to the initiative.
@@ -103,13 +109,13 @@ Collect everything below that applies, and ask it all in one AskUserQuestion rou
   exit 1'
   ```
 
-  Use the printed path as `<python>` for every `adopt.py` call in this setup run. If it prints nothing, skip the blocks and name their pages in [Finish](#9-finish). Otherwise pipe each block to `<python> adopt.py check` (the `adopt.py` beside this file), from the repo root. The check only reads: it runs none of the block's commands, so it can't tell whether a service is already set up, and you must not run them yourself to find out. For each page whose check prints `applies: yes`, ask: **Run** (recommended) or **Skip for now**, naming the page, with the check's `done-check:`, `run:` and `maintainer:` lines verbatim in the option's preview. Explain that **Run** approves the `done` command first and the steps only if it does not exit 0. Ask nothing for a page that doesn't apply.
+  Use the printed path as `<python>` for every `adopt.py` call in this setup run. If it prints nothing, skip the blocks and name their pages in [Finish](#10-finish). Otherwise pipe each block to `<python> adopt.py check` (the `adopt.py` beside this file), from the repo root. The check only reads: it runs none of the block's commands, so it can't tell whether a service is already set up, and you must not run them yourself to find out. For each page whose check prints `applies: yes`, ask: **Run** (recommended) or **Skip for now**, naming the page, with the check's `done-check:`, `run:` and `maintainer:` lines verbatim in the option's preview. Explain that **Run** approves the `done` command first and the steps only if it does not exit 0. Ask nothing for a page that doesn't apply.
 - **Template change:** a line or section in the doc that differs from the template with its slots filled, including one the template no longer has. Ask: "Factory's template now reads <new text>. Switch, or keep yours?", with **Switch** first.
 - **Drift:** on a re-run, a value in the doc that Linear contradicts (a renamed status, a deleted view). Offer to update the doc line or keep it.
 
 Labels Linear has that the template doesn't use (like a `Release` label) are fine: say nothing about them.
 
-If the user skips a question that fills a slot, write `TODO:` and the question in place of the slot's line.
+Skipping any GitHub action makes no corresponding write. If the user skips a question that fills a slot, write `TODO:` and the question in place of the slot's line.
 
 ## 4. Write
 
@@ -138,7 +144,7 @@ If the user skips a question that fills a slot, write `TODO:` and the question i
    Read the design rules every repo follows in [`docs/principles.md`](https://github.com/owner/name/blob/HEAD/docs/principles.md) in `owner/name` before designing a change.
    ```
 
-4. **Review rule:** if `AGENTS.md` doesn't say how PRs are reviewed, add a **Review** line under a `## Pull requests` heading, creating the heading if needed. Use the old **Review** line of the local copy you deleted or the doc you updated, when it describes this repo rather than reading `` each repo's `AGENTS.md` holds its own review rule ``. Otherwise write the default:
+4. **Review rule:** preserve or migrate the repo's rule under `## Pull requests` in `AGENTS.md`. Record a new choice there, never in the shared tracker. For Autopilot write “**Review:** Open drafts. Autopilot marks them ready after checks and review pass without conflicts. The maintainer merges.” For approved automatic merges replace the last sentence with “Autopilot squash-merges low-risk PRs. The maintainer merges the rest.” Preserve custom wording and record any pending activation. For manual review use:
 
    ```markdown
    - **Review:** no PR autopilot in this repo. PRs open as drafts; the maintainer marks them ready and merges.
@@ -154,11 +160,11 @@ If the user skips a question that fills a slot, write `TODO:` and the question i
    If the repo has no Help guide, skip this and leave out the heading.
 7. **Linear:** make the changes the user picked in step 3, and nothing else.
 
-Don't commit yet; [Finish](#9-finish) offers that.
+Don't commit yet; [Finish](#10-finish) offers that.
 
 ## 5. Adding a repo
 
-Skip this step if no page has a block or the user picked Run for none. Otherwise, for each page they picked, in Tool Stack order, pipe its block to `<python> adopt.py run` from the repo root, using the interpreter selected in [the interview](#3-ask-once). It first runs the approved `done` command, if present; exit 0 prints `done: yes` and skips the steps. Otherwise it runs the approved steps in order, stops at the first failure, and prints only `ok:` and `failed:` lines (never the commands' output) and the `maintainer:` steps it didn't run. Keep those lines for [Finish](#9-finish).
+Skip this step if no page has a block or the user picked Run for none. Otherwise, for each page they picked, in Tool Stack order, pipe its block to `<python> adopt.py run` from the repo root, using the interpreter selected in [the interview](#3-ask-once). It first runs the approved `done` command, if present; exit 0 prints `done: yes` and skips the steps. Otherwise it runs the approved steps in order, stops at the first failure, and prints only `ok:` and `failed:` lines (never the commands' output) and the `maintainer:` steps it didn't run. Keep those lines for [Finish](#10-finish).
 
 A failed page doesn't stop setup: carry on with the next page and the steps below. Never retry, fix or work around a failed step, install a tool a step needs, or fetch a credential for it; the maintainer does that.
 
@@ -196,9 +202,9 @@ Draft it from the README intro (as it stands after the step above) and the repo 
 
 `scripts/setup` is the one command that gets a checkout ready, the same in every repo, so people and agents can name it without knowing the repo. It is safe to rerun, Orca's worktree hook and CI both run it, and after it has run once, every new shell in that checkout can run the repo's documented commands. A repo with nothing to set up has no script.
 
-1. **Find the setup:** the commands a fresh clone needs before its documented commands work: `orca.yaml` `scripts.setup` (leaving out `./scripts/dev-port`, which [Dev ports](#8-dev-ports) owns), the install steps CI runs before its checks, and any install step `AGENTS.md` or the README tells a reader to run. These often name the same install in different forms: take each install once, in the `orca.yaml` or docs form, and leave out a CI install that differs from it. If there are none, skip this step: never write an empty script.
+1. **Find the setup:** the commands a fresh clone needs before its documented commands work: `orca.yaml` `scripts.setup` (excluding the dev-port and Verifier hook commands owned by steps 8 and 9), the install steps CI runs before its checks, and any install step `AGENTS.md` or the README tells a reader to run. These often name the same install in different forms: take each install once, in the `orca.yaml` or docs form, and leave out a CI install that differs from it. If there are none, skip this step: never write an empty script.
 2. **Write it:** if `scripts/setup` exists, keep it. Otherwise write it, executable, running those installs in order from the repo root, within the repo's `## Scripts` rule (a few lines of shell usually do). It must not rely on anything set in the shell that runs it, and must leave nothing a later shell has to set: anything later commands need goes in the checkout's files, never in exported variables.
-3. **Orca:** make sure `orca.yaml` `scripts.setup` runs `./scripts/setup`, replacing the commands it now holds and keeping any `./scripts/dev-port` after it. If `orca.yaml` is missing, create it with just `scripts:` and `setup: ./scripts/setup`. Dev ports chains after it.
+3. **Orca:** make sure `orca.yaml` `scripts.setup` runs `./scripts/setup`, replacing the commands it now holds and keeping dev-port then Verifier hook commands after it when present. Preserve any other commands not moved into the script. If `orca.yaml` is missing, create it with just `scripts:` and `setup: ./scripts/setup`. Dev ports chains after it.
 4. **CI:** in each CI workflow, replace the install steps it now holds with one step that runs `./scripts/setup`, after any toolchain step (like `actions/setup-node`). Leave a step that installs differently from the script (other flags, a cache) as it is.
 5. **Docs:** where `AGENTS.md` or the README tells a reader to run one of those install commands, name `scripts/setup` instead.
 
@@ -214,7 +220,7 @@ Skip this step if step 1 found no dev server. Otherwise do each part that isn't 
      setup: ./scripts/dev-port
    ```
 
-   If `scripts.setup` already has a command, chain after it (`<existing> && ./scripts/dev-port`, or a new last line in a block scalar). Never replace it.
+   Insert before any Verifier hook. If `scripts.setup` already has another command, chain after it (`<existing> && ./scripts/dev-port`, or a new last line in a block scalar). Never replace it.
 
 3. **Wrap the dev command:** in place when the `dev` script already mentions `scripts/dev-port`. Otherwise prefix the server command so it starts on the workspace's port, passing it the way the server takes one:
 
@@ -224,7 +230,44 @@ Skip this step if step 1 found no dev server. Otherwise do each part that isn't 
 
    Use `vite --port "$PORT"` for Vite, and no flag for a server that reads `PORT` itself. Keep the rest of the command as it was. If the [questions](#3-ask-once) covered the dev command and the user said edit, change that file to take its port from `PORT` and start the `dev` script with the `PORT=…` prefix above. If they skipped, leave it.
 
-## 9. Finish
+## 9. Factory Verifier
+
+Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are missing or a selected vendored file had uncommitted edits in step 1, report what prevented installation. For a previous setup left uncommitted, tell the maintainer to review and commit its files before rerunning. Stop this step on failure and skip dependent settings.
+
+1. **Vendor once per run.** From the consuming repo root run `python3 <skill-dir>/vendor.py` with the Python 3.11+ interpreter and the helper beside this skill. Append `--autopilot` only for an enabled repo. It resolves Factory main once at the start of installation and fetches the selected scripts and workflows at that SHA before replacing differing copies. Committing the copies pins them until setup runs again. Never remove existing Autopilot files on a manual run.
+2. **Contract.** Only if absent, create `.factory/verifier.toml` with:
+
+   ```toml
+   version = 1
+   # [checks.build]
+   # run = "npm run build"
+   # paths = ["**"]
+   ```
+
+   An empty contract verifies nothing. Tell the maintainer to declare real build and integration checks. Leave existing contracts intact.
+3. **Hook.** Run `./scripts/factory-verifier install-hook` now. Chain it once at the end of `orca.yaml` → `scripts.setup` as in step 8, creating the mapping if missing.
+   - When the root manifest exists, use `<existing> && (./scripts/factory-verifier install-hook || true)` for `prepare`, or just the parenthesized part for a new entry. Keep existing failures fatal. Package builds may lack Git, Python or the script. Recognize the guarded form on reruns and wrap an existing bare hook in place.
+   - Check `git config --get core.hooksPath` now and again after any setup or prepare commands, which can change it. Compare the resolved hooks directory with the common Git directory's `hooks`. If redirected or the installer warns of a foreign pre-push hook, leave the configuration and hook untouched. In Finish report the Factory guard as inactive and tell the maintainer to chain `./scripts/factory-verifier pre-push "$@"` into the active hook, passing the full ref updates on stdin to each consumer and propagating failures.
+4. **Push instructions.** Add the following once under Checks in `AGENTS.md`, keeping the repo's full check:
+
+   > Integrate the latest default branch and commit. Before every branch push run `scripts/factory-verifier preflight` on the clean tree. All local checks count regardless of paths. Identical trees reuse passing evidence. Checks with `local = false` are hosted only. Hooks can be bypassed. Autopilot neither receives nor validates local proof. Main advancing can change the merge result.
+   >
+   > Only for a specific unverified push, use `FACTORY_VERIFIER_OVERRIDE="<reason>" git push`. Agents need explicit user authorization for that push. The reason goes in `<git-common-dir>/factory-verifier/overrides.jsonl`. Never persist the override or routinely bypass hooks.
+
+5. **Apply only approved changes** in the destination repo. Leave skipped, ambiguous or inaccessible settings alone. Report failures and pending steps.
+   - For the main-run reporter, use `gh variable set` with `--body` for `FACTORY_VERIFIER_LINEAR_TEAM` (Team key) and `FACTORY_VERIFIER_PRODUCT_LABEL` (this repo's Product label). In pointer repos use the home tracker’s Team and match the destination against its Repo routing via Linear MCP. Skip unresolved values.
+   - Once the hosted check is available, use `gh api` to create or update the default branch ruleset. Require only `verifier` with “require branches to be up to date” off. Preserve unrelated rules, checks and bypass permissions. Flag conflicting protections instead of weakening them. Never require `review` or `autopilot` in the ruleset.
+   - Only with separate explicit approval, squash allowed and both current workflows and scripts already on the default branch, run `gh variable set AUTOPILOT_MERGE --body true`. For a deferred activation, offer the change again once eligible. Otherwise keep manual merges for new installs. Never change an existing switch silently. Recheck approved settings after writing.
+
+## 10. Finish
+
+Include vendored files in the file summary. Report missing checks, pending settings and any need to rerun after workflows land. When automatic merging is chosen, ask the maintainer to check deployment after the first Autopilot merge. For missing or unconfirmed reporter secrets, give the maintainer the applicable commands to run personally. Never ask for, read or set secret values.
+
+```sh
+gh secret set FACTORY_LINEAR_CLIENT_ID
+gh secret set FACTORY_LINEAR_CLIENT_SECRET
+```
+
 
 If all dependencies are advertised and usable, say "Looks good, we're set up!". Otherwise say "Repo setup finished; supporting skills are still pending", name the missing skills or failed install, and give the fresh-session instruction above when needed. Add a few words if the setup script was skipped for having nothing to set up, if dev ports were skipped for having no dev server, or if you replaced a `scripts/dev-port` that had drifted. If an Adding a repo block ran, failed or was skipped for want of Python, add one line naming the maintainer steps left to do and any page that failed, with its failed step and exit code. In a pointer repo whose home repo doc couldn't be read, add one line saying why (no checkout in `orca repo list`, no Orca, or no doc at that path). If the [machine check](#machine-check) didn't find Orca, add one line recommending it, with the link <https://onorca.dev/download>. If you wrote a first public page, add one line saying so and that the maintainer should read it before it's published. If you wrote nothing, stop there.
 
@@ -233,8 +276,9 @@ If you wrote files, name them in one line, then ask once (AskUserQuestion): **Op
 To open the PR:
 
 1. **Branch:** if the current branch isn't the default branch, commit there. Otherwise create a branch from it, named per the tracker doc's **Pull requests** heading; when that rule needs an issue (like a Linear branch name), use `repo-setup`. Never commit or push to the default branch.
+   Integrate the latest default branch before committing. Stop if that would disturb user changes.
 2. **Commit only setup's files:** stage them by path. A file the user had already changed before the run (step 1) stays out, with its setup edits: say which, so they can commit it themselves. Leave every other uncommitted change as it was, and say so if there were any. If that leaves nothing to commit, say so and stop. Use a plain imperative subject, like `Set up the factory tracker doc`.
-3. **Verify and push:** run the repo's full check if `AGENTS.md` names one, and push only if it passes.
+3. **Verify and push:** follow step 9's push instructions. Run the repo's documented full check as well. Push only if both pass. If unrelated edits prevent clean evidence, leave them intact and report the blocked push.
 4. **Draft PR:** open it as a draft, titled per **Pull requests**; with no issue id, use the commit subject. The body follows the short form of do-implement's [pr-template.md](../do-implement/pr-template.md): a paragraph on what setup wrote, saying so when it deleted a local tracker doc copy in favour of the home repo's, a **Why** line when a choice needs one, and a **Checked** line. Never mark it ready or merge it.
 
 End with the PR link.

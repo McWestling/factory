@@ -26,16 +26,25 @@ This folder also holds [agent PR autopilot](../../docs/autopilot.md), a
 workflow that marks an agent's draft PR ready once its checks and review pass,
 and returns it to draft when that stops being true. Repos can opt into automatic
 squash merges of low-risk PRs.
-Nothing installs Verifier for you yet: copy `factory-verifier` to the consuming
+Run [do-repo-setup](../../skills/do-repo-setup/SKILL.md) in the consuming repo.
+It fetches the script and workflow from the same Factory main commit via GitHub,
+installs the hook and offers GitHub settings. Rerun setup to refresh the copies.
+Add real build and integration checks to `.factory/verifier.toml`. The starter
+verifies nothing. The hosted workflow expects a default branch named `main`.
+
+For manual installation, copy `factory-verifier` to the consuming
 repo's `scripts/factory-verifier`, keeping it executable. The committed copy is
-the version pin.
+the version pin. Create `.factory/verifier.toml` with `version = 1` and your
+checks, then run `./scripts/factory-verifier install-hook`. If you use a custom
+hooks directory or already have a pre-push hook, integrate Verifier into the
+active hook as described in [repo setup](../../skills/do-repo-setup/SKILL.md#9-factory-verifier).
 
 ## Hosted checks
 
 Copy `factory-verifier.yml` to
 `.github/workflows/factory-verifier.yml` in a consuming repo. It expects
-`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Installation
-and ruleset configuration are separate work; this repo does not run the workflow.
+`scripts/factory-verifier` and that repo's `.factory/verifier.toml`. Factory itself
+does not run this workflow.
 
 Give the consuming repo's default branch a ruleset that requires the `verifier`
 check, without requiring branches to be up to date. Checks run against the merge
@@ -74,4 +83,4 @@ comments, and creates related-issue links. It exchanges credentials at
 only in memory. Client-credentials tokens act as the app, last 30 days, and have
 no refresh token; no separate `actor` parameter is required for this grant.
 See [Linear's OAuth documentation](https://linear.app/developers/oauth-2-0-authentication#client-credentials-tokens).
-Creating the app, installing this workflow, and setting secrets remain rollout work.
+Creating the app and setting secrets remain rollout work.

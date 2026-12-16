@@ -25,6 +25,7 @@ const suites: [string, string[], string?][] = [
   ['verifier (python)', [python, 'packages/verifier/factory-verifier.test.py']],
   ['verifier (node)', ['node', '--test', 'packages/verifier/autopilot.test.mjs']],
   ['do-repo-setup adopt', [python, 'skills/do-repo-setup/adopt.test.py']],
+  ['do-repo-setup vendor', [python, 'skills/do-repo-setup/vendor.test.py']],
   ['do-repo-setup check-skills', ['node', '--test', 'skills/do-repo-setup/check-skills.test.ts']],
   ['do-repo-setup dev-port', ['sh', 'skills/do-repo-setup/dev-port.test.sh']],
   ['conventions', ['node', '--test', 'scripts/conventions.test.ts']],

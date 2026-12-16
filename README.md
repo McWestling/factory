@@ -48,7 +48,7 @@ People who plan their work in Linear and want coding agents to do more of the bu
 | `do-review`     | 🔍 Has an independent reviewer check a draft PR and fixes what it finds until it's happy |
 | `do-closeout`   | 🧹 Checks a thread is good to close and finishes the issue's closeout                    |
 | `do-deep-dive`  | Researches one big question into a long HTML report you can flag and open anywhere       |
-| `do-repo-setup` | Points a repo at its home repo's tracker doc, writes its rules, installs dev ports       |
+| `do-repo-setup` | Connects the tracker, writes repo rules, installs dev ports and Verifier, and offers Autopilot |
 
 Planning (`do-post-its`, `do-triage`, `do-refine`) runs from your home repo’s checkout and reads the other repos’ code. Build work (`do-implement`, `do-review`, `do-closeout`) runs in each product repo. `do-deep-dive` runs from any checkout and changes none of them.
 
@@ -67,7 +67,7 @@ Factory is built for McWestling, not as a product: there is no support, and anyt
 
    It installs the Factory skills and the supporting skills for each agent CLI it finds (Claude Code, Codex and Antigravity), or only the ones you name (`npm run setup -- claude codex antigravity`), and lets them read the folders holding your checkouts. Add `--verify` (`npm run setup -- --verify`) to also check each agent can reach Linear and see them.
 
-4. Run `/do-repo-setup` in each of your repos. It points the repo’s `AGENTS.md` at your fork’s tracker doc, moves its setup into `scripts/setup`, and offers to install the supporting skills, dev ports and your Tool Stack’s service commands ([example](skills/do-repo-setup/adding-a-repo.example.toml)).
+4. Run `/do-repo-setup` in each of your repos. It points the repo’s `AGENTS.md` at your fork’s tracker doc, moves its setup into `scripts/setup`, and installs Verifier’s pre-push hook and hosted workflow. It offers Autopilot, supporting skills, dev ports and your Tool Stack’s service commands ([example](skills/do-repo-setup/adding-a-repo.example.toml)).
 5. Optionally, [deploy your own Cloud Inbox](packages/hopper/README.md#set-up-your-cloud-inbox) to delegate work from Linear.
 
 You need Git, Node.js 22.20+ with npm, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, and [Linear’s MCP server](https://linear.app/docs/mcp) connected to your agent. Python 3.11+ enables service setup; a POSIX shell and `nc` enable dev ports. [Orca](https://onorca.dev/download) is recommended for parallel agent workspaces. Hopper development requires Node.js 26.
