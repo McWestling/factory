@@ -24,6 +24,7 @@ export type PoolSettings = {
   refinement?: boolean;
   /** On: Cloud Inbox queues a review job when a launch's draft PR passes its checks. Missing means off. */
   reviews?: boolean;
+  /** On: resume idle drafts after verifier failures or merge conflicts. Missing means off. */
   fixes?: boolean;
   /** The model name a review job's reviewer runs on, unless the Fable check said yes for the PR's launch. Required while `reviews` is on. */
   reviewer?: string;

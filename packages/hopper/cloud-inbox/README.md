@@ -184,7 +184,7 @@ accepts a viewer secret.
 | `PUT /settings` | Owner replaces the pool settings (JSON, at most 64 KiB); 400 names the bad key. |
 | `POST /jobs/claim` | Stores the machine's latest `status.json`, sent as the body (JSON object, at most 64 KiB), and marks it seen; then claims the oldest eligible job for 10 minutes, with the pool settings as `settings`. `?kinds=` lists the [job kinds](#job-kinds) to take, such as `delegation,closeout,refinement,review,fix`; 204 when empty; `409 {"error":"no-settings"}` while no settings are saved, leaving the job queued. |
 | `GET /jobs/watching` | Recovers this machine's launched jobs, with `opened: true` on one whose PR is linked and still open. |
-| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs) [review](#review-jobs) or [fix job](#fix-jobs), also the launch details. |
+| `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs), [review](#review-jobs) or [fix job](#fix-jobs), also the launch details. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
 | `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. |
 | `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. Once the PR is linked, answers `opened: true` and the [head commit](#review-jobs) until the PR merges or closes; `&idle=true` says no agent is working in the launch's worktree. |
@@ -311,7 +311,8 @@ same read would also start a review.
 Each head queues at most one fix, independently of its review. Cloud Inbox opens
 a new Linear session pinned to the launch machine. A claim with `?kinds=fix`
 gets the same draft checks as a review and a task with `kind: "fix"`, `launch`
-and the Autopilot description in `fixReason`.
+and the Autopilot description in `fixReason`. If the head changed while the job
+waited, the task returns `skip: "new-head"` instead of launching the old fix.
 
 ### Pool status
 

@@ -56,9 +56,10 @@ export type Task = {
    * `canceled`: the issue was canceled. `unreadable`: no attached PR is the launch's, merged, and
    * GitHub refused one for a token problem. `unverified`: no attached PR is the launch's, merged.
    * For a review or fix, `unreadable` and `unverified` mean its PR couldn't be read or isn't the launch's,
+   * `new-head` means a fix waited while the PR changed,
    * and `not-draft` that the PR was merged, closed or marked ready for review.
    */
-  skip?: 'canceled' | 'unreadable' | 'unverified' | 'not-draft';
+  skip?: 'canceled' | 'unreadable' | 'unverified' | 'not-draft' | 'new-head';
   delegated: boolean;
   creatorId: string | null;
   identifier: string;
@@ -81,6 +82,7 @@ export type Head = {
   verifier: 'success' | 'pending' | 'failure' | 'none';
   /** The commit has a `review` commit status, whatever its state. */
   reviewed: boolean;
+  /** The head commit’s Autopilot status, when present. */
   autopilot?: { state: string; description: string | null };
 };
 

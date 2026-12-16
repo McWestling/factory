@@ -766,7 +766,8 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
         const { head } = status;
         if (head && heads.get(job.sessionId) !== JSON.stringify(head)) {
           heads.set(job.sessionId, JSON.stringify(head));
-          log('pr-open', { head: head.sha, draft: head.draft ? 'yes' : 'no', verifier: head.verifier, reviewed: head.reviewed ? 'yes' : 'no' });
+          log('pr-open', { head: head.sha, draft: head.draft ? 'yes' : 'no', verifier: head.verifier, reviewed: head.reviewed ? 'yes' : 'no',
+            autopilot: head.autopilot?.state ?? 'none' });
         }
         continue;
       }
@@ -887,7 +888,7 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claimed
   finally {
     const entry = { identifier: value.current.identifier, outcome, ...job, time: time(deps) };
     value.recent = [...value.recent, entry].slice(-10);
-    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'fix-launched', 'fix-canceled', 'fix-not-draft'].includes(outcome) ? null : entry;
+    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head'].includes(outcome) ? null : entry;
     value.current = null;
     writeStatus(deps);
   }
@@ -940,6 +941,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     // Cloud Inbox made this session itself and verified the launch, so the delegate and creator don't apply.
     const pr = stage === 'closeout' ? 'merged PR' : 'draft PR';
     if (task.skip === 'canceled') return refuse('canceled', `Issue canceled; no ${stage} launched.`, 'response');
+    if (task.skip === 'new-head') return refuse('new-head', 'The PR has a newer commit. No fix launched.', 'response');
     if (task.skip === 'not-draft') return refuse('not-draft', `The PR is no longer an open draft; no ${stage} launched.`, 'response');
     if (task.skip === 'unreadable') {
       return refuse('unreadable', `Couldn't read the ${pr} from GitHub; check Cloud Inbox's GitHub token. Nothing launched. ${byHand}`, 'response');

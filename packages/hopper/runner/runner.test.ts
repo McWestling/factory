@@ -173,6 +173,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     responses.length = 0;
     issueEdits.length = 0;
     if (task.skip === 'canceled') status.issueState = 'canceled';
+    if (task.skip === 'new-head') pr.sha = 'b'.repeat(40);
     if (task.skip === 'not-draft') pr.draft = false;
     if (task.skip === 'unreadable') hooks.unreadable = true;
     if (task.skip === 'unverified') status.head = 'someone/else';
@@ -364,6 +365,9 @@ test('an opened PR is logged only when its head commit\'s state changes', async 
   f.inbox.pr.statuses = ['review'];
   await f.pass();
   assert.deepEqual(states(), [['yes', 'success', 'no'], ['yes', 'success', 'yes']]);
+  f.inbox.pr.fixReason = 'needs fix: verifier';
+  await f.pass();
+  assert.equal(f.logs.filter((fields) => fields.outcome === 'pr-open').at(-1)?.autopilot, 'failure');
 });
 
 test('an older Cloud Inbox that calls the session complete ends the watch as before', async () => {
@@ -3329,4 +3333,11 @@ test('a fix resumes implementation in the launch workspace on its builder or sta
     assert.equal(argAfter(args, '--prompt'), '/do-implement ABC-123\nDelegated run: nobody is watching this session.\nAutopilot: needs fix: conflicts with main. Merge the default branch first.');
     assert.match(f.updates[0]![1], /^🛠️/);
   }
+});
+
+test('a waiting fix skips a newer draft head without launching an agent', async () => {
+  const f = await reviewFakes({ ...reviewTask, kind: 'fix', fixReason: 'needs fix: verifier', skip: 'new-head' });
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'fix-new-head');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(f.updates, [['response', 'The PR has a newer commit. No fix launched.']]);
 });
