@@ -64,8 +64,8 @@ function app(deps: HookDeps, name: string) {
 
 /** Whether a command runs Impeccable's launcher, by its skills path or as `impeccable hook`. */
 const launches = (command: string) => command.includes('skills/impeccable/scripts/impeccable') || /(?:^|[\s/'"])impeccable['"]?\s+hook\b/.test(command);
-/** Whether a command is Impeccable's launcher alone, safe to replace: one plain path to it, then `hook`, and nothing else. */
-const upstream = (command: string) => /^\s*(?:"(?:[^"$`\\]*\/)?impeccable"|'(?:[^']*\/)?impeccable'|(?:[^\s"'`$;&|<>()\\]*\/)?impeccable)\s+hook\s*$/.test(command);
+/** Whether a command is Impeccable's launcher alone, safe to replace: one plain path to it, then `hook`, and nothing else. An unquoted path allows only path characters, and only spaces or tabs separate words, so no newline, assignment or glob slips in. */
+const upstream = (command: string) => /^[ \t]*(?:"(?:[^"$`\\]*\/)?impeccable"|'(?:[^']*\/)?impeccable'|(?:[\w.~\/-]*\/)?impeccable)[ \t]+hook[ \t]*$/.test(command);
 
 /** Whether a manifest part runs Impeccable's launcher, counting only enabled entries and skipping Factory's own. */
 function unguarded(value: unknown, guard: string): boolean {
