@@ -52,13 +52,19 @@ jobs:
           import json
           import os
           import subprocess
+          import sys
 
           args = ["scripts/factory-verifier", "plan"]
           if os.environ["EVENT_NAME"] == "pull_request":
+              # Also runs the Impeccable design check on the PR's changed UI files when the
+              # repo has .impeccable/config.json. Its results print to the log; a failure fails this job.
               args += ["--base", os.environ["BASE_SHA"], "--head", os.environ["HEAD_SHA"]]
           else:
               args += ["--all"]
-          plan = json.loads(subprocess.check_output(args, text=True))
+          result = subprocess.run(args, stdout=subprocess.PIPE, text=True)
+          if result.returncode:
+              sys.exit(result.returncode)
+          plan = json.loads(result.stdout)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("checks=" + json.dumps(plan["checks"], separators=(",", ":")) + "\n")
 
