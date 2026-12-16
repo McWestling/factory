@@ -21,9 +21,10 @@ later merge result or replace hosted checks.
 
 ## Impeccable
 
-Preflight also runs the [Impeccable](https://github.com/pbakaus/impeccable)
+Preflight and PR planning also run the [Impeccable](https://github.com/pbakaus/impeccable)
 design detector when the repo root has `.impeccable/config.json`. Without that
-file it does nothing. To adopt it, commit that file; `{}` is enough.
+file it does nothing. To adopt it, commit that file; `{}` is enough. The hosted
+workflow needs no change: its existing `plan` job runs the check on PRs.
 
 It scans existing UI files that changed since the merge base with `origin/main`,
 counting commits, staged, unstaged and untracked files that Git doesn't ignore.
@@ -32,6 +33,14 @@ extensions plus any in the config's `detector.extensions`, and skips the folders
 hidden folders and generated files the detector skips. With nothing selected it
 prints `SKIP impeccable (no changed UI files)` and downloads nothing.
 
+On a PR, `plan --base <sha> --head <sha>` selects the same way from the PR's own
+changes (`base...head`), so changes that reached main after the branch point
+don't count. It scans the files as they are in the checkout, which in the hosted
+workflow is GitHub's merge commit. Results print to stderr, so stdout stays the
+plan JSON; a failure exits 1, which fails the `plan` job and so the `verifier`
+gate, and skips the matrix. `plan --all`, used on main and by dispatched runs,
+never runs it.
+
 Verifier downloads detector engine 0.1.51, the engine paired with Impeccable
 skill 4.13.16, from Impeccable's GitHub releases into
 `${XDG_CACHE_HOME:-~/.cache}/factory/impeccable/0.1.51/`. It checks the download
@@ -39,10 +48,22 @@ and every cached copy against a reviewed SHA-256 pinned in the script. No local
 Impeccable install or skill is needed, and none is used. Builds are pinned for
 macOS and Linux on arm64 and x64.
 
+To bump the engine, change `IMPECCABLE_ENGINE` and the four `IMPECCABLE_SHA256`
+digests in the script in the same commit as the skill pin in
+[Bumping Impeccable](../../README.md#bumping-impeccable). Take the digests from
+`scripts/engine-checksums.txt` in that skill release's bundle, and check the
+extension list in `UI_EXTENSIONS` against the new engine's. Consuming repos get
+the new pin when setup next refreshes their copy of the script.
+
 The scan reads the `detector` section of each shared `.impeccable/config.json`,
 design context such as `DESIGN.md`, and inline waivers. In every `.impeccable`
 folder, root or nested, it leaves out `config.local.json`, the `hook` section and
 `critique`, so personal settings can't change the result.
+
+To accept a finding, use one of the exceptions every agent and run shares: list
+the rule in `detector.ignoreRules` in a committed `.impeccable/config.json`, or
+waive it inline in the file the way Impeccable documents. Local ignores don't
+count.
 
 Every finding prints its severity, rule, `file:line` and message, even on a pass.
 
@@ -97,7 +118,8 @@ commit as of their run, so a PR can pass and still break main once another PR
 merges first; the full run on each push to main catches that and files a Bug.
 
 PRs into main, including drafts, run triggered checks against GitHub's merge
-commit. Pushes to main run every check. After a token merge, Autopilot dispatches
+commit, after planning runs the [Impeccable](#impeccable) check when the repo has
+its config. Pushes to main run every check. After a token merge, Autopilot dispatches
 the same full run on main with the squash commit as `after`. Its parent supplies
 the failure report's `before` commit. Each matrix job uses the check's name, and
 the final `verifier` gate fails if planning or any check fails or is cancelled.

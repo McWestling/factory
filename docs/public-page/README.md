@@ -124,6 +124,8 @@ As soon as a change is merged, an agent starts cleaning up. It checks what we de
 
 Each product has a set of tests and other checks we expect a change to pass. Verifier, the piece of the Factory that runs them, does so while the agent works. Before the agent can open a pull request, it has to show that they passed.
 
+In a product that keeps a design record, Verifier also checks the screens a change touches against it with Impeccable's design detector. A real design problem blocks the change the same way a failing test does, whichever agent made it.
+
 The checks run again on the pull request. If they fail or the change conflicts with another change, Hopper can send an agent back to fix it. Once they pass, the Factory starts the review by itself. After we merge, Verifier runs the checks once more and files a task if something breaks.
 
 By the time we open the list in Shed, the checks have passed and a second agent has read the change. That leaves the human's review time for questions the checks can't answer, like whether a neighbor would mind seeing their name on the list.

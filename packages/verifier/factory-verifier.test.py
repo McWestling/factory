@@ -982,6 +982,64 @@ paths = ["also-unmodified/**"]
         self.env["FACTORY_VERIFIER_OVERRIDE"] = "approved test reason"
         self.assertEqual(push().returncode, 0)
 
+    def pr_merge(self, path, content):
+        """A PR commit on a branch, a UI change on main after it, and GitHub's merge checkout."""
+        main = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-qb", "topic")
+        head = self.commit_change(path, content)
+        self.git("checkout", "-q", "--detach", main)
+        base = self.commit_change("src/base-only.css", "PRIMARY\n")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", head)
+        return base, head
+
+    def test_pr_plan_scans_only_pr_ui_paths_in_the_merge_checkout(self):
+        self.adopt_impeccable()
+        base, head = self.pr_merge("src/page.css", "ADVISORY\n")
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"base": base, "head": head,
+                                                     "checks": ["first", "hosted"]})
+        self.assertEqual(self.scanned(), ["src/page.css"])
+        self.assertIn("PASS impeccable\n  advisory bounce-easing src/page.css:1", result.stderr)
+
+    def test_pr_plan_fails_on_primary_findings_and_operational_errors(self):
+        self.adopt_impeccable()
+        base, head = self.pr_merge("src/page.css", "a {}\nPRIMARY\n")
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["checks"], ["first", "hosted"])
+        self.assertIn("FAIL impeccable: primary findings\n  primary gradient-text src/page.css:2",
+                      result.stderr)
+        self.env["FAKE_IMPECCABLE_SHA256"] = "0" * 64
+        shutil.rmtree(self.cache)
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: engine corrupt: download", result.stderr)
+        (self.root / ".impeccable/config.json").write_text("{not json")
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: invalid .impeccable/config.json", result.stderr)
+
+    def test_pr_plan_skips_engine_without_config_or_ui_paths_and_full_plans_never_scan(self):
+        self.adopt_impeccable()
+        base, head = self.pr_merge("docs/notes.md", "PRIMARY\n")
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["checks"], ["hosted"])
+        self.assertIn("SKIP impeccable (no changed UI files)", result.stderr)
+        self.git("checkout", "-q", "topic")
+        head = self.commit_change("src/page.css", "PRIMARY\n")
+        result = self.impeccable("plan", "--all")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"checks": ["first", "hosted"]})
+        self.assertEqual(result.stderr, "")
+        self.git("rm", "-q", ".impeccable/config.json")
+        self.git("commit", "-qm", "drop config")
+        result = self.impeccable("plan", "--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertFalse(self.cache.exists())
+
     def test_missing_file_and_invalid_encoding(self):
         self.contract.unlink()
         self.assert_fails_cleanly(self.verifier("run", "--all"), ".factory/verifier.toml")

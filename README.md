@@ -103,6 +103,8 @@ The pinned skill version, engine version and bundle digest live together in `PIN
 2. Download its `universal.zip` and take its SHA-256 (`shasum -a 256 universal.zip`). It must match the `sha256` in the release's `universal.zip.sig.json`.
 3. Take the engine version from the zip's `.claude/skills/impeccable/scripts/VERSION`. Setup refuses a bundle whose skill or engine version doesn't match the pin, and takes the engine's digest from the bundle's `scripts/engine-checksums.txt`.
 
+Bump [Verifier's engine pin](packages/verifier/README.md#impeccable) in the same commit.
+
 The next setup run updates every copy Factory manages.
 
 
