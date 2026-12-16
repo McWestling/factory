@@ -21,6 +21,48 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().with_name("factory-verifier")
 
+# Runs the Verifier with a fake Impeccable engine: only this test process swaps the
+# pinned digest and download URL; production values stay fixed in the script.
+IMPECCABLE_RUNNER = """
+import hashlib, os, runpy, sys
+from pathlib import Path
+g = runpy.run_path(sys.argv.pop(1), run_name="factory_verifier")["cli"].__globals__
+engine = Path(os.environ["FAKE_IMPECCABLE_ENGINE"])
+digest = os.environ.get("FAKE_IMPECCABLE_SHA256") or (
+    hashlib.sha256(engine.read_bytes()).hexdigest() if engine.exists() else "0" * 64)
+g["IMPECCABLE_SHA256"] = {g["engine_asset"](): digest}
+g["IMPECCABLE_URL"] = engine.as_uri()
+g["cli"]()
+"""
+
+# Flags PRIMARY, ADVISORY and PARTIAL lines like the real engine's --json mode, and logs
+# what it was given so tests can see the sanitized scan root.
+FAKE_ENGINE = """#!{python}
+import json, os, sys
+root = os.getcwd()
+with open(os.environ["FAKE_IMPECCABLE_LOG"], "a") as log:
+    log.write(json.dumps({{
+        "args": sys.argv[1:], "cwd": root,
+        "config": json.load(open(".impeccable/config.json")),
+        "local": os.path.exists(".impeccable/config.local.json"),
+        "critique": os.path.exists(".impeccable/critique"),
+        "design": os.path.exists("DESIGN.md") and os.path.exists(".impeccable/design.json"),
+    }}) + "\\n")
+findings, partial = [], False
+for path in sys.argv[3:]:
+    for number, line in enumerate(open(path), 1):
+        if "PRIMARY" in line:
+            findings.append({{"antipattern": "gradient-text", "name": "Gradient text", "file": path,
+                             "line": number, "snippet": "background-clip: text"}})
+        if "ADVISORY" in line:
+            findings.append({{"antipattern": "bounce-easing", "name": "Bounce easing", "file": path,
+                             "line": number, "snippet": "cubic-bezier", "advisory": True}})
+        partial |= "PARTIAL" in line
+if findings:
+    print(json.dumps(findings))
+sys.exit(1 if partial else 2 if any(not f.get("advisory") for f in findings) else 0)
+"""
+
 
 class FactoryVerifierTests(unittest.TestCase):
     def setUp(self):
@@ -697,6 +739,189 @@ paths = ["also-unmodified/**"]
         result = self.verifier("run", "--all")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "PASS pass\n")
+
+    def adopt_impeccable(self, config='{"detector": {}}'):
+        engine = self.root.parent / "fake-impeccable"
+        engine.write_text(FAKE_ENGINE.format(python=sys.executable), encoding="utf-8")
+        self.log = self.root.parent / "impeccable.log"
+        self.cache = self.root.parent / "cache"
+        self.env.update(FAKE_IMPECCABLE_ENGINE=str(engine), FAKE_IMPECCABLE_LOG=str(self.log),
+                        XDG_CACHE_HOME=str(self.cache))
+        self.save_contract()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.root / ".impeccable").mkdir(exist_ok=True)
+        (self.root / ".impeccable/config.json").write_text(config, encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-qm", "adopt impeccable")
+
+    def impeccable(self, *args):
+        return subprocess.run([sys.executable, "-c", IMPECCABLE_RUNNER, str(SCRIPT), *args],
+                              cwd=self.root, env=self.env, text=True, capture_output=True)
+
+    def scans(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def scanned(self):
+        """Repo paths the engine was last asked to scan."""
+        scan = self.scans()[-1]
+        return sorted(os.path.relpath(path, scan["cwd"]) for path in scan["args"][2:])
+
+    def test_impeccable_skips_repos_without_config(self):
+        self.adopt_impeccable()
+        self.git("rm", "-q", ".impeccable/config.json")
+        self.commit_change("src/page.css", "PRIMARY\n")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("impeccable", result.stdout)
+        self.assertFalse(self.cache.exists())
+
+    def test_impeccable_primary_finding_blocks_and_shows_rule_location_message(self):
+        self.adopt_impeccable()
+        self.commit_change("src/page.css", "a {}\nPRIMARY\n")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PASS first", result.stdout)
+        self.assertIn("FAIL impeccable", result.stdout)
+        self.assertIn("gradient-text src/page.css:2 Gradient text: background-clip: text", result.stdout)
+
+    def test_impeccable_selects_existing_ui_files_from_merge_base_through_worktree(self):
+        self.adopt_impeccable()
+        for path in ("src/old.css", "src/gone.tsx", "src/kept.tsx"):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("a {}\n")
+        (self.root / ".gitignore").write_text("ignored.css\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "ui")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.commit_change("docs/notes.md")
+        self.commit_change("dist/bundle.js")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SKIP impeccable (no changed UI files)", result.stdout)
+        self.assertEqual(self.scans(), [])
+        self.assertFalse(self.cache.exists())
+        self.git("mv", "src/old.css", "src/new.css")
+        self.git("rm", "-q", "src/gone.tsx")
+        self.git("commit", "-qm", "rename and delete")
+        self.assertIn("PASS impeccable", self.impeccable("preflight").stdout)
+        self.assertEqual(self.scanned(), ["src/new.css"])
+        (self.root / "src/staged.vue").write_text("x\n")
+        self.git("add", "src/staged.vue")
+        (self.root / "src/kept.tsx").write_text("unstaged\n")
+        (self.root / "src/untracked.html").write_text("x\n")
+        (self.root / "ignored.css").write_text("x\n")
+        (self.root / "page.erb").write_text("x\n")
+        result = self.impeccable("preflight")
+        self.assertIn("PASS impeccable", result.stdout)
+        self.assertEqual(self.scanned(), ["src/kept.tsx", "src/new.css", "src/staged.vue",
+                                          "src/untracked.html"])
+        self.assertIn("No evidence saved", result.stdout)
+        (self.root / ".impeccable/config.json").write_text('{"detector": {"extensions": ["ERB"]}}')
+        self.impeccable("preflight")
+        self.assertIn("page.erb", self.scanned())
+
+    def test_impeccable_scan_root_keeps_shared_context_only(self):
+        self.adopt_impeccable('{"hook": {"ignoreRules": ["gradient-text"]}, '
+                              '"detector": {"ignoreRules": ["overused-font"]}}')
+        (self.root / "DESIGN.md").write_text("# Design\n")
+        (self.root / ".impeccable/design.json").write_text("{}")
+        (self.root / ".impeccable/critique").mkdir()
+        (self.root / ".impeccable/critique/ignore.md").write_text("gradient-text\n")
+        (self.root / ".impeccable/config.local.json").write_text('{"detector": {"ignoreRules": ["*"]}}')
+        self.git("add", "-f", ".")
+        self.git("commit", "-qm", "context")
+        self.commit_change("src/page.css", "PRIMARY\n")
+        result = self.impeccable("preflight")
+        self.assertIn("FAIL impeccable", result.stdout)
+        scan = self.scans()[-1]
+        self.assertEqual(scan["config"], {"detector": {"ignoreRules": ["overused-font"]}})
+        self.assertEqual((scan["local"], scan["critique"], scan["design"]), (False, False, True))
+        self.assertTrue(all(arg.startswith(scan["cwd"] + "/") for arg in scan["args"][2:]))
+
+    def test_impeccable_advisories_pass_visibly_and_failures_are_distinct(self):
+        self.adopt_impeccable()
+        self.commit_change("src/page.css", "ADVISORY\n")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS impeccable\n  advisory bounce-easing src/page.css:1", result.stdout)
+        self.commit_change("src/page.css", "PRIMARY\nPARTIAL\n")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: scan incomplete (engine exit 1)", result.stdout)
+        engine = next((self.cache / "factory/impeccable").glob("*/*"))
+        engine.write_text("tampered")
+        result = self.impeccable("preflight")
+        self.assertIn("FAIL impeccable: engine corrupt: " + str(engine), result.stdout)
+        engine.unlink()
+        self.env["FAKE_IMPECCABLE_SHA256"] = "0" * 64
+        self.assertIn("FAIL impeccable: engine corrupt: download", self.impeccable("preflight").stdout)
+        self.assertFalse(engine.exists())
+        del self.env["FAKE_IMPECCABLE_SHA256"]
+        self.env["FAKE_IMPECCABLE_ENGINE"] += "-missing"
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: engine unavailable: download failed", result.stdout)
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        self.assertEqual(json.loads((self.state() / (tree + ".json")).read_text())["passed"], ["first"])
+
+    def test_impeccable_invalid_config_and_missing_history_fail(self):
+        self.adopt_impeccable("{not json")
+        self.commit_change("src/page.css")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: invalid .impeccable/config.json", result.stdout)
+        for config in ('[]', '{"detector": []}', '{"detector": {"extensions": "erb"}}'):
+            (self.root / ".impeccable/config.json").write_text(config)
+            self.assertIn("FAIL impeccable: invalid", self.impeccable("preflight").stdout)
+        self.git("checkout", "-q", ".")
+        (self.root / ".impeccable/config.json").write_text("{}")
+        self.git("commit", "-qam", "fix config")
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        result = self.impeccable("preflight")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL impeccable: missing history", result.stdout)
+
+    def test_impeccable_proof_reuses_tree_and_merge_base_and_pre_push_rejects_stale(self):
+        delivered = self.root / "scripts/factory-verifier"
+        delivered.parent.mkdir()
+        shutil.copy2(SCRIPT, delivered)
+        self.adopt_impeccable()
+        self.commit_change("src/page.css", "ADVISORY\n")
+        remote = self.root.parent / "remote.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True, env=self.env)
+        self.git("remote", "add", "origin", str(remote))
+        self.assertEqual(self.verifier("install-hook").returncode, 0)
+
+        def push():
+            return subprocess.run(["git", "push", "--force", "origin", "HEAD:refs/heads/topic"], cwd=self.root,
+                                  env=self.env, text=True, capture_output=True)
+
+        self.assertIn("missing checks: first, impeccable:", push().stderr)
+        self.assertIn("PASS impeccable", self.impeccable("preflight").stdout)
+        result = self.impeccable("preflight")
+        self.assertIn("SKIP first (already passed)", result.stdout)
+        self.assertIn("SKIP impeccable (already passed)", result.stdout)
+        self.assertEqual(len(self.scans()), 1)
+        self.assertEqual(push().returncode, 0)
+        # The same tree on a newer main: other proof stands, Impeccable reruns.
+        main = self.git("commit-tree", "HEAD~1^{tree}", "-p", "HEAD~1", "-m", "main moved")
+        self.git("update-ref", "refs/remotes/origin/main", main)
+        self.git("reset", "-q", "--hard",
+                 self.git("commit-tree", "HEAD^{tree}", "-p", main, "-m", "same tree, new base"))
+        blocked = push()
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("missing checks: impeccable:", blocked.stderr)
+        self.assertNotIn("first", blocked.stderr)
+        result = self.impeccable("preflight")
+        self.assertIn("SKIP first (already passed)", result.stdout)
+        self.assertIn("PASS impeccable", result.stdout)
+        self.assertEqual(push().returncode, 0)
+        self.commit_change("src/page.css", "PRIMARY\n")
+        self.assertNotEqual(push().returncode, 0)
+        self.env["FACTORY_VERIFIER_OVERRIDE"] = "approved test reason"
+        self.assertEqual(push().returncode, 0)
 
     def test_missing_file_and_invalid_encoding(self):
         self.contract.unlink()
