@@ -87,12 +87,23 @@ One command sets up or refreshes Factory on a Mac: `npm run setup`, from a clean
 
 - It checks Git, Node.js, the GitHub CLI and your agent CLIs before changing anything, and installs none of them.
 - It installs or refreshes every Factory skill from the checkout’s `origin`, and the supporting skills in each agent’s existing form: the plugin for a new Claude Code or Codex install, the skills CLI otherwise. For Antigravity it only reports which supporting skills `agy` can’t see, and installs none. Agents you didn’t choose are left alone.
+- It installs or updates one pinned copy of the [Impeccable](https://github.com/pbakaus/impeccable) design skill for each chosen agent, at `~/.claude/skills`, `~/.agents/skills` or `~/.gemini/config/skills`, plus its engine in `~/.impeccable`. It checks the release against a pinned digest before using it, and installs no hooks, settings or subagents. It updates only copies it installed that nobody has changed since. At a terminal, it offers to take over a matching copy you installed yourself. It leaves any other copy as it is, and prints how to move it aside so a rerun can install. An agent with an Impeccable plugin gets no second copy; setup says to remove the plugin instead. If the release can't be verified, the Impeccable step fails for every agent, changes nothing, and setup carries on. In any repo, `do-repo-setup` offers the same step for the agent you're using, and you can skip it.
 - At a terminal, it asks which folders the agents may read, so a session in one checkout can read your others. When Claude already grants the suggested root, it skips the question; use `npm run setup -- --read-roots` to choose again. It suggests the folder holding this checkout; you can remove it, or add others, such as where Orca keeps worktrees. Agents can then read every file under those folders, including repos you add later, but get no write or shell access. For Claude Code, it adds `Read(//folder/**)` rules to `~/.claude/settings.json`, writing through a symlink if the file is one. It leaves existing rules alone, and refuses to change a malformed file or one whose rules block those reads. Codex can already read them. Setup never edits Antigravity’s settings: when `agy` can’t read a folder, `--verify` fails and names the `read_file(<folder>)` rule to add to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, or says to run `agy` in auto mode. With `--verify`, a fresh session must also read a new file in each folder before setup passes.
 - At a terminal, it can optionally guide you through Cloud Inbox and install the Runner on this Mac; see [Install with setup](packages/hopper/README.md#install-with-setup). Once the Runner is installed, the same command safely refreshes it; see [what it checks](packages/hopper/README.md#update-after-merging-factory-changes).
 - With `--verify`, it starts each agent fresh to confirm Linear’s MCP `whoami` answers and every skill is discoverable. These live checks cost model usage, so setup skips them without the flag and says so; it then passes once the configuration is written. Antigravity’s check runs `agy` allowed only that one call, and skips the supporting skills.
 - With Antigravity chosen, it reminds you to set Antigravity’s permission choice in Orca to Auto or Full access, so delegated runs don’t stop to ask. Setup can’t read that setting.
 
 It exits non-zero until every step passes; at a terminal, it waits for each fix to a live check and checks again. Declining the Runner leaves it and Cloud Inbox untouched, and setup still passes. Setup relaunches the menu bar app after a successful Runner install or update. Once installed, the Runner also [updates itself](packages/hopper/README.md#the-runner-updates-itself) when Cloud Inbox moves to a newer contract version.
+
+### Bumping Impeccable
+
+The pinned skill version, engine version and bundle digest live together in `PIN` in [`skills/do-repo-setup/impeccable.ts`](skills/do-repo-setup/impeccable.ts). Change all three in one commit:
+
+1. Take the skill version from the `skill-v<version>` release on [Impeccable's releases](https://github.com/pbakaus/impeccable/releases).
+2. Download its `universal.zip` and take its SHA-256 (`shasum -a 256 universal.zip`). It must match the `sha256` in the release's `universal.zip.sig.json`.
+3. Take the engine version from the zip's `.claude/skills/impeccable/scripts/VERSION`. Setup refuses a bundle whose skill or engine version doesn't match the pin, and takes the engine's digest from the bundle's `scripts/engine-checksums.txt`.
+
+The next setup run updates every copy Factory manages.
 
 
 ## Contributing

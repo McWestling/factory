@@ -27,6 +27,7 @@ const suites: [string, string[], string?][] = [
   ['do-repo-setup adopt', [python, 'skills/do-repo-setup/adopt.test.py']],
   ['do-repo-setup vendor', [python, 'skills/do-repo-setup/vendor.test.py']],
   ['do-repo-setup check-skills', ['node', '--test', 'skills/do-repo-setup/check-skills.test.ts']],
+  ['do-repo-setup impeccable', ['node', '--test', 'skills/do-repo-setup/impeccable.test.ts']],
   ['do-repo-setup dev-port', ['sh', 'skills/do-repo-setup/dev-port.test.sh']],
   ['conventions', ['node', '--test', 'scripts/conventions.test.ts']],
   ['launchd install', ['sh', 'packages/hopper/runner/launchd/install.test.sh'], mac ? undefined : 'needs macOS'],

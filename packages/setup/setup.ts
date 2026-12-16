@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from '../hopper/runner/runner.ts';
 import { lastLine, outsideRunner, readJson, runnerPid, updateRunner, withLock, type Result, type UpkeepDeps } from '../hopper/upkeep.ts';
+import { impeccable, local } from '../../skills/do-repo-setup/impeccable.ts';
 import { events, output, readRoots } from './read-roots.ts';
 
 export type SetupDeps = UpkeepDeps & {
@@ -30,6 +31,8 @@ export type SetupDeps = UpkeepDeps & {
   interact: (file: string, args: string[]) => Promise<boolean>;
   /** Sends newline-delimited JSON-RPC messages, waiting for each response to a message with an id. */
   rpc: (file: string, args: string[], messages: object[], timeoutMs: number) => Promise<any[]>;
+  /** Installs or updates Impeccable's pinned skill for each agent; `adopt` decides on a matching copy Factory didn't install. */
+  impeccable: (agents: string[], adopt: (agent: string, path: string) => Promise<boolean>) => Promise<Result[]>;
 };
 
 type Agent = { bin: string; id: string; display: string };
@@ -115,10 +118,11 @@ async function supportForms(deps: SetupDeps) {
   const json = (file: string, args: string[]) => deps.exec(file, args, 60_000).then(({ stdout }) => JSON.parse(stdout), () => null);
   const claude = ((await json('claude', ['plugin', 'list', '--json'])) ?? []) as { id: string; enabled: boolean }[];
   const codex = ((await json('codex', ['plugin', 'list', '--json']))?.installed ?? []) as { pluginId: string; enabled: boolean }[];
-  const plugins: Record<string, string | undefined> = {
-    claude: claude.find((plugin) => plugin.id.startsWith(`${PLUGIN}@`) && plugin.enabled)?.id,
-    codex: codex.find((plugin) => plugin.pluginId.startsWith(`${PLUGIN}@`) && plugin.enabled)?.pluginId,
-  };
+  const enabled = (name: string): Record<string, string | undefined> => ({
+    claude: claude.find((plugin) => plugin.id.startsWith(`${name}@`) && plugin.enabled)?.id,
+    codex: codex.find((plugin) => plugin.pluginId.startsWith(`${name}@`) && plugin.enabled)?.pluginId,
+  });
+  const plugins = enabled(PLUGIN);
   const bare = ((await json('npx', ['--yes', 'skills', 'ls', '-g', '--json'])) ?? []) as { name: string; source?: string; agents?: string[] }[];
   const cli = (name: string) => bare.filter((skill) => String(skill.source).toLowerCase().includes('mattpocock/skills') && skill.agents?.includes(AGENTS[name]!.display));
   const pluginSkills = (name: string): string[] => {
@@ -130,7 +134,7 @@ async function supportForms(deps: SetupDeps) {
     const skills = directory && readJson(join(directory, '.claude-plugin', 'plugin.json'))?.skills;
     return Array.isArray(skills) ? skills.map((path: string) => path.split('/').at(-1)!) : [];
   };
-  return { plugins, cli, pluginSkills };
+  return { plugins, cli, pluginSkills, impeccable: enabled('impeccable') };
 }
 
 /** Keeps each chosen agent's existing form of the supporting skills current, or installs one, plugin first. */
@@ -524,6 +528,16 @@ export async function setup(deps: SetupDeps): Promise<number> {
     deps.print(results[0]!.line);
     const forms = await supportForms(deps);
     for (const name of found) { results.push(await support(deps, name, forms)); deps.print(results.at(-1)!.line); }
+    const adopt = async (agent: string, path: string) => !!deps.ask
+      && /^y/i.test((await deps.ask(`impeccable (${agent}): ${path} already matches Factory's pinned copy. Let Factory manage and update it? [y/N] `)).trim());
+    // An Impeccable plugin already gives the agent the skill; a second, separately versioned copy would shadow it.
+    const plugged = found.filter((name) => forms.impeccable[name]);
+    const impeccable = [
+      ...plugged.map((name) => ({ ok: false, line: `impeccable (${name}): conflict. The ${forms.impeccable[name]} plugin already provides Impeccable, so Factory installed no second copy. To let Factory manage it, remove that plugin, then rerun npm run setup.` })),
+      ...await deps.impeccable(found.filter((name) => !plugged.includes(name)), adopt)
+        .catch((error: Error) => found.map((name) => ({ ok: false, line: `impeccable (${name}): failed. ${error.message}` }))),
+    ];
+    for (const result of impeccable) { results.push(result); deps.print(result.line); }
     if (found.includes('antigravity')) {
       deps.print('orca (antigravity): for unattended runs, set Antigravity\'s permission choice in Orca\'s Settings to Auto or Full access. Setup can\'t read that setting, so check it yourself.');
     }
@@ -603,6 +617,7 @@ if (process.argv[1] === import.meta.filename) {
     exec,
     rpc,
     keychain,
+    impeccable: (agents, adopt) => impeccable(local('npm run setup', adopt), agents),
     ask: process.stdin.isTTY ? ask : null,
     interact: (file, args) => new Promise((done) => {
       spawn(file, args, { stdio: 'inherit' }).on('error', () => done(false)).on('close', (code) => done(code === 0));
