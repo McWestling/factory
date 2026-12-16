@@ -127,7 +127,7 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
     keychain: null as null | { url: string; secret: string },
     installs: 0,
     /** What the Impeccable step reports for each agent, and whether it finds a matching copy to offer for adoption. */
-    impeccable: { ok: true, offer: false },
+    impeccable: { ok: true, offer: false, plugin: false },
     output: [] as string[],
     answers: [] as string[],
     deps: undefined as unknown as SetupDeps,
@@ -239,7 +239,10 @@ function machine({ agents = ['claude'], installed = ['claude', 'codex'], verify 
         return { stdout: '' };
       }
       if (call === 'claude plugin list --json') {
-        return { stdout: JSON.stringify(m.support.claude === 'plugin' ? [{ id: 'mattpocock-skills@claude-plugins-official', enabled: true }] : []) };
+        return { stdout: JSON.stringify([
+          ...m.support.claude === 'plugin' ? [{ id: 'mattpocock-skills@claude-plugins-official', enabled: true }] : [],
+          ...m.impeccable.plugin ? [{ id: 'impeccable@impeccable', enabled: true }] : [],
+        ]) };
       }
       if (call === 'codex plugin list --json') {
         return { stdout: JSON.stringify({ installed: m.support.codex === 'plugin' ? [{ pluginId: 'mattpocock-skills@mattpocock', enabled: true }] : [] }) };
@@ -299,6 +302,14 @@ test('setup installs Impeccable for each chosen agent, and a failure there fails
   assert.ok(mac.m.calls.includes('impeccable claude codex'));
   assert.ok(mac.m.output.includes('impeccable (codex): failed.'));
   assert.match(mac.m.output.at(-1)!, /^codex: verified/, 'the live checks still run');
+});
+
+test('an agent with an Impeccable plugin gets a conflict line and no second copy', async () => {
+  const mac = machine({ agents: ['claude', 'codex'] });
+  mac.m.impeccable.plugin = true;
+  assert.equal(await mac.run(), 1);
+  assert.ok(mac.m.calls.includes('impeccable codex'), 'Codex still gets its copy');
+  assert.ok(mac.m.output.some((line) => line.startsWith('impeccable (claude): conflict. The impeccable@impeccable plugin already provides Impeccable')));
 });
 
 test('setup adopts a matching Impeccable copy only when the person at the terminal agrees', async () => {

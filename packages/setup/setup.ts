@@ -118,10 +118,11 @@ async function supportForms(deps: SetupDeps) {
   const json = (file: string, args: string[]) => deps.exec(file, args, 60_000).then(({ stdout }) => JSON.parse(stdout), () => null);
   const claude = ((await json('claude', ['plugin', 'list', '--json'])) ?? []) as { id: string; enabled: boolean }[];
   const codex = ((await json('codex', ['plugin', 'list', '--json']))?.installed ?? []) as { pluginId: string; enabled: boolean }[];
-  const plugins: Record<string, string | undefined> = {
-    claude: claude.find((plugin) => plugin.id.startsWith(`${PLUGIN}@`) && plugin.enabled)?.id,
-    codex: codex.find((plugin) => plugin.pluginId.startsWith(`${PLUGIN}@`) && plugin.enabled)?.pluginId,
-  };
+  const enabled = (name: string): Record<string, string | undefined> => ({
+    claude: claude.find((plugin) => plugin.id.startsWith(`${name}@`) && plugin.enabled)?.id,
+    codex: codex.find((plugin) => plugin.pluginId.startsWith(`${name}@`) && plugin.enabled)?.pluginId,
+  });
+  const plugins = enabled(PLUGIN);
   const bare = ((await json('npx', ['--yes', 'skills', 'ls', '-g', '--json'])) ?? []) as { name: string; source?: string; agents?: string[] }[];
   const cli = (name: string) => bare.filter((skill) => String(skill.source).toLowerCase().includes('mattpocock/skills') && skill.agents?.includes(AGENTS[name]!.display));
   const pluginSkills = (name: string): string[] => {
@@ -133,7 +134,7 @@ async function supportForms(deps: SetupDeps) {
     const skills = directory && readJson(join(directory, '.claude-plugin', 'plugin.json'))?.skills;
     return Array.isArray(skills) ? skills.map((path: string) => path.split('/').at(-1)!) : [];
   };
-  return { plugins, cli, pluginSkills };
+  return { plugins, cli, pluginSkills, impeccable: enabled('impeccable') };
 }
 
 /** Keeps each chosen agent's existing form of the supporting skills current, or installs one, plugin first. */
@@ -529,7 +530,14 @@ export async function setup(deps: SetupDeps): Promise<number> {
     for (const name of found) { results.push(await support(deps, name, forms)); deps.print(results.at(-1)!.line); }
     const adopt = async (agent: string, path: string) => !!deps.ask
       && /^y/i.test((await deps.ask(`impeccable (${agent}): ${path} already matches Factory's pinned copy. Let Factory manage and update it? [y/N] `)).trim());
-    for (const result of await deps.impeccable(found, adopt)) { results.push(result); deps.print(result.line); }
+    // An Impeccable plugin already gives the agent the skill; a second, separately versioned copy would shadow it.
+    const plugged = found.filter((name) => forms.impeccable[name]);
+    const impeccable = [
+      ...plugged.map((name) => ({ ok: false, line: `impeccable (${name}): conflict. The ${forms.impeccable[name]} plugin already provides Impeccable, so Factory installed no second copy. To let Factory manage it, remove that plugin, then rerun npm run setup.` })),
+      ...await deps.impeccable(found.filter((name) => !plugged.includes(name)), adopt)
+        .catch((error: Error) => found.map((name) => ({ ok: false, line: `impeccable (${name}): failed. ${error.message}` }))),
+    ];
+    for (const result of impeccable) { results.push(result); deps.print(result.line); }
     if (found.includes('antigravity')) {
       deps.print('orca (antigravity): for unattended runs, set Antigravity\'s permission choice in Orca\'s Settings to Auto or Full access. Setup can\'t read that setting, so check it yourself.');
     }

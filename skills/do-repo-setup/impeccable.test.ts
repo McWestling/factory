@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -164,4 +165,49 @@ test('a check reports what a run would do without writing anything', async () =>
   assert.match(skill(m.home, 'claude'), /version: 4\.13\.16/);
   assert.ok(!existsSync(join(m.home, '.agents')));
   assert.deepEqual(m.questions, []);
+});
+
+test('an unreadable copy fails only its own app, and an unreadable record fails every app without changes', async () => {
+  const { m, run } = machine();
+  await run(['claude']);
+  chmodSync(join(m.home, '.claude/skills/impeccable/SKILL.md'), 0o000);
+  let results = await run(['claude', 'codex']);
+  assert.deepEqual(results.map((result) => result.ok), [false, true]);
+  assert.match(results[0]!.line, /^impeccable \(claude\): failed\. EACCES/);
+  assert.match(skill(m.home, 'codex'), /version: 4\.13\.16/);
+
+  writeFileSync(join(m.home, '.local/state/factory/impeccable.json'), '{}');
+  results = await run(['antigravity']);
+  assert.match(results[0]!.line, /^impeccable \(antigravity\): failed\. Factory's record .* is unreadable\. Nothing was changed\.$/);
+  assert.ok(!existsSync(join(m.home, '.gemini')));
+});
+
+test('a swap that fails midway puts the old copy back, and a copy left aside by an interrupted run is restored', async () => {
+  const { m, run } = machine();
+  await run(['claude']);
+  m.rel = release('4.14.0');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (String(from).endsWith('.impeccable.factory-stage')) throw new Error('EIO simulated');
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  let results;
+  try { results = await run(['claude']); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+  assert.match(results[0]!.line, /^impeccable \(claude\): failed\. EIO simulated/);
+  assert.match(skill(m.home, 'claude'), /version: 4\.13\.16/);
+  assert.deepEqual(readdirSync(join(m.home, '.claude/skills')), ['impeccable']);
+
+  renameSync(join(m.home, '.claude/skills/impeccable'), join(m.home, '.claude/skills/.impeccable.factory-old'));
+  results = await run(['claude']);
+  assert.match(results[0]!.line, /^impeccable \(claude\): updated ~\/\.claude\/skills\/impeccable from skill 4\.13\.16 to skill 4\.14\.0/);
+  assert.deepEqual(readdirSync(join(m.home, '.claude/skills')), ['impeccable']);
+});
+
+test('a link to a missing folder is a conflict, not an install', async () => {
+  const { m, run } = machine();
+  mkdirSync(join(m.home, '.claude/skills'), { recursive: true });
+  symlinkSync(join(m.home, 'gone'), join(m.home, '.claude/skills/impeccable'));
+  const results = await run(['claude'], true);
+  assert.match(results[0]!.line, /^impeccable \(claude\): conflict\. ~\/\.claude\/skills\/impeccable isn't a folder Factory installed/);
 });

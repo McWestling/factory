@@ -98,16 +98,29 @@ async function engine(deps: ImpeccableDeps, pin: Pin, checksums: string) {
   writeFileSync(`${binary}.verified`, `${expected} ${bytes.length}\n`);
 }
 
-/** Swaps in a fresh copy of `from` at `to`, then checks the result matches. */
+const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** Fixed names beside the copy, so a later run finds what an interrupted one left. */
+const aside = (to: string) => ({ stage: join(dirname(to), '.impeccable.factory-stage'), old: join(dirname(to), '.impeccable.factory-old') });
+
+/** Swaps in a fresh copy of `from` at `to`, putting the old copy back if the swap fails, then checks the result matches. */
 function place(from: string, to: string, want: Tree) {
+  const { stage, old } = aside(to);
   mkdirSync(dirname(to), { recursive: true });
-  const stage = join(dirname(to), `.impeccable.factory-${process.pid}`);
   rmSync(stage, { recursive: true, force: true });
-  rmSync(`${stage}-old`, { recursive: true, force: true });
-  cpSync(from, stage, { recursive: true, verbatimSymlinks: true });
-  if (existsSync(to)) renameSync(to, `${stage}-old`);
-  renameSync(stage, to);
-  rmSync(`${stage}-old`, { recursive: true, force: true });
+  rmSync(old, { recursive: true, force: true });
+  try {
+    cpSync(from, stage, { recursive: true, verbatimSymlinks: true });
+    const had = exists(to);
+    if (had) renameSync(to, old);
+    try { renameSync(stage, to); } catch (error) {
+      if (had) renameSync(old, to);
+      throw error;
+    }
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+    // Without a copy in place, the old one stays aside for the next run to put back.
+    if (exists(to)) rmSync(old, { recursive: true, force: true });
+  }
   if (!isDeepStrictEqual(tree(to), want)) throw new Error(`the copy at ${to} doesn't match the bundle after installing`);
 }
 
@@ -120,6 +133,7 @@ export async function impeccable(deps: ImpeccableDeps, apps: string[], { check =
   try {
     try {
       records = existsSync(recordsPath) ? JSON.parse(readFileSync(recordsPath, 'utf8')) : { copies: {} };
+      if (typeof records?.copies !== 'object' || records.copies === null) throw new Error(`Factory's record of its copies at ${recordsPath} is unreadable`);
       execFileSync('unzip', ['-q', await bundle(deps, pin), ...apps.map((app) => `${APPS[app]!.from}/*`), '-d', work], { stdio: 'ignore' });
       for (const app of apps) {
         const from = join(work, APPS[app]!.from);
@@ -137,33 +151,34 @@ export async function impeccable(deps: ImpeccableDeps, apps: string[], { check =
       const from = join(work, APPS[app]!.from);
       const to = join(deps.home, APPS[app]!.to);
       const shown = `~/${APPS[app]!.to}`;
-      const want = tree(from)!;
-      const have = tree(to);
-      const record = records.copies[to];
-      const present = existsSync(to) || have !== null;
       const pair = `skill ${pin.skill} with engine ${pin.engine}`;
       const line = (text: string) => `impeccable (${app}): ${text}`;
-      const save = () => {
+      const save = (want: Tree) => {
         records.copies[to] = { skill: pin.skill, engine: pin.engine, files: want };
         mkdirSync(deps.stateDir, { recursive: true });
         writeFileSync(recordsPath, `${JSON.stringify(records, null, 2)}\n`);
       };
       try {
-        if (!present) {
+        // An interrupted swap left the old copy aside: put it back before judging it.
+        if (!check && !exists(to) && exists(aside(to).old)) renameSync(aside(to).old, to);
+        const want = tree(from)!;
+        const have = tree(to);
+        const record = records.copies[to];
+        if (!exists(to)) {
           if (check) { results.push({ ok: true, line: line(`install. ${shown} has no Impeccable; Factory would install ${pair}.`) }); continue; }
           place(from, to, want);
-          save();
+          save(want);
           results.push({ ok: true, line: line(`installed ${pair} at ${shown}.`) });
         } else if (record && isDeepStrictEqual(have, record.files)) {
           if (isDeepStrictEqual(have, want)) { results.push({ ok: true, line: line(`current. ${pair} at ${shown}.`) }); continue; }
           if (check) { results.push({ ok: true, line: line(`update. Factory would update ${shown} from skill ${record.skill} to ${pair}.`) }); continue; }
           place(from, to, want);
-          save();
+          save(want);
           results.push({ ok: true, line: line(`updated ${shown} from skill ${record.skill} to ${pair}.`) });
         } else if (isDeepStrictEqual(have, want)) {
           if (check) { results.push({ ok: true, line: line(`adopt. ${shown} already matches Factory's pinned ${pair}, but Factory didn't install it.`) }); continue; }
           if (await deps.adopt(app, shown)) {
-            save();
+            save(want);
             results.push({ ok: true, line: line(`adopted ${shown}; Factory will keep it on its pinned version from now on.`) });
           } else {
             results.push({ ok: true, line: line(`left ${shown} as is, unmanaged. Rerun ${deps.rerun} and accept to let Factory manage it.`) });
