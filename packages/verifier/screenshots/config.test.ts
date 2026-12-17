@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -133,4 +134,20 @@ test('the starter config setup writes loads as a project config and names every 
   assert.deepEqual(Object.keys(raw).sort(), Object.keys({ ...config, defaultPerson: '' }).sort());
   assert.deepEqual(Object.keys(raw.start).sort(), ['command', 'env', 'timeout', 'url']);
   await assert.rejects(async () => config.signIn({} as never, 'alice'), /fill in signIn/);
+  const seed = spawnSync(config.seed, { cwd: root, shell: true, encoding: 'utf8' });
+  assert.notEqual(seed.status, 0, 'an untouched starter must not run a real seed');
+  assert.match(seed.stderr, /Fill in seed/);
+});
+
+test('the copied commands and the starter config load in a CommonJS project', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'commonjs-'));
+  writeFileSync(join(root, 'package.json'), '{"type": "commonjs"}');
+  const copy = join(root, 'scripts/factory-verifier-screenshots');
+  mkdirSync(copy, { recursive: true });
+  for (const name of ['config.ts', 'capture.ts', 'package.json']) cpSync(join(import.meta.dirname, name), join(copy, name));
+  mkdirSync(join(root, '.factory'));
+  cpSync(join(import.meta.dirname, 'starter/screenshots.ts'), join(root, '.factory/screenshots.ts'));
+  cpSync(join(import.meta.dirname, 'package.json'), join(root, '.factory/package.json'));
+  const copied = await import(pathToFileURL(join(copy, 'config.ts')).href);
+  assert.equal((await copied.loadConfig(root)).baseURL, 'http://localhost:3000');
 });

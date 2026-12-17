@@ -3,8 +3,9 @@
 export default {
   // Where the app answers while screenshots run. Page paths in figures and --page are relative to it.
   baseURL: 'http://localhost:3000',
-  // Shell command, run from the project root, that resets the database to known data before every run.
-  seed: 'npm run db:seed',
+  // Shell command, run from the project root, that resets the database to known data before every run,
+  // such as 'npm run db:seed'. Until filled in, it stops every run before anything else starts.
+  seed: 'echo "Fill in seed in .factory/screenshots.ts" >&2; exit 1',
   start: {
     // Shell command that starts the app. Screenshots always stop it afterward.
     command: 'npm run start',

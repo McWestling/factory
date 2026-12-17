@@ -77,6 +77,8 @@ class VendorTest(unittest.TestCase):
                 self.assertEqual((folder / name).read_text(), f"packages/verifier/screenshots/{name}@{sha}")
             self.assertEqual((root / ".factory/screenshots.ts").read_text(),
                              f"packages/verifier/screenshots/starter/screenshots.ts@{sha}")
+            for module in [folder / "package.json", root / ".factory/package.json"]:
+                self.assertEqual(module.read_text(), f"packages/verifier/screenshots/package.json@{sha}")
 
     def test_project_without_playwright_gets_verifier_only(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -87,6 +89,26 @@ class VendorTest(unittest.TestCase):
             self.assertTrue((root / "scripts/factory-verifier").exists())
             self.assertFalse((root / "scripts/factory-verifier-screenshots").exists())
             self.assertFalse((root / ".factory").exists())
+
+    def test_malformed_manifest_skips_screenshots_and_still_installs_verifier(self):
+        for manifest in ["[]", '{"dependencies": 1}', '{"devDependencies": ["playwright"]}', "not json"]:
+            with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "package.json").write_text(manifest)
+                with patch("subprocess.check_output", self.fake_github("a" * 40)):
+                    vendor(root, False)
+                self.assertTrue((root / "scripts/factory-verifier").exists())
+                self.assertFalse((root / "scripts/factory-verifier-screenshots").exists())
+
+    def test_existing_config_keeps_its_folder_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "package.json").write_text('{"dependencies": {"playwright": "1.0.0"}}')
+            (root / ".factory").mkdir()
+            (root / ".factory/screenshots.ts").write_text("export default {};")
+            with patch("subprocess.check_output", self.fake_github("a" * 40)):
+                vendor(root, False)
+            self.assertFalse((root / ".factory/package.json").exists())
 
     def test_second_run_updates_screenshots_and_keeps_edited_config(self):
         with tempfile.TemporaryDirectory() as directory:

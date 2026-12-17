@@ -18,7 +18,10 @@ def has_playwright(root):
         manifest = json.loads((root / "package.json").read_text())
     except (FileNotFoundError, ValueError):
         return False
-    return any(name in (manifest.get(key) or {}) for key in ["dependencies", "devDependencies"] for name in PLAYWRIGHT)
+    if not isinstance(manifest, dict):
+        return False
+    sections = [manifest.get(key) for key in ["dependencies", "devDependencies"]]
+    return any(isinstance(section, dict) and name in section for section in sections for name in PLAYWRIGHT)
 
 
 def vendor(root, autopilot):
@@ -34,10 +37,13 @@ def vendor(root, autopilot):
         paths["scripts/autopilot.mjs"] = "autopilot.mjs"
         paths[".github/workflows/autopilot.yml"] = "autopilot.yml"
     if has_playwright(root):
-        for name in SCREENSHOTS:
+        # package.json marks the copies ESM, so they load even in a CommonJS project.
+        for name in SCREENSHOTS + ["package.json"]:
             paths[f"scripts/factory-verifier-screenshots/{name}"] = f"screenshots/{name}"
         if not (root / ".factory/screenshots.ts").exists():
             paths[".factory/screenshots.ts"] = "screenshots/starter/screenshots.ts"
+            if not (root / ".factory/package.json").exists():
+                paths[".factory/package.json"] = "screenshots/package.json"
 
     staged = {}
     for relative, source in paths.items():
