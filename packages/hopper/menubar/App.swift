@@ -370,7 +370,8 @@ private struct RunnerMenu: View {
             Button("Open logs") { runner.open(logDirectory) }
             Button("Open config") { runner.open(configFile) }
             if runner.runnerInstalled {
-                Button("Open reports") { runner.open(URL(string: "http://127.0.0.1:8765/")!) }
+                Button("Open Deep Dives") { runner.open(URL(string: "http://127.0.0.1:8765/")!) }
+                    .disabled(runner.status.reports != .serving)
             }
         }
         Button("Open Settings…") {
@@ -391,9 +392,10 @@ private struct RunnerMenu: View {
         Button("Quit menu bar app") { NSApplication.shared.terminate(nil) }
     }
 
-    /// This Mac's Runner: its state, current job, PR watches, last error and recent jobs.
+    /// This Mac's Runner: its state, reports server, current job, PR watches, last error and recent jobs.
     @ViewBuilder private var local: some View {
         Text(runner.state.line)
+        Text(runner.status.reports.line)
         if let notice = runner.status.snapshot?.notice { Text(notice) }
         if let current = runner.status.snapshot?.current {
             Section("Current job") {

@@ -14,6 +14,8 @@ struct RunnerSnapshot: Decodable {
     let watching: [Watch]
     /// Absent from a Runner older than the contract version check.
     let notice: String?
+    /// Absent from a Runner older than the reports server check, or before it starts.
+    let reports: String?
     let lastError: Outcome?
     let recent: [Outcome]
 }
@@ -45,14 +47,42 @@ enum RunnerState: Equatable {
     }
 }
 
+enum ReportsState: Equatable {
+    case serving, portInUse, notServing
+
+    init(raw: String?) {
+        switch raw {
+        case "serving": self = .serving
+        case "port-in-use": self = .portInUse
+        default: self = .notServing
+        }
+    }
+
+    var line: String {
+        switch self {
+        case .serving: "Deep Dives: serving"
+        case .portInUse: "Deep Dives: not serving (port 8765 in use)"
+        case .notServing: "Deep Dives: not serving"
+        }
+    }
+}
+
 struct RunnerStatus: Equatable {
     let state: RunnerState
     let snapshot: RunnerSnapshot?
+    let reports: ReportsState
+
+    init(state: RunnerState, snapshot: RunnerSnapshot?, reports: ReportsState = .notServing) {
+        self.state = state
+        self.snapshot = snapshot
+        self.reports = reports
+    }
 
     var paused: Bool { snapshot?.paused ?? false }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.state == rhs.state &&
+            lhs.reports == rhs.reports &&
             lhs.snapshot?.current?.identifier == rhs.snapshot?.current?.identifier &&
             lhs.snapshot?.watching == rhs.snapshot?.watching &&
             lhs.snapshot?.notice == rhs.snapshot?.notice &&
@@ -67,7 +97,8 @@ func runnerState(json: Data?, launchAgentLoaded: Bool, now: Date) -> RunnerStatu
           let updatedAt = isoDate(snapshot.updatedAt), now.timeIntervalSince(updatedAt) <= 30 else {
         return RunnerStatus(state: launchAgentLoaded ? .starting : .off, snapshot: nil)
     }
-    return RunnerStatus(state: snapshot.state(paused: snapshot.paused), snapshot: snapshot)
+    let reports = launchAgentLoaded ? ReportsState(raw: snapshot.reports) : .notServing
+    return RunnerStatus(state: snapshot.state(paused: snapshot.paused), snapshot: snapshot, reports: reports)
 }
 
 extension RunnerSnapshot {
