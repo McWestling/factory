@@ -266,6 +266,8 @@ Skip this step if step 1 found no dev server. Otherwise do each part that isn't 
 Run independently of steps 7 and 8. Leave user edits alone. If prerequisites are missing or a selected vendored file had uncommitted edits in step 1, report what prevented installation. For a previous setup left uncommitted, tell the maintainer to review and commit its files before rerunning. Stop this step on failure and skip dependent settings.
 
 1. **Vendor once per run.** From the consuming repo root run `python3 <skill-dir>/vendor.py` with the Python 3.11+ interpreter and the helper beside this skill. Append `--autopilot` only for an enabled repo. It resolves Factory main once at the start of installation and fetches the selected scripts and workflows at that SHA before replacing differing copies. Committing the copies pins them until setup runs again. Never remove existing Autopilot files on a manual run.
+
+   **Verifier screenshots** come in the same step when the root `package.json` lists Playwright (`playwright`, `@playwright/test` or `playwright-core`) or the root `node_modules` has it. It copies the screenshot commands to `scripts/factory-verifier-screenshots/` and writes a starter `.factory/screenshots.ts` only when none exists. Each gets a `package.json` marking it ESM, so CommonJS projects load them; an existing `.factory/package.json` is kept. Help articles aren't needed, since PR evidence uses none. Without Playwright at the root, it skips screenshots; say so in [Finish](#10-finish). Reruns update the commands and leave the config alone. Tell the maintainer to fill in the starter config.
 2. **Contract.** Only if absent, create `.factory/verifier.toml` with:
 
    ```toml
