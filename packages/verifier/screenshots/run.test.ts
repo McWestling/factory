@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Browser } from './capture.ts';
-import { run, type ClosableBrowser } from './run.ts';
+import { loadProjectPlaywright, run, type ClosableBrowser } from './run.ts';
 
 const RUN_CLI = join(import.meta.dirname, 'run.ts');
 
@@ -602,4 +602,45 @@ test('SIGKILLs a stubborn grandchild that ignores SIGTERM even after its shell l
   // The port, not the pid: a pid check can see a not-yet-reaped zombie on Linux.
   await assert.rejects(fetch(`http://127.0.0.1:${port}/health`));
   provedDead = true;
+});
+
+/** A project with one Playwright package installed, whose entry is CommonJS like the real ones. */
+function playwrightProject(name: string, entry: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'shot-pw-'));
+  writeFileSync(join(root, 'package.json'), '{}');
+  const dir = join(root, 'node_modules', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, main: 'index.js' }));
+  writeFileSync(join(dir, 'index.js'), entry);
+  return root;
+}
+
+// Built at run time like Playwright's own entry, so Node can't see `chromium` as a named export.
+const cjsEntry = `
+  const pw = {};
+  pw['chrom' + 'ium'] = { launch: async () => ({ close: async () => {}, from: 'cjs' }) };
+  module.exports = pw;
+`;
+
+for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
+  test(`loadProjectPlaywright launches chromium from a CommonJS ${name} entry`, async () => {
+    const launch = await loadProjectPlaywright(playwrightProject(name, cjsEntry));
+    assert.equal(((await launch()) as unknown as { from: string }).from, 'cjs');
+  });
+}
+
+test('loadProjectPlaywright launches chromium from a named ESM export', async () => {
+  const root = playwrightProject('playwright', '');
+  const dir = join(root, 'node_modules', 'playwright');
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'playwright', type: 'module', main: 'index.js' }));
+  writeFileSync(join(dir, 'index.js'), "export const chromium = { launch: async () => ({ close: async () => {}, from: 'esm' }) };");
+  const launch = await loadProjectPlaywright(root);
+  assert.equal(((await launch()) as unknown as { from: string }).from, 'esm');
+});
+
+test('loadProjectPlaywright rejects a module without chromium.launch()', async () => {
+  await assert.rejects(
+    loadProjectPlaywright(playwrightProject('playwright', 'module.exports = { firefox: {} };')),
+    /does not export chromium\.launch\(\)/,
+  );
 });

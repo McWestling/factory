@@ -413,11 +413,14 @@ export async function loadProjectPlaywright(root: string): Promise<() => Promise
   if (!resolvedPath) {
     throw new Error(`Playwright is not installed in ${root}: install playwright or @playwright/test`);
   }
-  const pw = await import(pathToFileURL(resolvedPath).href) as { chromium?: { launch(): Promise<ClosableBrowser> } };
-  if (!pw.chromium || typeof pw.chromium.launch !== 'function') {
+  type Chromium = { launch(): Promise<ClosableBrowser> };
+  const mod = await import(pathToFileURL(resolvedPath).href) as { chromium?: Chromium; default?: { chromium?: Chromium } };
+  // Playwright's entries are CommonJS, so Node puts `chromium` only on `default`.
+  const chromium = mod.chromium ?? mod.default?.chromium;
+  if (!chromium || typeof chromium.launch !== 'function') {
     throw new Error(`Playwright module at ${resolvedPath} does not export chromium.launch()`);
   }
-  return () => pw.chromium!.launch();
+  return () => chromium.launch();
 }
 
 /** Whether `file` (a module's import.meta.filename) is the script node was started with. */
