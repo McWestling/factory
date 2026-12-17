@@ -35,7 +35,7 @@ Skim for a few minutes at most: the background sources, their current status, re
 
 Give each question a recommended default, marked as such.
 
-**If the user doesn't answer:** don't stall. Take the defaults, carry on, and put a "Framing I assumed" box directly under the verdict: each assumption, why you picked it, and what in the report changes if it is wrong. Ask the same questions again in your final message.
+**If the user doesn't answer:** don't stall. Take the defaults, carry on, and put a "Framing I assumed" box after the jump links (in place of "Your answers, and what each one costs"): each assumption, why you picked it, and what in the report changes if it is wrong. Ask the same questions again in your final message.
 
 **Second round:** if research overturns the framing (something turns out frozen, replaced or already decided), ask again before writing.
 
@@ -50,16 +50,17 @@ Give each question a recommended default, marked as such.
 
 ## Step 3: write the report
 
-Copy [report-template.html](report-template.html) and fill it. Set `data-report` on `<html>` to `<folder name>@v<n>`; leave the flag layer at the end of the file unchanged. The skeleton is the same for every topic:
+Copy [report-template.html](report-template.html) and fill it. Set `data-report` on `<html>` to `<folder name>@v<n>`; leave the phone layout script and the flag layer at the end of the file unchanged. Keep the template's look: add styles only for a one-off block that the template doesn't have, and make sure that block fits a phone (640 px wide and below). The skeleton is the same for every topic and version:
 
 1. **Header.** Topic, date, version, one line on what was and wasn't touched. On a rewrite, one sentence on what changed and which earlier advice is withdrawn.
-2. **Verdict box.** The answer in two or three sentences, and how sure you are.
-3. **Your answers, and what each one costs**, or the "Framing I assumed" box.
-4. **The parts from the brief**, in order. For each, pick the block that fits: a findings table with a status column; an option comparison (lightest first); a before/after pair, only when something changes shape; a sequence for order and dependencies; a diagram (Mermaid when graph-shaped, hand-built boxes when emphasis matters). Keep prose short.
-5. **Found on the way** (optional): bugs, drift, contradictions between sources, each with where and its status.
-6. **Top recommendation box**, with links to the parts it rests on.
-7. **Open questions, each with the default I used**, then "Calls I made".
-8. **Footer:** "Which of these would you like to explore?"
+2. **Verdict.** The answer in two or three sentences, and how sure you are.
+3. **Top recommendation.** What to do first and why, with links to the parts it rests on.
+4. **Jump links.** One short list with a link to each section that follows it.
+5. **Your answers, and what each one costs.** If the user was away, title this "Framing I assumed" instead. On a rewrite, it may become "What is decided, and what is open". No other section is swapped.
+6. **The parts from the brief**, in order. For each, pick the block that fits: a findings table with a status column; an option comparison (lightest first); a before/after pair, only when something changes shape; a sequence for order and dependencies; a diagram (Mermaid when graph-shaped, hand-built boxes when emphasis matters). Keep prose short.
+7. **Found on the way** (optional): bugs, drift, contradictions between sources, each with where and its status. Delete it and its jump link if none.
+8. **Open questions, and calls I made.** Open questions, each with the default you used, then the calls you made (sources substituted, research not repeated, checks skipped).
+9. **Footer:** "Which of these would you like to explore?"
 
 Use the user's own terms (the project glossary if there is one). Plain language.
 

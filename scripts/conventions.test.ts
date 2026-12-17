@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import vm from 'node:vm';
 
 const root = join(import.meta.dirname, '..');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -182,4 +183,200 @@ test('Factory skills and tracker docs agree on the PR Evidence screenshot contra
     /unless the PR body's \*\*Evidence\*\* section says screenshots are off or upload is unavailable.*no Evidence comment.*predates.*finding/i,
     'reviewer-brief.md Meets the brief must exempt off/unavailable Evidence and flag both missing and stale Evidence as a finding',
   );
+});
+
+test('do-deep-dive template and SKILL.md agree on section order, jump links, and phone rules', () => {
+  const html = read('skills/do-deep-dive/report-template.html');
+  const skill = read('skills/do-deep-dive/SKILL.md');
+
+  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? '';
+  const blocks = [...main.matchAll(/<(header|footer)\b|<section\b[^>]*\bid="([^"]+)"|<nav\b[^>]*\bclass="[^"]*\btoc\b[^"]*"/g)].map(
+    (m) => (m[1] ? m[1] : m[2] ? `section#${m[2]}` : 'nav.toc'),
+  );
+  assert.deepEqual(
+    blocks,
+    ['header', 'section#verdict', 'section#top-recommendation', 'nav.toc', 'section#answers', 'section#part-3', 'section#found', 'section#open', 'footer'],
+    'report-template.html sections must follow the settled order',
+  );
+
+  const headings = new Map(
+    [...main.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => [m[1], m[2].trim()]),
+  );
+  const toc = main.match(/<nav\b[^>]*\bclass="[^"]*\btoc\b[^"]*"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+  const jumpLinks = [...toc.matchAll(/<a\b[^>]*\bhref="#([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(
+    jumpLinks.map(([id]) => id),
+    ['answers', 'part-3', 'found', 'open'],
+    'jump links must point to every section that follows the nav',
+  );
+  for (const [id, label] of jumpLinks) {
+    assert.equal(label, headings.get(id), `jump link #${id} must match its section heading`);
+  }
+
+  assert.match(html, /@media\s*\(max-width:\s*640px\)/, 'report-template.html must define a 640px phone breakpoint');
+  assert.match(html, /\.tbl\s+td\[data-label\]:not\(:first-child\)::before[\s\S]*attr\(data-label\)/, 'phone table cards must label cells after the first from data-label');
+  assert.match(html, /mermaid\.initialize\(\{\s*startOnLoad:\s*false/, 'report-template.html must let the phone layout script drive Mermaid renders');
+  const beforeFlag = html.split('<!-- ===== Flag layer: copy unchanged ===== -->')[0] ?? '';
+  const phoneScript = beforeFlag.match(/<!-- Phone layout:[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+  assert.ok(phoneScript, 'report-template.html must include the phone layout script before the flag layer');
+
+  const step3 = skill.match(/^## Step 3: write the report\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(step3, /same for every topic and version/i, 'Step 3 must say the skeleton is the same for every topic and version');
+  assert.match(step3, /What is decided, and what is open/, 'Step 3 must allow the rewrite swap on the answers section');
+  assert.match(step3, /no other section is swapped/i, 'Step 3 must forbid swapping other sections');
+  assert.match(step3, /template's look/i, 'Step 3 must require keeping the template look');
+  assert.match(step3, /one-off block[\s\S]*phone/i, 'Step 3 must restrict extra styles to one-off blocks that fit a phone');
+  assert.doesNotMatch(skill, /directly under the verdict/i, 'SKILL.md must not place Framing I assumed directly under the verdict');
+  assert.match(skill, /Framing I assumed[\s\S]*after the jump links/i, 'SKILL.md must place Framing I assumed after the jump links');
+
+  const step3Items = [...step3.matchAll(/^\d+\.\s+\*\*([^*]+)\*\*/gm)].map((m) => m[1].replace(/[.:]+$/, '').trim());
+  assert.deepEqual(
+    step3Items,
+    [
+      'Header',
+      'Verdict',
+      'Top recommendation',
+      'Jump links',
+      'Your answers, and what each one costs',
+      'The parts from the brief',
+      'Found on the way',
+      'Open questions, and calls I made',
+      'Footer',
+    ],
+    'SKILL.md Step 3 must list the sections in the exact template order and names',
+  );
+});
+
+test('do-deep-dive phone layout script labels tables and rerenders LR/RL diagrams across 640px transitions', async () => {
+  const html = read('skills/do-deep-dive/report-template.html');
+  const beforeFlag = html.split('<!-- ===== Flag layer: copy unchanged ===== -->')[0] ?? '';
+  const phoneScript = beforeFlag.match(/<!-- Phone layout:[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+  assert.ok(phoneScript, 'expected phone layout script before flag layer');
+
+  const runHarness = async (initialNarrow: boolean) => {
+    type FakePre = {
+      name: string;
+      innerHTML: string;
+      attrs: Record<string, string>;
+      removeAttribute: (name: string) => void;
+    };
+    const cells = [{ dataset: {} as Record<string, string> }, { dataset: {} as Record<string, string> }, { dataset: {} as Record<string, string> }];
+    const table = {
+      querySelectorAll: (sel: string) => {
+        if (sel === 'thead th') return [{ textContent: ' Where ' }, { textContent: ' What ' }, { textContent: ' Status ' }];
+        if (sel === 'tbody tr') return [{ cells }];
+        return [];
+      },
+    };
+    const makePre = (name: string, src: string): FakePre => ({
+      name,
+      innerHTML: src,
+      attrs: {},
+      removeAttribute(attr: string) {
+        delete this.attrs[attr];
+      },
+    });
+    const lr = makePre('lr', '\nflowchart LR\n  A[One<br>Two] --&gt; B[Three<br/>Four]\n');
+    const rl = makePre('rl', '\ngraph RL\n  X[Right<br>Side] --&gt; Y[Left]\n');
+    const seq = makePre('seq', '\nsequenceDiagram\n  A-&gt;&gt;B: Stay put\n');
+    const pres = [lr, rl, seq];
+
+    const mqListeners: Array<() => void> = [];
+    const winListeners: Record<string, Array<() => void>> = {};
+    const mq = {
+      matches: initialNarrow,
+      addEventListener: (ev: string, fn: () => void) => {
+        if (ev === 'change') mqListeners.push(fn);
+      },
+    };
+    const runs: Array<Array<{ name: string; innerHTML: string; hadProcessedAttr: boolean }>> = [];
+    const win: Record<string, unknown> = {
+      addEventListener: (ev: string, fn: () => void) => {
+        (winListeners[ev] ??= []).push(fn);
+      },
+    };
+    const ctx = {
+      window: win,
+      document: {
+        querySelectorAll: (sel: string) => {
+          if (sel === '.tbl') return [table];
+          if (sel === 'pre.mermaid') return pres;
+          return [];
+        },
+      },
+      matchMedia: (query: string) => {
+        assert.equal(query, '(max-width: 640px)');
+        return mq;
+      },
+    };
+    vm.runInNewContext(phoneScript, ctx);
+
+    const fireReady = async () => {
+      win.__mermaid = {
+        run: async ({ nodes }: { nodes: FakePre[] }) => {
+          runs.push(
+            Array.from(nodes, (n) => ({
+              name: n.name,
+              innerHTML: n.innerHTML,
+              hadProcessedAttr: 'data-processed' in n.attrs,
+            })),
+          );
+          for (const n of nodes) {
+            n.attrs['data-processed'] = 'true';
+            n.innerHTML = `<svg data-rendered="${n.name}"></svg>`;
+          }
+        },
+      };
+      for (const fn of winListeners['mermaid:ready'] ?? []) await fn();
+    };
+    const setNarrow = async (next: boolean) => {
+      mq.matches = next;
+      for (const fn of mqListeners) await fn();
+    };
+    return { cells, lr, rl, seq, runs, fireReady, setNarrow };
+  };
+
+  // Start wide (1280px), narrow to 390px, then widen back to 1280px without reload.
+  const wideStart = await runHarness(false);
+  assert.deepEqual(
+    wideStart.cells.map((c) => c.dataset.label),
+    ['Where', 'What', 'Status'],
+    'table cells receive column labels from thead th before Mermaid loads',
+  );
+  await wideStart.fireReady();
+  assert.equal(wideStart.runs.length, 1);
+  assert.deepEqual(wideStart.runs[0].map((r) => r.name), ['lr', 'rl', 'seq']);
+  assert.match(wideStart.runs[0][0].innerHTML, /flowchart LR/, 'wide initial render preserves LR');
+  assert.match(wideStart.runs[0][0].innerHTML, /One<br>Two[\s\S]*Three<br\/>Four/, 'wide initial render preserves <br> tags');
+  assert.match(wideStart.runs[0][1].innerHTML, /graph RL/, 'wide initial render preserves RL');
+
+  await wideStart.setNarrow(true);
+  assert.equal(wideStart.runs.length, 2, 'narrowing across 640px rerenders responsive diagrams');
+  assert.deepEqual(wideStart.runs[1].map((r) => r.name), ['lr', 'rl'], 'only LR/RL diagrams rerender on breakpoint change');
+  assert.equal(wideStart.runs[1][0].hadProcessedAttr, false, 'data-processed is cleared before rerender');
+  assert.match(wideStart.runs[1][0].innerHTML, /flowchart TB/, 'narrowing switches flowchart LR to TB');
+  assert.match(wideStart.runs[1][0].innerHTML, /One<br>Two[\s\S]*Three<br\/>Four/, 'narrowing preserves <br> tags');
+  assert.match(wideStart.runs[1][1].innerHTML, /graph TB/, 'narrowing switches graph RL to TB');
+
+  await wideStart.setNarrow(false);
+  assert.equal(wideStart.runs.length, 3, 'widening across 640px rerenders responsive diagrams');
+  assert.deepEqual(wideStart.runs[2].map((r) => r.name), ['lr', 'rl'], 'widening rerenders only LR/RL diagrams');
+  assert.equal(wideStart.runs[2][0].hadProcessedAttr, false, 'data-processed is cleared before widening rerender');
+  assert.match(wideStart.runs[2][0].innerHTML, /flowchart LR/, 'widening restores original LR direction');
+  assert.match(wideStart.runs[2][0].innerHTML, /One<br>Two[\s\S]*Three<br\/>Four/, 'widening preserves <br> tags');
+  assert.match(wideStart.runs[2][1].innerHTML, /graph RL/, 'widening restores original RL direction');
+
+  // Start narrow (390px), then rotate to wide (>640px) without reload.
+  const narrowStart = await runHarness(true);
+  await narrowStart.fireReady();
+  assert.equal(narrowStart.runs.length, 1);
+  assert.match(narrowStart.runs[0][0].innerHTML, /flowchart TB/, 'narrow initial render switches LR to TB');
+  assert.match(narrowStart.runs[0][1].innerHTML, /graph TB/, 'narrow initial render switches RL to TB');
+  assert.match(narrowStart.runs[0][2].innerHTML, /sequenceDiagram/, 'narrow initial render leaves non-LR/RL diagrams unchanged');
+
+  await narrowStart.setNarrow(false);
+  assert.equal(narrowStart.runs.length, 2, 'rotating from narrow to wide rerenders responsive diagrams');
+  assert.deepEqual(narrowStart.runs[1].map((r) => r.name), ['lr', 'rl']);
+  assert.match(narrowStart.runs[1][0].innerHTML, /flowchart LR/, 'rotating to wide restores original LR direction');
+  assert.match(narrowStart.runs[1][1].innerHTML, /graph RL/, 'rotating to wide restores original RL direction');
 });
