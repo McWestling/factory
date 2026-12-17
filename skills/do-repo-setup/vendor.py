@@ -36,6 +36,7 @@ def vendor(root, autopilot):
     if autopilot:
         paths["scripts/autopilot.mjs"] = "autopilot.mjs"
         paths[".github/workflows/autopilot.yml"] = "autopilot.yml"
+        paths[".github/workflows/autopilot-pr.yml"] = "autopilot-pr.yml"
     if has_playwright(root):
         # package.json marks the copies ESM, so they load even in a CommonJS project.
         for name in SCREENSHOTS + ["package.json"]:

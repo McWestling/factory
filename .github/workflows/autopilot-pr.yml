@@ -1,0 +1,13 @@
+# Public repos restrict pull_request_target. Completion wakes Autopilot on the default branch.
+name: factory-autopilot-pr
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "PR changed"
