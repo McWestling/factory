@@ -1782,7 +1782,7 @@ test('an idle poll publishes the private menu bar status contract', async () => 
   assert.deepEqual(JSON.parse(readFileSync(f.deps.status, 'utf8')), {
     version: 1, updatedAt: '2027-01-15T08:00:00.000Z', pid: process.pid,
     inbox: { status: 'ok', lastOkAt: '2027-01-15T08:00:00.000Z' },
-    paused: false, current: null, watching: [], notice: null, lastError: null, recent: [],
+    paused: false, current: null, watching: [], notice: null, reports: null, lastError: null, recent: [],
   });
   assert.equal(fs.statSync(f.deps.status).mode & 0o777, 0o600);
 });
@@ -3196,6 +3196,33 @@ test('the reports server refuses a request for another host name, so a rebound d
   for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, 'mac.tailnet-example.ts.net', 'Mac.Tailnet-Example.TS.NET:443']) {
     assert.equal((await get(host)).body, 'private', host);
   }
+});
+
+test('the reports server writes serving to status.json once listening and clears it when closed', async (t) => {
+  const f = await fakes();
+  const root = mkdtempSync(join(tmpdir(), 'reports-'));
+  const server = serveReports(root, 0, f.deps.log, f.deps);
+  t.after(() => server.close());
+  await once(server, 'listening');
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).reports, 'serving');
+  const closed = once(server, 'close');
+  server.close();
+  await closed;
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).reports, null);
+});
+
+test('a taken reports port writes port-in-use to status.json', async (t) => {
+  const blocker = http.createServer().listen(0, '127.0.0.1');
+  t.after(() => blocker.close());
+  await once(blocker, 'listening');
+  const f = await fakes();
+  const server = serveReports(tmpdir(), (blocker.address() as AddressInfo).port, f.deps.log, f.deps);
+  t.after(() => server.close());
+  await once(server, 'error');
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).reports, 'port-in-use');
+  // A subsequent status write (from polling) keeps the reports state.
+  await poll(config, f.deps);
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).reports, 'port-in-use');
 });
 
 /** An Orca `worktree ps` row on this Mac, at `branch`, with every agent done and nothing else running. */

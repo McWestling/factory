@@ -14,6 +14,8 @@ struct RunnerSnapshot: Decodable {
     let watching: [Watch]
     /// Absent from a Runner older than the contract version check.
     let notice: String?
+    /// Absent from a Runner older than the reports server check, or before it starts.
+    let reports: String?
     let lastError: Outcome?
     let recent: [Outcome]
 }
@@ -45,17 +47,38 @@ enum RunnerState: Equatable {
     }
 }
 
+enum ReportsState: Equatable {
+    case serving, portInUse, notServing
+
+    var line: String {
+        switch self {
+        case .serving: "Deep Dives: serving"
+        case .portInUse: "Deep Dives: not serving (port 8765 in use)"
+        case .notServing: "Deep Dives: not serving"
+        }
+    }
+}
+
 struct RunnerStatus: Equatable {
     let state: RunnerState
     let snapshot: RunnerSnapshot?
 
     var paused: Bool { snapshot?.paused ?? false }
 
+    var reports: ReportsState {
+        switch snapshot?.reports {
+        case "serving": .serving
+        case "port-in-use": .portInUse
+        default: .notServing
+        }
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.state == rhs.state &&
             lhs.snapshot?.current?.identifier == rhs.snapshot?.current?.identifier &&
             lhs.snapshot?.watching == rhs.snapshot?.watching &&
             lhs.snapshot?.notice == rhs.snapshot?.notice &&
+            lhs.snapshot?.reports == rhs.snapshot?.reports &&
             lhs.snapshot?.lastError == rhs.snapshot?.lastError &&
             lhs.snapshot?.recent == rhs.snapshot?.recent
     }

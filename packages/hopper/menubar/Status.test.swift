@@ -149,5 +149,30 @@ enum StatusCheck {
         assert(inboxURL("https://inbox.example/hopper?x=1") == nil)
         assert(inboxURL("https://inbox.example/hopper#top") == nil)
         assert(inboxURL("https://user:pass@inbox.example/hopper") == nil)
+
+        // Deep Dives reports server status in status.json: serving, port-in-use, failed, absent or stale.
+        func reports(_ json: String?, loaded: Bool = true) -> ReportsState {
+            runnerState(json: json.map { Data($0.utf8) }, launchAgentLoaded: loaded, now: now).reports
+        }
+        assert(reports(idle) == .notServing)
+        assert(reports(idle).line == "Deep Dives: not serving")
+        assert(reports(nil, loaded: false) == .notServing)
+        let serving = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"reports\":\"serving\"")
+        let portInUse = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"reports\":\"port-in-use\"")
+        let failedReports = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"reports\":\"failed\"")
+        let nullReports = idle.replacingOccurrences(of: "\"watching\":[]", with: "\"watching\":[],\"reports\":null")
+        assert(reports(serving) == .serving)
+        assert(reports(serving).line == "Deep Dives: serving")
+        assert(reports(portInUse) == .portInUse)
+        assert(reports(portInUse).line == "Deep Dives: not serving (port 8765 in use)")
+        assert(reports(failedReports) == .notServing)
+        assert(reports(nullReports) == .notServing)
+        // Paused Runner still reports serving while its process is up.
+        let pausedServing = serving.replacingOccurrences(of: "\"paused\":false", with: "\"paused\":true")
+        let pausedStatus = runnerState(json: Data(pausedServing.utf8), launchAgentLoaded: true, now: now)
+        assert(pausedStatus.state == .off && pausedStatus.reports == .serving)
+        // Changing reports state changes RunnerStatus equality so the menu updates.
+        assert(runnerState(json: Data(serving.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(idle.utf8), launchAgentLoaded: true, now: now))
+        assert(runnerState(json: Data(serving.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(portInUse.utf8), launchAgentLoaded: true, now: now))
     }
 }

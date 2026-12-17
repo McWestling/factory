@@ -65,6 +65,7 @@ export type Deps = {
 };
 
 type Outcome = { identifier: string | null; outcome: string; stage?: Stage; time: string };
+type ReportsStatus = 'serving' | 'port-in-use' | 'failed';
 type Status = {
   version: 1; updatedAt: string; pid: number;
   inbox: { status: 'ok' | 'unreachable'; lastOkAt: string | null };
@@ -73,6 +74,7 @@ type Status = {
   watching: { identifier: string; since: string }[];
   /** Why this Runner and Cloud Inbox are on different contract versions, and what happens next. */
   notice: string | null;
+  reports: ReportsStatus | null;
   lastError: Outcome | null;
   recent: Outcome[];
 };
@@ -85,7 +87,7 @@ function status(deps: Deps): Status {
   if (!value) {
     value = { version: 1, updatedAt: time(deps), pid: process.pid,
       inbox: { status: 'unreachable', lastOkAt: null }, paused: false,
-      current: null, watching: [], notice: null, lastError: null, recent: [] };
+      current: null, watching: [], notice: null, reports: null, lastError: null, recent: [] };
     statuses.set(deps, value);
   }
   return value;
@@ -1306,12 +1308,24 @@ async function answerReport(root: string, method: string, url: string, host: str
 }
 
 /** Serves `root` read-only on localhost. A failure to listen, such as a taken port, is only logged. */
-export function serveReports(root: string, port: number, log: Deps['log']): Server {
+export function serveReports(root: string, port: number, log: Deps['log'], deps?: Deps): Server {
+  const set = (reports: ReportsStatus | null) => {
+    if (!deps) return;
+    status(deps).reports = reports;
+    writeStatus(deps);
+  };
   const server = createServer((req, res) => {
     void answerReport(root, req.method ?? '', req.url ?? '/', req.headers.host ?? '').then(({ status, headers, body }) => res.writeHead(status, headers).end(body));
   });
-  server.on('error', (error: NodeJS.ErrnoException) =>
-    log({ event: 'reports', outcome: error.code === 'EADDRINUSE' ? 'port-in-use' : 'reports-failed' }));
+  server.on('listening', () => set('serving'));
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    const outcome = error.code === 'EADDRINUSE' ? 'port-in-use' : 'reports-failed';
+    log({ event: 'reports', outcome });
+    set(outcome === 'port-in-use' ? 'port-in-use' : 'failed');
+  });
+  server.on('close', () => {
+    if (deps && status(deps).reports === 'serving') set(null);
+  });
   server.listen(port, '127.0.0.1');
   return server;
 }
@@ -1500,7 +1514,7 @@ if (import.meta.main) {
     await new Promise(() => {});
   }
   startStatusHeartbeat(deps);
-  serveReports(REPORTS, REPORTS_PORT, deps.log);
+  serveReports(REPORTS, REPORTS_PORT, deps.log, deps);
   logStart(config, deps.log);
   let checking = false;
   const check = async () => {

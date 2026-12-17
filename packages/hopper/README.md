@@ -250,7 +250,7 @@ installed), `--uninstall-runner`, or `--uninstall` to remove both. Logs
 The **Runner** switch stops new jobs while allowing current work and PR checks
 to finish. Its setting survives restarts. Turning it on starts the Runner if needed.
 **Start at login** controls the menu bar app's LaunchAgent. The menu also opens
-logs, config and reports. Status shows readiness, current work, PR watches, connection
+logs, config and Deep Dives. Status shows readiness, whether Deep Dives are being served, current work, PR watches, connection
 failures or the last failed job; **Off** can also mean the Runner is not running.
 **Clear finished worktrees** runs the [command below](#clear-finished-worktrees), shows the
 list and removes nothing until you confirm; **Recent** then shows the counts.
@@ -265,15 +265,21 @@ result and adds the time it was fetched.
 
 ### Reports
 
-While it runs, the Runner serves `~/Reports`, where deep-dive reports live, on
-`http://127.0.0.1:8765/`. A folder answers with its `index.html`, or else a plain
-listing of its entries. The server is read-only (`GET` and `HEAD`), listens on
-localhost only and never returns a file outside the folder, symlinks included.
-It answers only requests addressed to `127.0.0.1`, `localhost` or a `*.ts.net`
-name, so a web page whose domain is rebound to localhost can't read reports.
-It answers 404 until `~/Reports` exists. If the port is taken at start-up, the
-Runner logs `reports` / `port-in-use` and carries on claiming jobs. **Open reports**
-in the menu opens the listing.
+The Runner is the only process that serves `~/Reports`, where deep-dive reports
+live, on `http://127.0.0.1:8765/` while it runs; `do-deep-dive` checks that
+port instead of starting its own server. A folder answers with its
+`index.html`, or else a plain listing of its entries. The server is read-only
+(`GET` and `HEAD`), listens on localhost only and never returns a file outside
+the folder, symlinks included. It answers only requests addressed to
+`127.0.0.1`, `localhost` or a `*.ts.net` name, so a web page whose domain is
+rebound to localhost can't read reports. It answers 404 until `~/Reports`
+exists. If the port is taken at start-up, the Runner logs `reports` /
+`port-in-use` and carries on claiming jobs.
+
+The menu shows whether the reports server is up (`Deep Dives: serving`,
+`Deep Dives: not serving`, or `Deep Dives: not serving (port 8765 in use)`).
+**Open Deep Dives** opens the listing and is disabled when the server isn't
+serving.
 
 Other devices reach it over the tailnet: `tailscale serve --bg 8765`, which
 `do-deep-dive` runs on its first report, publishes the local port at the
