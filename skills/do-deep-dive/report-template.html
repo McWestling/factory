@@ -8,7 +8,9 @@
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script type="module">
   import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
-  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+  mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+  window.__mermaid = mermaid;
+  window.dispatchEvent(new Event("mermaid:ready"));
 </script>
 <style>
   .lbl { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
@@ -136,11 +138,40 @@ flowchart LR
       if (heads[i]) td.dataset.label = heads[i];
     }));
   });
-  if (matchMedia("(max-width: 640px)").matches) {
-    document.querySelectorAll("pre.mermaid").forEach((p) => {
-      p.innerHTML = p.innerHTML.replace(/^([ \t]*(?:flowchart|graph))[ \t]+(?:LR|RL)\b/m, "$1 TB");
-    });
-  }
+  const DIR = /^([ \t]*(?:flowchart|graph))[ \t]+(?:LR|RL)\b/m;
+  const mq = matchMedia("(max-width: 640px)");
+  const diagrams = [...document.querySelectorAll("pre.mermaid")].map((el) => {
+    const src = el.innerHTML;
+    return { el, src, responsive: DIR.test(src), mode: null };
+  });
+  let rendering = false, dirty = false;
+  const render = async () => {
+    const m = window.__mermaid;
+    if (!m) return;
+    if (rendering) { dirty = true; return; }
+    rendering = true;
+    try {
+      do {
+        dirty = false;
+        const narrow = mq.matches;
+        const targets = [];
+        diagrams.forEach((d) => {
+          const next = narrow && d.responsive ? "narrow" : "wide";
+          if (d.mode === next) return;
+          d.mode = next;
+          d.el.removeAttribute("data-processed");
+          d.el.innerHTML = next === "narrow" ? d.src.replace(DIR, "$1 TB") : d.src;
+          targets.push(d.el);
+        });
+        if (targets.length) await m.run({ nodes: targets });
+      } while (dirty);
+    } finally {
+      rendering = false;
+    }
+  };
+  mq.addEventListener("change", render);
+  window.addEventListener("mermaid:ready", render);
+  render();
 })();
 </script>
 
