@@ -69,10 +69,10 @@ Use the user's own terms (the project glossary if there is one). Plain language.
 - The current version is `index.html`. Before a rewrite, save the old one as `v1.html`, `v2.html` and so on.
 - **Always return a Tailscale link.** The Runner serves `~/Reports` on `http://127.0.0.1:8765/`, and `tailscale serve` publishes it to the user's tailnet over HTTPS:
 
-  1. Check that the Runner is answering on port 8765. Never start a local HTTP server yourself. If it doesn't answer, say the Runner isn't serving reports and give only the `file://` link.
+  1. Check that port 8765 is serving this report, not another process. Never start a local HTTP server yourself. If it doesn't answer or doesn't match the file you wrote, say the Runner isn't serving reports and give only the `file://` link.
 
      ```sh
-     curl -sf -o /dev/null http://127.0.0.1:8765/
+     curl -sf "http://127.0.0.1:8765/<folder>/" | cmp -s - "$HOME/Reports/<folder>/index.html"
      ```
 
   2. Run `tailscale serve status`. If it shows `/ proxy http://127.0.0.1:8765`, it is already published. If it shows anything else at `/`, don't replace it: say so and give only the `file://` link. Otherwise publish it with `tailscale serve --bg 8765`.

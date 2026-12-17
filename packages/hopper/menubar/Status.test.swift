@@ -171,6 +171,10 @@ enum StatusCheck {
         let pausedServing = serving.replacingOccurrences(of: "\"paused\":false", with: "\"paused\":true")
         let pausedStatus = runnerState(json: Data(pausedServing.utf8), launchAgentLoaded: true, now: now)
         assert(pausedStatus.state == .off && pausedStatus.reports == .serving)
+        // Unloaded Runner stops reporting serving immediately, even while its last snapshot is still fresh.
+        assert(reports(serving, loaded: false) == .notServing)
+        assert(reports(portInUse, loaded: false) == .notServing)
+        assert(runnerState(json: Data(serving.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(serving.utf8), launchAgentLoaded: false, now: now))
         // Changing reports state changes RunnerStatus equality so the menu updates.
         assert(runnerState(json: Data(serving.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(idle.utf8), launchAgentLoaded: true, now: now))
         assert(runnerState(json: Data(serving.utf8), launchAgentLoaded: true, now: now) != runnerState(json: Data(portInUse.utf8), launchAgentLoaded: true, now: now))
