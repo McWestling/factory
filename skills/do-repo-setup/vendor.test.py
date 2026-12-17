@@ -38,10 +38,11 @@ class VendorTest(unittest.TestCase):
             with patch("subprocess.check_output", github):
                 vendor(root, True)
                 self.assertTrue(os.access(script, os.X_OK))
-                self.assertEqual([p.read_text() for p in root.rglob("*") if p.is_file()], [first] * 4)
+                self.assertEqual([p.read_text() for p in root.rglob("*") if p.is_file()], [first] * 5)
                 vendor(root, False)
                 self.assertEqual(script.read_text(), second)
                 self.assertEqual(pilot.read_text(), first)
+                self.assertEqual(pilot.with_name("autopilot-pr.yml").read_text(), first)
 
     def test_failed_download_preserves_existing_copy(self):
         with tempfile.TemporaryDirectory() as directory:

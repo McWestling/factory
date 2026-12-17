@@ -20,9 +20,8 @@ For manual installation, use the files in [`packages/verifier/`](../packages/ver
 1. Install [Factory Verifier](../packages/verifier/README.md) in the repo first.
    Autopilot waits on its `verifier` check.
 2. Have the review post a `review` commit status. `do-review` does this.
-3. Copy `autopilot.mjs` to `scripts/autopilot.mjs` and `autopilot.yml` to
-   `.github/workflows/autopilot.yml`, then merge them into the default branch.
-   GitHub only runs this kind of workflow from the copy on the default branch.
+3. Copy `autopilot.mjs` to `scripts/autopilot.mjs` and both `autopilot.yml` and
+   `autopilot-pr.yml` to `.github/workflows/`. Merge all three into the default branch.
 4. Give the default branch a ruleset that requires only the `verifier` check.
    Don't require branches to be up to date: a PR that is behind but merges
    cleanly stays ready.
@@ -34,6 +33,11 @@ reopened, edited, or labeled), when any check, commit status or workflow
 finishes, when a `factory-verifier` run starts, and on each push to the default
 branch. It looks at each PR it finds,
 using the script from the default branch so a PR can't change how it is judged.
+
+The read-only `factory-autopilot-pr` workflow signals PR changes, including label
+removal. Its completion wakes Autopilot through `workflow_run`. GitHub skips
+`pull_request` workflows while a PR has merge conflicts, so label changes then
+wait for another evaluation.
 
 It acts on open PRs from a branch in the same repo, into the default branch. A
 PR is ready when all three of these hold for its head commit:
