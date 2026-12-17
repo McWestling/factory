@@ -183,3 +183,64 @@ test('Factory skills and tracker docs agree on the PR Evidence screenshot contra
     'reviewer-brief.md Meets the brief must exempt off/unavailable Evidence and flag both missing and stale Evidence as a finding',
   );
 });
+
+test('do-deep-dive template and SKILL.md agree on section order, jump links, and phone rules', () => {
+  const html = read('skills/do-deep-dive/report-template.html');
+  const skill = read('skills/do-deep-dive/SKILL.md');
+
+  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? '';
+  const blocks = [...main.matchAll(/<(header|footer)\b|<section\b[^>]*\bid="([^"]+)"|<nav\b[^>]*\bclass="[^"]*\btoc\b[^"]*"/g)].map(
+    (m) => (m[1] ? m[1] : m[2] ? `section#${m[2]}` : 'nav.toc'),
+  );
+  assert.deepEqual(
+    blocks,
+    ['header', 'section#verdict', 'section#top-recommendation', 'nav.toc', 'section#answers', 'section#part-3', 'section#found', 'section#open', 'footer'],
+    'report-template.html sections must follow the settled order',
+  );
+
+  const headings = new Map(
+    [...main.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => [m[1], m[2].trim()]),
+  );
+  const toc = main.match(/<nav\b[^>]*\bclass="[^"]*\btoc\b[^"]*"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+  const jumpLinks = [...toc.matchAll(/<a\b[^>]*\bhref="#([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(
+    jumpLinks.map(([id]) => id),
+    ['answers', 'part-3', 'found', 'open'],
+    'jump links must point to every section that follows the nav',
+  );
+  for (const [id, label] of jumpLinks) {
+    assert.equal(label, headings.get(id), `jump link #${id} must match its section heading`);
+  }
+
+  assert.match(html, /@media\s*\(max-width:\s*640px\)/, 'report-template.html must define a 640px phone breakpoint');
+  assert.match(html, /\.tbl\s+td\[data-label\]:not\(:first-child\)::before[\s\S]*attr\(data-label\)/, 'phone table cards must label cells after the first from data-label');
+  const beforeFlag = html.split('<!-- ===== Flag layer: copy unchanged ===== -->')[0] ?? '';
+  assert.match(beforeFlag, /dataset\.label\s*=/, 'report-template.html must populate data-label from table headers before the flag layer');
+  assert.match(beforeFlag, /pre\.mermaid[\s\S]*innerHTML[\s\S]*(?:LR\|RL|RL\|LR)[\s\S]*TB/, 'report-template.html must rewrite LR/RL Mermaid flowcharts to TB via innerHTML at phone width');
+
+  const step3 = skill.match(/^## Step 3: write the report\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(step3, /same for every topic and version/i, 'Step 3 must say the skeleton is the same for every topic and version');
+  assert.match(step3, /What is decided, and what is open/, 'Step 3 must allow the rewrite swap on the answers section');
+  assert.match(step3, /no other section is swapped/i, 'Step 3 must forbid swapping other sections');
+  assert.match(step3, /template's look/i, 'Step 3 must require keeping the template look');
+  assert.match(step3, /one-off block[\s\S]*phone/i, 'Step 3 must restrict extra styles to one-off blocks that fit a phone');
+  assert.doesNotMatch(skill, /directly under the verdict/i, 'SKILL.md must not place Framing I assumed directly under the verdict');
+  assert.match(skill, /Framing I assumed[\s\S]*after the jump links/i, 'SKILL.md must place Framing I assumed after the jump links');
+
+  const step3Items = [...step3.matchAll(/^\d+\.\s+\*\*([^*]+)\*\*/gm)].map((m) => m[1].replace(/[.:]+$/, '').trim());
+  assert.deepEqual(
+    step3Items,
+    [
+      'Header',
+      'Verdict',
+      'Top recommendation',
+      'Jump links',
+      'Your answers, and what each one costs',
+      'The parts from the brief',
+      'Found on the way',
+      'Open questions, and calls I made',
+      'Footer',
+    ],
+    'SKILL.md Step 3 must list the sections in the exact template order and names',
+  );
+});

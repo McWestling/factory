@@ -19,6 +19,19 @@
   .pill { font-size: .7rem; font-weight: 600; padding: .1rem .5rem; border-radius: 999px; white-space: nowrap; }
   .ran { background: #d1fae5; color: #065f46; } .read { background: #dbeafe; color: #1e40af; }
   .agent { background: #fef3c7; color: #92400e; } .unverified { background: #e2e8f0; color: #334155; }
+  .toc { font-size: .9rem; line-height: 1.5; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; }
+  .toc a { text-decoration: underline; }
+  @media (max-width: 640px) {
+    main { padding-left: 1rem !important; padding-right: 1rem !important; }
+    .tbl, .tbl tbody, .tbl tr, .tbl td { display: block; width: auto; }
+    .tbl thead { display: none; }
+    .tbl tr { padding: .6rem .2rem; border-bottom: 2px solid #cbd5e1; }
+    .tbl tr:last-child { border-bottom: 0; }
+    .tbl td { border: 0; padding: .2rem .5rem; font-size: .95rem; overflow-wrap: anywhere; }
+    .tbl td:first-child { font-weight: 600; }
+    .tbl td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: #64748b; }
+    code { overflow-wrap: anywhere; }
+  }
 </style>
 </head>
 <body class="bg-stone-50 text-slate-900 font-sans">
@@ -38,9 +51,22 @@
   <p class="text-lg leading-relaxed">The answer in two or three sentences, and how sure you are.</p>
 </section>
 
+<section id="top-recommendation" class="rounded-xl border-2 border-emerald-700 bg-emerald-50 p-8 space-y-3">
+  <h2 class="font-serif text-2xl">Top recommendation</h2>
+  <p class="text-lg font-semibold">What to do first.</p>
+  <p class="text-sm">Why, with <a href="#part-3" class="underline">links to the parts it rests on</a>.</p>
+</section>
+
+<nav class="toc" aria-label="Jump to section">
+  <a href="#answers">2. Your answers, and what each one costs</a>
+  <a href="#part-3">3. PART TITLE</a>
+  <a href="#found">Found on the way</a>
+  <a href="#open">Open questions, and calls I made</a>
+</nav>
+
 <section id="answers" class="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
   <h2 class="font-serif text-2xl">2. Your answers, and what each one costs</h2>
-  <!-- If the user was away, title this "Framing I assumed": assumption, why, what changes if wrong. -->
+  <!-- If the user was away, title this "Framing I assumed": assumption, why, what changes if wrong. On a rewrite, this may become "What is decided, and what is open". -->
   <div class="overflow-x-auto"><table class="tbl w-full">
     <thead><tr><th>You said</th><th>What follows</th></tr></thead>
     <tbody><tr><td><strong>Answer.</strong></td><td>What it rules in, and what it costs.</td></tr></tbody>
@@ -81,10 +107,13 @@ flowchart LR
   </div>
 </section>
 
-<section id="top-recommendation" class="rounded-xl border-2 border-emerald-700 bg-emerald-50 p-8 space-y-3">
-  <h2 class="font-serif text-2xl">Top recommendation</h2>
-  <p class="text-lg font-semibold">What to do first.</p>
-  <p class="text-sm">Why, with <a href="#part-3" class="underline">links to the parts it rests on</a>.</p>
+<!-- Optional: bugs, drift, contradictions between sources. Delete if none, and drop its jump link. -->
+<section id="found" class="space-y-4">
+  <h2 class="font-serif text-2xl">Found on the way</h2>
+  <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table class="tbl w-full">
+    <thead><tr><th>Where</th><th>What</th><th>Status</th></tr></thead>
+    <tbody><tr><td><code>path:line</code> or link</td><td>Bug, drift, or contradiction found while reading.</td><td><span class="pill read">read by me</span></td></tr></tbody>
+  </table></div>
 </section>
 
 <section id="open" class="rounded-lg border border-slate-200 bg-white p-5 space-y-2">
@@ -97,6 +126,23 @@ flowchart LR
 
 <footer class="text-sm text-slate-500 border-t border-slate-200 pt-6">Which of these would you like to explore?</footer>
 </main>
+
+<!-- Phone layout: fills table labels and stacks flowcharts on narrow screens. Leave unchanged. -->
+<script>
+(() => {
+  document.querySelectorAll(".tbl").forEach((t) => {
+    const heads = [...t.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    t.querySelectorAll("tbody tr").forEach((tr) => [...tr.cells].forEach((td, i) => {
+      if (heads[i]) td.dataset.label = heads[i];
+    }));
+  });
+  if (matchMedia("(max-width: 640px)").matches) {
+    document.querySelectorAll("pre.mermaid").forEach((p) => {
+      p.innerHTML = p.innerHTML.replace(/^([ \t]*(?:flowchart|graph))[ \t]+(?:LR|RL)\b/m, "$1 TB");
+    });
+  }
+})();
+</script>
 
 <!-- ===== Flag layer: copy unchanged ===== -->
 <style>
