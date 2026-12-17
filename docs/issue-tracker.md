@@ -120,10 +120,11 @@ These rules apply to every Linear comment and every skill's end-of-session repor
 - **Layouts:** no tables; no fenced `text` blocks as visuals (a fenced block holds only something to paste); at most one Mermaid diagram, drawn top to bottom, only for a real flow or branching (six boxes at most, labels of four words or fewer), or a screenshot instead when the change is visible; nested bullets one level down, only for a choice's lettered options.
 - **Detail comment:** anything a skill cuts to stay under the cap (such as findings with files and commits, test names, case lists, or full questions) goes in a separate comment on the issue, opening with `**Reference detail:**` (free of these limits). Point to it in one line from the short text or its closing link list.
 
-Datelines in use (first line of a Linear comment, `YYYY-MM-DD — <summary>`):
+Datelines in use (first line of a Linear comment, `YYYY-MM-DD — <summary>`, except where noted):
 
 - **Triage route:** `YYYY-MM-DD — Triage: <Route>. <reason>.`
 - **PR opened:** `YYYY-MM-DD — PR opened: PR #<n>`
+- **Evidence (PR comment):** `YYYY-MM-DD — Evidence: screenshots at <short sha>`
 - **Review:** `YYYY-MM-DD — Review: <👍 or 👎> <verdict>`, adding `, <N> left to you` when items remain under **Needs you**
 - **Back to Triage:** `YYYY-MM-DD — Back to Triage: <reason>.`
 - **Decision resolved:** a `## Resolution (YYYY-MM-DD)` heading

@@ -135,3 +135,40 @@ test('Factory skills agree on the ## Help heading and Help brief contract', () =
     assert.match(text, /`None:`/, `${name} must name the None: reason convention`);
   }
 });
+
+test('Factory skills and tracker docs agree on the PR Evidence screenshot contract', () => {
+  const dateline = 'YYYY-MM-DD — Evidence: screenshots at <short sha>';
+  assert.ok(read('packages/verifier/screenshots/upload.ts').includes('— Evidence: screenshots at '), 'upload.ts must emit the Evidence dateline');
+  for (const file of ['docs/issue-tracker.md', 'skills/do-repo-setup/tracker-template.md']) {
+    const text = read(file);
+    assert.ok(text.includes(dateline), `${file} must list the Evidence dateline`);
+    assert.match(text, /Evidence.*PR comment/, `${file} must note the Evidence dateline is a PR comment`);
+  }
+
+  const prTemplate = read('skills/do-implement/pr-template.md');
+  const evidenceSection = prTemplate.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.ok(
+    evidenceSection.includes('Screenshots are in the latest Evidence comment.'),
+    'pr-template.md Evidence section must carry the fixed pointer line',
+  );
+  assert.doesNotMatch(prTemplate, /!\[/, 'pr-template.md must not contain image syntax');
+  const neverCut = prTemplate.match(/Never cut[^\n]+/)?.[0] ?? '';
+  assert.match(neverCut, /Evidence/i, 'pr-template.md never-cut list must include the Evidence screenshots line');
+
+  const implement = read('skills/do-implement/SKILL.md');
+  assert.ok(implement.includes('scripts/factory-verifier-screenshots/shot.ts'), 'do-implement must name shot.ts');
+  assert.ok(implement.includes('scripts/factory-verifier-screenshots/upload.ts'), 'do-implement must name upload.ts');
+  assert.ok(implement.includes('.factory/screenshots.ts'), 'do-implement must check for .factory/screenshots.ts');
+  assert.match(implement, /new.*comment/i, 'do-implement must post screenshots as a new PR comment');
+  assert.match(implement, /never edit|don't edit/i, 'do-implement must forbid editing older Evidence comments');
+
+  const review = read('skills/do-review/SKILL.md');
+  assert.match(review, /Evidence comment/i, 'do-review must read and refresh Evidence comments');
+  assert.match(review, /never edit|don't edit/i, 'do-review must forbid editing older Evidence comments');
+
+  const reviewer = read('skills/do-review/reviewer-brief.md');
+  const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(reviewerBrief, /^- \*\*Evidence:\*\*/m, 'reviewer-brief.md needs an **Evidence:** line under Brief');
+  assert.match(reviewer, /\*\*Read-only\.\*\*/, 'reviewer-brief.md must keep the reviewer read-only');
+  assert.match(reviewer, /Evidence comment[\s\S]*finding/i, 'reviewer-brief.md must flag missing or outdated Evidence as a finding');
+});

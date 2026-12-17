@@ -75,12 +75,13 @@ done
 - **An earlier commit:** read the earlier report, the PR comment its status's `target_url` links to (`gh api "repos/{owner}/{repo}/issues/comments/<id>" --jq .body`, with the id after `#issuecomment-`). With no link (that review ended before its report), or a report saying that round was cut short or the reviewer broke read-only, the commit wasn't really reviewed: the review covers the whole PR.
 - **Otherwise** that commit is the **last reviewed commit**, and the review covers the changes since it. Check whether those changes include a merge of the default branch (`git rev-list --first-parent --merges <last>..HEAD`).
 
-Read the issue and its comments, or the PR body when there is no ticket, and the diff against the default branch. Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
+Read the issue and its comments, or the PR body when there is no ticket, the PR's comments for the latest **Evidence** comment (opening with `YYYY-MM-DD — Evidence: screenshots at <short sha>`, which is the handoff from `do-implement`), and the diff against the default branch. Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
 
 - the issue's goal and acceptance criteria;
 - what the change does;
 - what is out of scope;
 - the issue's **Help:** line (or "(missing)" when it has none), when the repo's `AGENTS.md` has a `## Help` heading;
+- the latest Evidence PR comment (dateline with commit sha, labels and image URLs), or "(none)" plus any off-state line from the PR body's **Evidence** section;
 - the riskiest places to look;
 - the merge-risk rules: the **Rate merge risk** section of `do-implement`'s [pr-template.md](../do-implement/pr-template.md), copied whole;
 - the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
@@ -117,11 +118,11 @@ After every round, whatever its verdict, **raise each merge-risk rating** the re
 After round 1 or 2, when the verdict isn't `happy`:
 
 1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
-2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary, Evidence or Merge Danger wrong, update them, raising a rating but never lowering one.
+2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary, Evidence or Merge Danger wrong, update them, raising a rating but never lowering one (and never rewriting the Evidence screenshots pointer line on a refresh).
 3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix is **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.
-5. **Verify and push** as `do-implement`'s step 7 says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed.
-6. **Ask for a re-review.** Post `review` as `pending` on the new head. Send the reviewer the last reviewed commit, the new head commit, any merge of the default branch between them, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
+5. **Verify and push** as `do-implement`'s step 7 says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed. After pushing (or on the current pushed head when only screenshots were missing), if your own fixes changed what a person sees or addressed an Evidence finding, retake the screenshots at `HEAD` and post a new Evidence PR comment as `do-implement`'s [step 8](../do-implement/SKILL.md#8-open-the-draft-pr) says: leave older Evidence comments alone (never edit or delete one) and never rewrite the PR body's screenshots pointer line on a refresh (only add it when posting the first Evidence comment). If `upload` reports screenshots are off (or isn't installed in the repo), write the off-state line in the PR body's **Evidence** section and carry on — it is not a stop. Don't retake screenshots when your fixes don't change what a person sees.
+6. **Ask for a re-review.** Post `review` as `pending` on the new head. Send the reviewer the last reviewed commit, the new head commit, any merge of the default branch between them, any new Evidence comment (or off-state Evidence line), and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
 After round 3, change nothing more, except raising ratings and the final check's conflict repair, and go to the report.
 
@@ -193,4 +194,5 @@ End the session with a short report per **Comment shape**:
 - Never mark the PR ready, merge it, or change the issue's status or assignee.
 - Never lower the PR's merge-risk rating (its **Merge Danger** section); only the maintainer does. Raising one the reviewer found too low is part of [the loop](#4-the-loop).
 - One PR, its own branch, and this checkout only.
-- The reviewer stays read-only. If it edits, commits, pushes or comments anyway, stop the loop and put what it did under **Needs you**.
+- Never edit or delete an Evidence comment; a refresh is always a new PR comment.
+- The reviewer stays read-only. If it edits, commits, pushes, uploads screenshots or comments anyway, stop the loop and put what it did under **Needs you**.

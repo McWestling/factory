@@ -18,13 +18,14 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 - **What the change does:** <a few lines>
 - **Out of scope:** <what the change deliberately leaves alone>
 - **Help:** <the issue's **Help:** line, or "(missing)" when the issue has none; omit when the repo's `AGENTS.md` has no `## Help` heading>
+- **Evidence:** <the latest Evidence PR comment (dateline with commit sha, labels and image URLs), or "(none)" plus any off-state line from the PR body's Evidence section>
 - **Riskiest places to look:** <files, functions or flows>
 - **Full check:** `<the repo's full check or preflight command>`
 - **Merge-risk rules:** <the **Rate merge risk** section of `do-implement`'s pr-template.md, copied whole>
 
 ## Rules
 
-- **Read-only.** Don't edit files, commit, push, post commit statuses, or comment on GitHub or the issue tracker. You may read anything and run the checks and tests.
+- **Read-only.** Don't edit files, commit, push, upload screenshots, post commit statuses, or comment on GitHub or the issue tracker. You may read anything and run the checks and tests.
 - **Run the full check** on the commit you review, and say whether it passed. A failing check is a finding.
 - **Stay in the diff.** Judge what this PR changes and what it breaks. A problem the PR didn't cause is worth one line at most, as a `nit`.
 
@@ -39,7 +40,7 @@ When the changes you review include a merge of the default branch, the fixer say
 
 Review the diff once, through all five:
 
-1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope? When the repo's `AGENTS.md` has a `## Help` heading, a change a person can see with no Help change and no `None:` reason in **Help:** is a finding.
+1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope? When the repo's `AGENTS.md` has a `## Help` heading, a change a person can see with no Help change and no `None:` reason in **Help:** is a finding. For a change a person can see, check the latest Evidence comment: no Evidence comment (unless the PR body's **Evidence** section says screenshots are off), or an Evidence comment whose named commit predates a commit that changes what a person sees, is a finding.
 2. **Architecture.** Does it fit the repo's existing patterns and boundaries, or fight them?
 3. **Security.** Look at any change that takes input from a less trusted party, or that touches auth, secrets, file paths, shell commands, queries, outbound requests, CI workflows, or text an agent will act on. Follow that input from where it enters to where it is used. Raise a security finding only when you can name who the attacker is, what they control, which check should have stopped them, and what they get; that is its failure scenario. A missing best practice that harms nobody is a `nit` at most. If another layer already blocks the attack, say which and make it a `nit`. If the answer depends on something outside the repo, such as deploy config or a provider setting, state that open question instead of guessing. Severity follows the harm you can show, not how alarming it sounds.
 4. **Future regret.** What will the next person to change this code curse? Hidden coupling, a name that lies, a choice that is hard to undo.
@@ -83,6 +84,7 @@ When you run as an Orca worker, put the whole report, every finding and the verd
 When the fixer asks you to look again, it names the last commit you reviewed and the new head. Review only the PR's own commits between them (`git log --first-parent --no-merges -p <last>..<head>`), and follow [A merged default branch](#a-merged-default-branch) when the fixer says it merged one in. Then:
 
 - confirm each earlier finding is fixed, or say why it isn't;
+- if any new commit changes what a person sees, confirm the latest Evidence comment covers it (unless **Evidence** says screenshots are off);
 - weigh each pushback's reason, and either drop the finding or keep it in your verdict;
 - leave out of your verdict a finding the fixer reports as filed or left to the person;
 - rerun the full check on the new head;

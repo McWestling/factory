@@ -21,7 +21,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
 - **Layouts:**
   - **No tables,** except the **Merge Danger** table (see [Rate merge risk](#rate-merge-risk)), whose ratings open with `✅` or `⚠️`.
   - **No `text` blocks as visuals.** Apart from the one Mermaid diagram, a fenced code block holds only something to paste, such as a command or prompt.
-  - **At most one visual:** use a screenshot when the change is something a person can see. Otherwise use at most one top-to-bottom Mermaid diagram (`flowchart TD`), only for a real flow or branching: at most six boxes, labels of four words or fewer, in plain words with no code expressions, function signatures or SQL. Put a one-sentence plain summary immediately above the visual.
+  - **At most one visual:** the PR body holds no images; screenshots go in dated Evidence comments on the PR. Use at most one top-to-bottom Mermaid diagram (`flowchart TD`), only for a real flow or branching: at most six boxes, labels of four words or fewer, in plain words with no code expressions, function signatures or SQL. Put a one-sentence plain summary immediately above it.
   - **Nested bullets:** at most one level, and only for the lettered options of a choice.
 - **Length:** a PR body is at most 200 words above `## What you need to do`, **Needs you**, **Questions along the way**, any Mermaid block, and **Links** included. In a repo's own template, count only the words you write. Check it before opening the PR, and after any body rewrite: `sed '/^## What you need to do/,$d' <body file> | wc -w`. Over 200 words, cut in this order until it fits:
   1. **Evidence:** extra check results, case-by-case outcomes, and mutation checks.
@@ -29,7 +29,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
   3. **Questions along the way:** reasoning, down to the question and the choice.
   4. **Merge Danger:** detail in a reason past the main failure.
 
-  Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
+  Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the Evidence screenshots line (pointer or off-state), the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
 - **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
 - **Leave out:** preamble, file lists, review history, follow-up lists, tracker closeout (moving the issue, its completion comment; PR steps still go under **What you need to do**), and private details (people's names, machine names, workspace ids).
 
@@ -137,7 +137,7 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 
 <What the user or system can now do, in plain words.> <A sentence or two placing the change in the overall system.>
 
-<One-sentence plain summary above one optional visual: a screenshot for visible changes, or one top-to-bottom Mermaid diagram for a real flow or branching.>
+<One-sentence plain summary above one optional top-to-bottom Mermaid diagram, only for a real flow or branching.>
 
 - **<Lead>:** <what one part of the change does, in plain behavior terms.>
 - **<Lead>:** <up to five bullets; include what's deliberately left out when helpful.>
@@ -152,6 +152,8 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 
 - ❌ **Before:** <what failed or was missing, in behavior terms.>
 - ✅ **After:** <what works now, and that the repo's full check passes.>
+
+<When screenshots were posted, include "Screenshots are in the latest Evidence comment." (never rewrite it on a refresh). When screenshots are off, write one line saying they weren't taken and why. Omit for changes nobody can see; put no images in the PR body.>
 
 **Test plan**
 
