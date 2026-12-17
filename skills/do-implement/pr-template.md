@@ -153,7 +153,7 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 - ❌ **Before:** <what failed or was missing, in behavior terms.>
 - ✅ **After:** <what works now, and that the repo's full check passes.>
 
-<When screenshots were posted, include "Screenshots are in the latest Evidence comment." (never rewrite it on a refresh). When screenshots are off, write one line saying they weren't taken and why. Omit for changes nobody can see; put no images in the PR body.>
+<When screenshots were posted, include "Screenshots are in the latest Evidence comment." (never rewrite it on a refresh). When screenshots are off or upload is unavailable (for example, no ticket), write one line saying they weren't taken and why. Omit for changes nobody can see; put no images in the PR body.>
 
 **Test plan**
 

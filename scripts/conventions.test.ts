@@ -159,16 +159,27 @@ test('Factory skills and tracker docs agree on the PR Evidence screenshot contra
   assert.ok(implement.includes('scripts/factory-verifier-screenshots/shot.ts'), 'do-implement must name shot.ts');
   assert.ok(implement.includes('scripts/factory-verifier-screenshots/upload.ts'), 'do-implement must name upload.ts');
   assert.ok(implement.includes('.factory/screenshots.ts'), 'do-implement must check for .factory/screenshots.ts');
+  assert.match(implement, /--page[\s\S]*--out <file\.png>/i, 'do-implement must require --out after every --page');
+  assert.match(implement, /unique basename/i, 'do-implement must require unique basenames per upload');
   assert.match(implement, /new.*comment/i, 'do-implement must post screenshots as a new PR comment');
   assert.match(implement, /never edit|don't edit/i, 'do-implement must forbid editing older Evidence comments');
 
   const review = read('skills/do-review/SKILL.md');
   assert.match(review, /Evidence comment/i, 'do-review must read and refresh Evidence comments');
+  assert.match(review, /missing or stale/i, 'do-review must allow same-head refresh for missing or stale screenshots');
+  assert.match(review, /except to resolve an accepted Evidence finding/i, 'do-review must exempt accepted Evidence findings from the no-visible-change rule');
+  assert.match(review, /no ticket[\s\S]*--issue/i, 'do-review must define a no-ticket fallback for upload.ts');
   assert.match(review, /never edit|don't edit/i, 'do-review must forbid editing older Evidence comments');
 
   const reviewer = read('skills/do-review/reviewer-brief.md');
   const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';
   assert.match(reviewerBrief, /^- \*\*Evidence:\*\*/m, 'reviewer-brief.md needs an **Evidence:** line under Brief');
+  assert.match(reviewerBrief, /\*\*Evidence:\*\*[^\n]*or "\(none\)", plus any off-state/i, 'reviewer-brief.md must pass any off-state line even alongside an older comment');
   assert.match(reviewer, /\*\*Read-only\.\*\*/, 'reviewer-brief.md must keep the reviewer read-only');
-  assert.match(reviewer, /Evidence comment[\s\S]*finding/i, 'reviewer-brief.md must flag missing or outdated Evidence as a finding');
+  const meetsBrief = reviewer.match(/^1\. \*\*Meets the brief\.\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(
+    meetsBrief,
+    /unless the PR body's \*\*Evidence\*\* section says screenshots are off or upload is unavailable.*no Evidence comment.*predates.*finding/i,
+    'reviewer-brief.md Meets the brief must exempt off/unavailable Evidence and flag both missing and stale Evidence as a finding',
+  );
 });
