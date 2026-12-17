@@ -5,6 +5,8 @@ requires Python 3.11+ and Git and uses only the Python standard library.
 
 Its tests, and actionlint on its workflows, run with `npm test` from the Factory root.
 
+Projects get a committed copy from `do-repo-setup`, whose `vendor.py` fetches these files from Factory's main branch. A fork changes the source repo name in `vendor.py` to deliver its own copy.
+
 The core supports `plan --base <sha> --head <sha>`, `plan --all`, `run <check>`
 and `run --all`. With no command, it runs `preflight`: all checks except those with
 `local = false`, regardless of trigger paths. Preflight installs the shared pre-push

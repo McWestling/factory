@@ -2,6 +2,8 @@
 
 Takes screenshots of a project's app, using the project's `.factory/screenshots.ts` to seed the database, start the app and sign people in. Factory installs no Playwright; each command loads it from the project. Run every command from the project's root.
 
+`do-repo-setup` copies the commands into a project with Playwright, to `scripts/factory-verifier-screenshots/`, and writes a starter config from [starter/screenshots.ts](starter/screenshots.ts) when the project has none.
+
 - `run.ts [article.md ...]` takes every screenshot in the project's Help articles, or only in the articles named.
 - `shot.ts` takes one-off screenshots outside any article, such as PR evidence.
 - `upload.ts` uploads PNG files for a PR and prints the Evidence comment that shows them.
@@ -9,7 +11,7 @@ Takes screenshots of a project's app, using the project's `.factory/screenshots.
 ## shot
 
 ```sh
-node packages/verifier/screenshots/shot.ts \
+node scripts/factory-verifier-screenshots/shot.ts \
   --page /absences --as alice --out /tmp/evidence/absences.png \
   --page /absences --viewport mobile --click 'button "New absence"' --wait 'dialog "New absence"' --out /tmp/evidence/new-absence.png
 ```
@@ -19,7 +21,7 @@ Each `--page` starts a new shot, and the flags after it belong to that shot. `--
 ## upload
 
 ```sh
-node packages/verifier/screenshots/upload.ts --issue ABC-123 --pr 45 \
+node scripts/factory-verifier-screenshots/upload.ts --issue ABC-123 --pr 45 \
   --page /absences --as alice /tmp/evidence/absences.png \
   /tmp/evidence/new-absence.png
 ```

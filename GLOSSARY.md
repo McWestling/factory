@@ -101,7 +101,7 @@ _Avoid_: path filters, watch paths
 ## Screenshots
 
 **Verifier screenshots**:
-Verifier's tool for screenshots of a project's app. It reads `.factory/screenshots.ts`, seeds and starts the app, runs the capture core with the project's installed Playwright, and always stops the app afterward. It takes every screenshot a project's Help articles ask for (`run.ts`), or one-off shots for a PR's Evidence that it uploads to a bucket (`shot.ts`, `upload.ts`). Source: `packages/verifier/screenshots/`.
+Verifier's tool for screenshots of a project's app. It reads `.factory/screenshots.ts`, seeds and starts the app, runs the capture core with the project's installed Playwright, and always stops the app afterward. It takes every screenshot a project's Help articles ask for (`run.ts`), or one-off shots for a PR's Evidence that it uploads to a bucket (`shot.ts`, `upload.ts`). Source: `packages/verifier/screenshots/`; `do-repo-setup` copies it into a project with Playwright as `scripts/factory-verifier-screenshots/`.
 _Avoid_: Help screenshot generator, screenshot script, capture tool
 
 **Screenshot config**:
