@@ -140,7 +140,10 @@ label); another failure is a miss (`Factory`). Missing or all-zero before SHAs
 classify every failure as broken. Open marker matches get a comment; closed
 matches stay closed and the newest is linked to a new issue.
 
-The report job reads failed check runs for this workflow run with `checks: read`.
+The report job reads failed check runs for this workflow run with `checks: read`,
+including checks that hit their job time limit (which GitHub concludes as `cancelled`).
+It skips when the workflow run itself was cancelled, so a hand-cancelled main run
+files nothing.
 It needs `FACTORY_LINEAR_CLIENT_ID` and `FACTORY_LINEAR_CLIENT_SECRET` secrets,
 and `FACTORY_VERIFIER_LINEAR_TEAM` and `FACTORY_VERIFIER_PRODUCT_LABEL` repo
 variables. `FACTORY_VERIFIER_REPO` defaults to `GITHUB_REPOSITORY`. Outside GitHub,

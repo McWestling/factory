@@ -107,7 +107,8 @@ jobs:
 
   report:
     needs: [plan, checks]
-    if: always() && (github.event_name == 'push' || needs.plan.outputs.after != '') && github.ref == 'refs/heads/main'
+    # Skip if the workflow run itself was cancelled; still run when a check fails or hits timeout-minutes.
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.plan.outputs.after != '') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
