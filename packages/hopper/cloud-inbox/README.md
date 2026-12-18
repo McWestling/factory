@@ -299,7 +299,7 @@ there it works as a [closeout job](#closeout-jobs) does: a new agent
 session, pinned to the launch's machine, claimed only with `?kinds=review`, replaced by a
 newer delegation, ended after 30 days unclaimed, and nothing written back to the issue.
 
-Its task adds `kind: "review"` and `launch`. It can add `skip: "canceled"`, `"unreadable"` or
+Its task adds `kind: "review"`, `launch`, and `retryable: true` when Cloud Inbox has the commit key to release on `agent-working`. It can add `skip: "canceled"`, `"unreadable"` or
 `"unverified"` as a closeout's does, or `"not-draft"` when the PR was marked ready, merged or
 closed while the job waited. PRs linked before Cloud Inbox had review jobs aren't watched,
 and a PR that is closed and reopened isn't picked up again.

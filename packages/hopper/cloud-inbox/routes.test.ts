@@ -3740,3 +3740,60 @@ test('watch reports waiting while a review or fix is blocked by a busy worktree,
   await h.inbox().saveSettings({ ...REVIEWS, reviews: false });
   assert.equal((await h.watched(false, 45_000)).body.waiting, undefined);
 });
+
+for (const mode of ['deliver', 'adopt'] as const) {
+  test(`a pending v9 review outbox row recovers its review key on ${mode}`, async () => {
+    const h = await openedJob(REVIEWS);
+    const sha = h.pr.sha;
+    h.sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?)', sha, 'issue-1', h.clock.now);
+    const legacyBody = JSON.stringify({ launch: 'session-1', issue: 'issue-1', machine: 'example-machine', pr: PR });
+    h.sql.exec('INSERT INTO outbox (session_id, type, body, created_at, next_at, queued) VALUES (?, ?, ?, ?, ?, 0)',
+      `review:${sha}`, 'review', legacyBody, h.clock.now, h.clock.now);
+    if (mode === 'deliver') await h.flush();
+    else await h.deliver(ownCreated(h, 'session-adopted-1'));
+
+    const claim = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+    const task = await (await call(h, 'GET', 'task', claim.claimId, undefined, claim.sessionId)).json() as Record<string, unknown>;
+    assert.equal(task.retryable, true);
+
+    // Move PR head before failing to prove finish releases the queued SHA, not the current PR head.
+    h.pr.sha = 'b'.repeat(40);
+    assert.equal((await call(h, 'POST', 'failed', claim.claimId, { reason: 'agent-working' }, claim.sessionId)).status, 204);
+    assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray(), []);
+
+    h.pr.sha = sha;
+    await h.watched();
+    assert.equal(reviewJobs(h).length, 2);
+  });
+}
+
+test('a legacy v9 review job with null review_key omits retryable and does not guess from the current PR head', async () => {
+  const h = await openedJob(REVIEWS);
+  await h.watched();
+  h.sql.exec("UPDATE jobs SET review_key = NULL WHERE kind = 'review'");
+  const claim = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  const task = await (await call(h, 'GET', 'task', claim.claimId, undefined, claim.sessionId)).json() as Record<string, unknown>;
+  assert.equal(task.retryable, undefined);
+
+  assert.equal((await call(h, 'POST', 'failed', claim.claimId, { reason: 'agent-working' }, claim.sessionId)).status, 204);
+  assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray().map((r) => r.head), [h.pr.sha]);
+  await h.watched();
+  assert.equal(sessionsCreated(h), 1);
+});
+
+test('a late distinct creatorless session after a busy refusal does not supersede the watched launch', async () => {
+  const h = await openedJob(REVIEWS);
+  await h.watched();
+  const first = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'agent-working' }, first.sessionId)).status, 204);
+  assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray(), []);
+
+  // Session A from an earlier retried create arrives late after B failed busy and deleted the reviews row.
+  await h.deliver(ownCreated(h, 'session-delayed-a'));
+  assert.deepEqual(h.sql.exec("SELECT id FROM jobs WHERE kind = 'delegation'").toArray().map((r) => r.id), ['session-1']);
+  assert.deepEqual(h.sql.exec('SELECT session_id FROM superseded').toArray(), []);
+
+  // Once idle, the retry review still queues normally.
+  await h.watched();
+  assert.equal(sessionsCreated(h), 2);
+});

@@ -55,6 +55,8 @@ export type Task = {
   /** Follow-ups identify the original launch. */
   kind?: 'closeout' | 'review' | 'fix';
   launch?: LaunchEvidence;
+  /** True when Cloud Inbox can release this review or fix on `agent-working` so it queues again once idle. */
+  retryable?: true;
   /**
    * `canceled`: the issue was canceled. `unreadable`: no attached PR is the launch's, merged, and
    * GitHub refused one for a token problem. `unverified`: no attached PR is the launch's, merged.

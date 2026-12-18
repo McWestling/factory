@@ -180,7 +180,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     if (task.skip === 'unreadable') hooks.unreadable = true;
     if (task.skip === 'unverified') status.head = 'someone/else';
   } else await delegate(1);
-  return { queue, clock, pr, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
+  return { db, queue, clock, pr, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
     prs: (urls: string[]) => { status.pullRequests = urls; }, lose: (n: number) => { loseLaunched = n; },
     loseThought: () => { loseThought = 1; } };
 }
@@ -3471,4 +3471,20 @@ test('a review waiting when Orca cannot show the worktree logs once with worktre
   assert.deepEqual(f.logs.filter((fields) => fields.outcome === 'review-waiting'), [
     { event: 'watch', session: 'session-1', outcome: 'review-waiting', head: f.inbox.pr.sha, reason: 'worktree-unknown' },
   ]);
+});
+
+test('a migrated v9 review without a stored key keeps manual guidance and lastError on a working-agent refusal', async () => {
+  const f = await reviewFakes(reviewTask, [ok], undefined, [{ state: 'done' }, { state: 'working' }]);
+  f.inbox.db.prepare("UPDATE jobs SET review_key = NULL WHERE kind = 'review'").run();
+  let failedBody: string | undefined;
+  const fetch = f.deps.fetch;
+  f.deps.fetch = async (input, init) => {
+    if (String(input).includes('/failed')) failedBody = typeof init?.body === 'string' ? init.body : undefined;
+    return fetch(input, init);
+  };
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-agent-working');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(f.updates, [['response', `An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. ${reviewByHand}`]]);
+  assert.equal(failedBody, undefined);
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError?.outcome, 'review-agent-working');
 });

@@ -902,18 +902,19 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claimed
   writeStatus(deps);
   let outcome = 'job-failed';
   const job: { stage?: Stage } = {};
-  try { return outcome = await runJob(config, deps, claim, job); }
+  let willRetry = false;
+  try { return outcome = await runJob(config, deps, claim, job, () => { willRetry = true; }); }
   finally {
     const entry = { identifier: value.current.identifier, outcome, ...job, time: time(deps) };
     value.recent = [...value.recent, entry].slice(-10);
-    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'review-agent-working', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head', 'fix-agent-working'].includes(outcome) ? null : entry;
+    value.lastError = willRetry || ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head'].includes(outcome) ? null : entry;
     value.current = null;
     writeStatus(deps);
   }
 }
 
 /** Sets `job.stage` once the stage is known, for the job's recent outcome. */
-async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: { stage?: Stage }): Promise<string> {
+async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: { stage?: Stage }, onRetry: () => void): Promise<string> {
   const api = inbox(config, deps);
   const pool = claim.settings;
   const log = (outcome: string, fields: Record<string, string> = {}) => deps.log({ event: 'job', session: claim.sessionId, outcome, ...fields });
@@ -1123,7 +1124,11 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
       const ps = await worktreePs(deps);
       const done = ps ? agentsDone({ repos, worktrees: ps }, { repo: issue.repo, branch: branchName }) : undefined;
       if (done === false) {
-        return refuse('agent-working', `An agent is working in the worktree for ${branchName} on ${config.machine}; nothing launched. Hopper will try again once it finishes.`, 'response', 'agent-working');
+        if (task.retryable === true) {
+          onRetry();
+          return refuse('agent-working', `An agent is working in the worktree for ${branchName} on ${config.machine}; nothing launched. Hopper will try again once it finishes.`, 'response', 'agent-working');
+        }
+        return refuse('agent-working', `An agent is working in the worktree for ${branchName} on ${config.machine}; nothing launched. ${byHand}`, 'response');
       }
       if (done === undefined) {
         return refuse('orca-agents-unreadable', `Couldn't check running agents in Orca on ${config.machine}. Check \`orca worktree ps --json\`. ${byHand}`, 'response');
