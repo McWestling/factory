@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, REFUSAL_STATUS, type ClaimedJob, type Head, type IssueStates, type JobKind, type Outcome as JobOutcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, REFUSAL_STATUS, type ClaimedJob, type FailureBody, type FailureReason, type Head, type IssueStates, type JobKind, type Outcome as JobOutcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
 import { matchModel, parseIssue, readTag, type HopperIssue, type Level } from '../parse-issue.ts';
 import { parseSettings, SETTING_KEYS, type ModelSettings, type PoolSettings } from '../settings.ts';
@@ -278,7 +278,7 @@ function inbox(config: RunnerConfig, deps: Deps) {
       return task as Partial<Task>;
     },
     update: (claim: Claim, type: UpdateType, body: string) => call('POST', job(claim, 'updates'), { type, body }),
-    finish: (claim: Claim, outcome: JobOutcome, launch?: LaunchEvidence) => call('POST', job(claim, outcome), launch),
+    finish: (claim: Claim, outcome: JobOutcome, body?: LaunchEvidence | FailureBody) => call('POST', job(claim, outcome), body),
     watching: async () => {
       const value: unknown = await (await call('GET', '/jobs/watching')).json();
       if (!Array.isArray(value) || !value.every((entry) => isObject(entry) && isText(entry.sessionId)
@@ -293,7 +293,8 @@ function inbox(config: RunnerConfig, deps: Deps) {
       const value: unknown = await (await call('GET', `${job(claim, 'watch')}${idle ? '&idle=true' : ''}`)).json();
       if (!isObject(value) || !isText(value.sessionStatus) || (value.issueState !== undefined && !isText(value.issueState)) || !Array.isArray(value.pullRequests)
         || !value.pullRequests.every((url) => typeof url === 'string' && PULL_REQUEST.test(url))
-        || !isOpened(value.opened) || (value.head !== undefined && !isHead(value.head))) {
+        || !isOpened(value.opened) || (value.head !== undefined && !isHead(value.head))
+        || (value.waiting !== undefined && value.waiting !== 'review' && value.waiting !== 'fix')) {
         throw new Error('cloud-inbox-watch');
       }
       return value as Watch;
@@ -617,6 +618,8 @@ async function findWorktree(deps: Deps, repoPath: string, branch: string): Promi
 const stoppedSince = new WeakMap<Deps, Map<string, number>>();
 /** The last logged state of each opened PR's head commit; a restart logs it again. */
 const seenHeads = new WeakMap<Deps, Map<string, string>>();
+/** The last logged busy-worktree wait for each opened PR (`kind:sha`); cleared once it stops waiting. */
+const waitingHeads = new WeakMap<Deps, Map<string, string>>();
 const STOP_WAIT_MS = 10 * 60_000;
 
 /** A registered Orca repo row that is a checkout of GitHub `owner/name`. */
@@ -725,6 +728,9 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
   const heads = seenHeads.get(deps) ?? new Map<string, string>();
   seenHeads.set(deps, heads);
   for (const session of heads.keys()) if (!watches[session]) heads.delete(session);
+  const waiting = waitingHeads.get(deps) ?? new Map<string, string>();
+  waitingHeads.set(deps, waiting);
+  for (const session of waiting.keys()) if (!watches[session]) waiting.delete(session);
   let orca: Promise<OrcaState | null> | undefined;
   const agentsStopped = async (job: SavedWatch) => {
     const state = job.launch && await (orca ??= orcaState(deps));
@@ -762,7 +768,8 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
         });
       }
       // An agent Orca can't show counts as working, so a review never starts beside one.
-      const status = await api.watch(job, job.opened === true && await agentsStopped(job) === true);
+      const stopped = job.opened === true ? await agentsStopped(job) : undefined;
+      const status = await api.watch(job, stopped === true);
       if (status.opened) {
         if (!job.opened) change((current) => { Object.assign(current[job.sessionId]!, { ready: true, opened: true }); });
         const { head } = status;
@@ -770,6 +777,15 @@ export async function watchJobs(config: RunnerConfig, deps: Deps): Promise<void>
           heads.set(job.sessionId, JSON.stringify(head));
           log('pr-open', { head: head.sha, draft: head.draft ? 'yes' : 'no', verifier: head.verifier, reviewed: head.reviewed ? 'yes' : 'no',
             autopilot: head.autopilot?.state ?? 'none' });
+        }
+        if (job.opened && status.waiting && head) {
+          const key = `${status.waiting}:${head.sha}`;
+          if (waiting.get(job.sessionId) !== key) {
+            waiting.set(job.sessionId, key);
+            log(`${status.waiting}-waiting`, { head: head.sha, reason: stopped === false ? 'worktree-busy' : 'worktree-unknown' });
+          }
+        } else {
+          waiting.delete(job.sessionId);
         }
         continue;
       }
@@ -890,7 +906,7 @@ export async function handleJob(config: RunnerConfig, deps: Deps, claim: Claimed
   finally {
     const entry = { identifier: value.current.identifier, outcome, ...job, time: time(deps) };
     value.recent = [...value.recent, entry].slice(-10);
-    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head'].includes(outcome) ? null : entry;
+    value.lastError = ['launched', 'undelegated', 'closeout-launched', 'closeout-canceled', 'review-launched', 'review-canceled', 'review-not-draft', 'review-agent-working', 'fix-launched', 'fix-canceled', 'fix-not-draft', 'fix-new-head', 'fix-agent-working'].includes(outcome) ? null : entry;
     value.current = null;
     writeStatus(deps);
   }
@@ -901,12 +917,12 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   const api = inbox(config, deps);
   const pool = claim.settings;
   const log = (outcome: string, fields: Record<string, string> = {}) => deps.log({ event: 'job', session: claim.sessionId, outcome, ...fields });
-  const refuse = async (outcome: string, message: string, type: 'error' | 'response' = 'error') => {
+  const refuse = async (outcome: string, message: string, type: 'error' | 'response' = 'error', reason?: FailureReason) => {
     if (job.stage && isFollowUp(job.stage)) outcome = `${job.stage}-${outcome}`;
     log(outcome);
     // Each report is tried even if the one before it failed; a lost report leaves the lease to expire.
     await api.update(claim, type, message).catch(() => log(`${type}-update-failed`));
-    await api.finish(claim, 'failed').catch(() => log('failed-report-failed'));
+    await api.finish(claim, 'failed', reason ? { reason } : undefined).catch(() => log('failed-report-failed'));
     return outcome;
   };
 
@@ -1107,7 +1123,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
       const ps = await worktreePs(deps);
       const done = ps ? agentsDone({ repos, worktrees: ps }, { repo: issue.repo, branch: branchName }) : undefined;
       if (done === false) {
-        return refuse('agent-working', `An agent is working in the worktree for ${branchName} on ${config.machine}; nothing launched. ${byHand}`, 'response');
+        return refuse('agent-working', `An agent is working in the worktree for ${branchName} on ${config.machine}; nothing launched. Hopper will try again once it finishes.`, 'response', 'agent-working');
       }
       if (done === undefined) {
         return refuse('orca-agents-unreadable', `Couldn't check running agents in Orca on ${config.machine}. Check \`orca worktree ps --json\`. ${byHand}`, 'response');

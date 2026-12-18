@@ -3685,3 +3685,58 @@ test('only idle drafts with an actionable Autopilot failure get one pinned fix p
   }
   assert.equal(sessionsCreated(h), 2);
 });
+
+for (const [kind, settings, setupPr] of [
+  ['review', REVIEWS, () => {}],
+  ['fix', { ...REVIEWS, reviews: false, fixes: true }, (pr: ReturnType<typeof readyPr>) => { pr.autopilot = { state: 'failure', description: 'needs fix: verifier' }; }],
+] as const) {
+  test(`a ${kind} failed for agent-working can be queued again for the same commit, while another failure or launch cannot`, async () => {
+    const h = await openedJob(settings);
+    setupPr(h.pr);
+    await h.watched();
+    const first = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'bogus' }, first.sessionId)).status, 400);
+    assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'agent-working' }, first.sessionId)).status, 204);
+
+    // Still busy: nothing queued yet.
+    await h.watched(false);
+    assert.equal(sessionsCreated(h), 1);
+
+    // Idle again on the same commit: queued a second time.
+    await h.watched();
+    assert.equal(sessionsCreated(h), 2);
+    const second = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'launched', second.claimId, undefined, second.sessionId)).status, 204);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 2);
+
+    // On a new commit, a plain failure (such as a missing worktree) is not retried.
+    h.pr.sha = 'b'.repeat(40);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 3);
+    const third = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'failed', third.claimId, undefined, third.sessionId)).status, 204);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 3);
+  });
+}
+
+test('watch reports waiting while a review or fix is blocked by a busy worktree, and stops once queued', async () => {
+  const h = await openedJob();
+  assert.equal((await h.watched(false)).body.waiting, 'review');
+  // Still reported on cached watches inside the two-minute window.
+  assert.equal((await h.watched(false, 45_000)).body.waiting, 'review');
+
+  // Once idle, it queues and is no longer waiting, even when the review agent itself makes the worktree busy.
+  assert.equal((await h.watched(true)).body.waiting, undefined);
+  assert.equal((await h.watched(false, 45_000)).body.waiting, undefined);
+
+  // Refused for agent-working releases the commit, so a busy worktree reports waiting again.
+  const job = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  assert.equal((await call(h, 'POST', 'failed', job.claimId, { reason: 'agent-working' }, job.sessionId)).status, 204);
+  assert.equal((await h.watched(false, 45_000)).body.waiting, 'review');
+
+  // With reviews off, nothing is waiting.
+  await h.inbox().saveSettings({ ...REVIEWS, reviews: false });
+  assert.equal((await h.watched(false, 45_000)).body.waiting, undefined);
+});

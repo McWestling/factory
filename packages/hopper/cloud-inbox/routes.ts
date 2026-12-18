@@ -1,7 +1,7 @@
 // Cloud Inbox's webhook route and Runner API. The Worker hands each request here with
 // a way to reach the shared queue, so `node:test` can drive the whole route.
 
-import { CONTRACT_VERSION, JOB_KINDS, REFUSAL_STATUS, type JobKind, type Refusal, type RefusalBody, type UpdateType } from '../contract.ts';
+import { CONTRACT_VERSION, JOB_KINDS, REFUSAL_STATUS, type FailureReason, type JobKind, type Refusal, type RefusalBody, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
 import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
@@ -313,16 +313,23 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
 
   if (op === 'launched' || op === 'failed') {
     let launch;
-    if (op === 'launched') {
-      const body = await request.text();
-      if (body) {
-        try { launch = JSON.parse(body); } catch { return text(400, 'Invalid launch evidence'); }
-        if (!isLaunchEvidence(launch)) return text(400, 'Invalid launch evidence');
-      }
+    let reason: FailureReason | undefined;
+    const body = await request.text();
+    if (op === 'launched' && body) {
+      try { launch = JSON.parse(body); } catch { return text(400, 'Invalid launch evidence'); }
+      if (!isLaunchEvidence(launch)) return text(400, 'Invalid launch evidence');
     }
-    const recorded = await inbox.finish(machine, id, claimId, op, launch);
+    if (op === 'failed' && body) {
+      let parsed: unknown;
+      try { parsed = JSON.parse(body); } catch { return text(400, 'Invalid failure reason'); }
+      if (typeof parsed !== 'object' || parsed === null || (parsed as { reason?: unknown }).reason !== 'agent-working') {
+        return text(400, 'Invalid failure reason');
+      }
+      reason = 'agent-working';
+    }
+    const recorded = await inbox.finish(machine, id, claimId, op, launch, reason);
     if (!recorded) return refused('not-claimed');
-    done('recorded');
+    done('recorded', reason ? { reason } : undefined);
     return new Response(null, { status: 204 });
   }
   if (op === 'updates') {

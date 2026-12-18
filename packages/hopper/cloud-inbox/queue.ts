@@ -2,7 +2,7 @@
 // Cloud Inbox posts, kept in Cloud Inbox's Durable Object. Runs under Node for tests, so SQL goes through `Sql`,
 // which both Cloudflare's SqlStorage and a node:sqlite adapter satisfy.
 
-import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, type Head, PULL_REQUEST, type IssueStates, type JobKind, type Opened, type Outcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
+import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, type FailureReason, type Head, PULL_REQUEST, type IssueStates, type JobKind, type Opened, type Outcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
@@ -125,7 +125,7 @@ export type MergeEvent = { action: 'merged'; issueId: string; url: string; repo:
 /** The kinds of job that follow a launch, on its machine. */
 type FollowUpKind = NonNullable<Task['kind']>;
 /** A follow-up's outbox body: the launch job it follows, its issue, machine and PR URL. */
-type FollowUp = { launch: string; issue: string; machine: string; pr: string; fixHead?: string; fixReason?: string };
+type FollowUp = { launch: string; issue: string; machine: string; pr: string; reviewKey?: string; fixHead?: string; fixReason?: string };
 
 /**
  * `waiting`: a delegation notification is waiting for Linear's `created`. `covered`: the
@@ -230,7 +230,7 @@ export class JobQueue {
     // `machine` is the machine whose claim holds the job. A follow-up job `closes` a
     // launch job, whose PR is `pull_request`. A launch job has its own there from when the PR is
     // linked until it merges or closes. `creator` is who delegated, for a session Cloud Inbox opened.
-    const added = { kind: "TEXT NOT NULL DEFAULT 'delegation'", closes: 'TEXT', pull_request: 'TEXT', creator: 'TEXT', fix_head: 'TEXT', fix_reason: 'TEXT' };
+    const added = { kind: "TEXT NOT NULL DEFAULT 'delegation'", closes: 'TEXT', pull_request: 'TEXT', creator: 'TEXT', review_key: 'TEXT', fix_head: 'TEXT', fix_reason: 'TEXT' };
     sql.exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, issue_id TEXT NOT NULL,
       state TEXT NOT NULL, lease_until INTEGER, updated_at INTEGER NOT NULL, claim_id TEXT, machine TEXT,
       launch_repo TEXT, launch_branch TEXT)`);
@@ -526,17 +526,24 @@ export class JobQueue {
 
   /**
    * Records a claim's outcome and queues a delegation's write-back: a launch's field changes,
-   * or clearing a failed job's delegate. A follow-up has none. False unless it's the job's current claim, held by
-   * `machine`, and its lease hasn't expired.
+   * or clearing a failed job's delegate. A follow-up has none, except that `agent-working` releases
+   * a review or fix commit key so the same commit can be queued again once the worktree is idle.
+   * False unless it's the job's current claim, held by `machine`, and its lease hasn't expired.
    */
-  async finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence): Promise<boolean> {
+  async finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence, reason?: FailureReason): Promise<boolean> {
     const now = this.#now();
     const [row] = this.#sql.exec(
       `UPDATE jobs SET state = ?, lease_until = NULL, updated_at = ?, launch_repo = ?, launch_branch = ?
-       WHERE id = ? AND state = 'claimed' AND claim_id = ? AND machine = ? AND lease_until > ? RETURNING issue_id, kind`,
+       WHERE id = ? AND state = 'claimed' AND claim_id = ? AND machine = ? AND lease_until > ? RETURNING issue_id, kind, review_key, fix_head`,
       outcome, now, launch?.repo ?? null, launch?.branch ?? null, id, claimId, machine, now).toArray();
     if (!row) return false;
-    if (row.kind === 'closeout' || row.kind === 'review' || row.kind === 'fix') return true;
+    if (row.kind === 'closeout' || row.kind === 'review' || row.kind === 'fix') {
+      if (outcome === 'failed' && reason === 'agent-working' && (row.kind === 'review' || row.kind === 'fix')) {
+        const key = row.review_key ? String(row.review_key) : row.kind === 'fix' && row.fix_head ? `fix:${row.fix_head}` : null;
+        if (key) this.#sql.exec('DELETE FROM reviews WHERE head = ? AND issue_id = ?', key, String(row.issue_id));
+      }
+      return true;
+    }
     this.#enqueue(id, outcome === 'launched' ? 'launch' : 'release', String(row.issue_id), now);
     this.#wake();
     return true;
@@ -672,7 +679,28 @@ export class JobQueue {
     if (this.#superseded(id)) return 'not-claimed';
     const { settings } = this.#savedSettings();
     const last = this.#heads.get(id);
-    const answer = (head?: Head): Watch => ({ sessionStatus: 'complete', pullRequests: [pr], opened: true, ...(head && { head }) });
+    const wanted = (head?: Head): { kind: 'fix' | 'review'; key: string; fixReason?: string } | undefined => {
+      if (!head?.draft) return undefined;
+      const reason = head.autopilot?.description;
+      // Only pass Autopilot’s known failure reasons into an agent prompt.
+      const fix = settings?.fixes && head.autopilot?.state === 'failure' && reason
+        && /^needs fix: (verifier|review|conflicts with main)(, (verifier|review|conflicts with main))*$/.test(reason)
+        && /verifier|conflicts with main/.test(reason);
+      // Keep existing review keys and give fixes their own namespace on the same head.
+      if (fix) return { kind: 'fix', key: `fix:${head.sha}`, fixReason: reason };
+      if (settings?.reviews && head.verifier === 'success' && !head.reviewed) return { kind: 'review', key: head.sha };
+      return undefined;
+    };
+    const waitingFor = (head?: Head): 'fix' | 'review' | undefined => {
+      if (idle) return undefined;
+      const next = wanted(head);
+      if (!next) return undefined;
+      return this.#sql.exec('SELECT 1 FROM reviews WHERE head = ?', next.key).toArray().length ? undefined : next.kind;
+    };
+    const answer = (head?: Head): Watch => {
+      const waiting = waitingFor(head);
+      return { sessionStatus: 'complete', pullRequests: [pr], opened: true, ...(head && { head }), ...(waiting && { waiting }) };
+    };
     const every = (settings?.reviews || settings?.fixes) && this.#githubToken ? OPENED_EVERY_MS : OPENED_SLOW_MS;
     if (last && this.#now() - last.at < every) return answer(last.head);
     this.#heads.set(id, { ...last, at: this.#now() });
@@ -710,21 +738,15 @@ export class JobQueue {
       reviewed: commit.statuses.some(({ context }) => context === 'review'),
     };
     this.#heads.set(id, { at: now, head });
-    if (!idle || !head.draft) return answer(head);
-    const reason = head.autopilot?.description;
-    // Only pass Autopilot’s known failure reasons into an agent prompt.
-    const fix = settings?.fixes && head.autopilot?.state === 'failure' && reason
-      && /^needs fix: (verifier|review|conflicts with main)(, (verifier|review|conflicts with main))*$/.test(reason)
-      && /verifier|conflicts with main/.test(reason);
-    const kind = fix ? 'fix' : settings?.reviews && head.verifier === 'success' && !head.reviewed ? 'review' : undefined;
-    // Keep existing review keys and give fixes their own namespace on the same head.
-    const key = fix ? `fix:${sha}` : sha;
-    if (kind && this.#sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING head',
-      key, issue, now).toArray().length) {
-      const followUp: FollowUp = { launch: id, issue, machine, pr, ...(fix && { fixHead: sha, fixReason: reason }) };
-      this.#enqueue(`${kind}:${sha}`, kind, JSON.stringify(followUp), now);
+    if (!idle) return answer(head);
+    const next = wanted(head);
+    if (next && this.#sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING head',
+      next.key, issue, now).toArray().length) {
+      const followUp: FollowUp = { launch: id, issue, machine, pr, reviewKey: next.key,
+        ...(next.kind === 'fix' && { fixHead: sha, fixReason: next.fixReason }) };
+      this.#enqueue(`${next.kind}:${sha}`, next.kind, JSON.stringify(followUp), now);
       this.#wake();
-      log({ event: kind, session: id, outcome: 'queued' });
+      log({ event: next.kind, session: id, outcome: 'queued' });
     }
     return answer(head);
   }
@@ -1112,13 +1134,14 @@ export class JobQueue {
    * Queues the follow-up job for its new session, unless the session was already handled
    * (adopted from Linear's webhook) or a newer delegation superseded the launch meanwhile.
    */
-  #queueFollowUp(session: string, kind: FollowUpKind, { launch, issue, machine, pr, fixHead, fixReason }: FollowUp, now: number) {
+  #queueFollowUp(session: string, kind: FollowUpKind, { launch, issue, machine, pr, reviewKey, fixHead, fixReason }: FollowUp, now: number) {
     // Marked seen, so a later `created` webhook for it is a duplicate.
     if (!this.#sql.exec('INSERT INTO seen (session_id, at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING session_id',
       session, now).toArray().length) return;
     if (this.#superseded(launch)) return this.#end(session, MESSAGES.replaced, now);
-    this.#sql.exec(`INSERT INTO jobs (id, issue_id, state, updated_at, machine, kind, closes, pull_request, fix_head, fix_reason)
-      VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, session, issue, now, machine, kind, launch, pr, fixHead ?? null, fixReason ?? null);
+    this.#sql.exec(`INSERT INTO jobs (id, issue_id, state, updated_at, machine, kind, closes, pull_request, review_key, fix_head, fix_reason)
+      VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      session, issue, now, machine, kind, launch, pr, reviewKey ?? null, fixHead ?? null, fixReason ?? null);
   }
 
   #superseded(sessionId: string): boolean {

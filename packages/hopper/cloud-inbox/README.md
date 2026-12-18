@@ -186,8 +186,8 @@ accepts a viewer secret.
 | `GET /jobs/watching` | Recovers this machine's launched jobs, with `opened: true` on one whose PR is linked and still open. |
 | `GET /jobs/<id>/task` | Reads issue and delegation details for the claim; for a [closeout](#closeout-jobs), [review](#review-jobs) or [fix job](#fix-jobs), also the launch details. |
 | `POST /jobs/<id>/updates` | Queues a thought, response or error (1–2000 characters); refuses a response starting `Opened `, which only `pull-request` posts. |
-| `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. |
-| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. Once the PR is linked, answers `opened: true` and the [head commit](#review-jobs) until the PR merges or closes; `&idle=true` says no agent is working in the launch's worktree. |
+| `POST /jobs/<id>/launched` or `/jobs/<id>/failed` | Records outcome and queues field writes. `/failed` accepts optional `{"reason":"agent-working"}` so a refused review or fix can be queued again once the worktree is idle. |
+| `GET /jobs/<id>/watch` | Reads session, issue and verified PR status, from the PRs attached to the issue or, when none is the launch's, the ones GitHub lists for its branch (without a `GITHUB_TOKEN`, asked only every five minutes); a GitHub 401, 403 or 404 that isn't a rate limit posts "Can't read the PR; check the GitHub token." once. Once the PR is linked, answers `opened: true` and the [head commit](#review-jobs) until the PR merges or closes; `&idle=true` says no agent is working in the launch's worktree, and `waiting` names a review or fix waiting on a busy worktree. |
 | `POST /jobs/<id>/pull-request` | Links the first verified PR from this launch, checks again that the session is live and the PR still verified, then queues the `Opened <url>.` response, which ends the session; returns `{url}`. `409 {"error":"ended"}` when the session has ended and `409 {"error":"no-pr"}` when no PR is confirmed, with no response queued. |
 | `POST /issues/states` | Reads each issue's Linear state type from `{identifiers: ["ABC-123", …]}` (1–1000 identifiers, at most 32 KiB); returns `{"ABC-123": "completed", …}`, with `unknown` for an issue Linear doesn't know. Changes nothing. |
 | `GET /pool` | Lists every machine's latest snapshot, last-seen time and online state, plus queue depth. |
@@ -291,8 +291,11 @@ It reads GitHub every two minutes per open PR while `reviews` or `fixes` is on a
 `GITHUB_TOKEN`, and every 30 minutes otherwise.
 
 When a read finds a draft with `verifier` green and no `review` status, `reviews` is on and
-the Runner says the worktree is idle, Cloud Inbox queues a review job. Each commit queues
-one at most. From there it works as a [closeout job](#closeout-jobs) does: a new agent
+the Runner says the worktree is idle, Cloud Inbox queues a review job. While the worktree is
+busy, `watch` answers `waiting: "review"` instead. Each commit launches one review at most: a
+review failed with `{"reason":"agent-working"}` releases that commit so it can be queued again
+once the worktree is idle, while a launch or any other failure keeps it from retrying. From
+there it works as a [closeout job](#closeout-jobs) does: a new agent
 session, pinned to the launch's machine, claimed only with `?kinds=review`, replaced by a
 newer delegation, ended after 30 days unclaimed, and nothing written back to the issue.
 
@@ -308,7 +311,9 @@ With `fixes` enabled (off by default), an idle draft gets a `fix` job when its
 A review failure alone needs human attention. A fix takes precedence if the
 same read would also start a review.
 
-Each head queues at most one fix, independently of its review. Cloud Inbox opens
+Each head launches at most one fix, independently of its review; like a review, a fix
+failed with `{"reason":"agent-working"}` can be queued again once the worktree is idle,
+and `watch` answers `waiting: "fix"` while it waits on a busy worktree. Cloud Inbox opens
 a new Linear session pinned to the launch machine. A claim with `?kinds=fix`
 gets the same draft checks as a review and a task with `kind: "fix"`, `launch`
 and the Autopilot description in `fixReason`. If the head changed while the job

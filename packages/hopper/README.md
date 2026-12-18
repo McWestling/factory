@@ -187,8 +187,10 @@ Orca workspace, marked 🛠️, with the reason and instructions to merge the
 default branch first on conflict. It uses the original model if available,
 otherwise the standard level.
 
-Each head commit gets at most one [fix job](cloud-inbox/README.md#fix-jobs),
-even if the agent pushes nothing. A failed review alone stays with the maintainer.
+Each head commit launches at most one [fix job](cloud-inbox/README.md#fix-jobs),
+even if the agent pushes nothing. If an agent started in the worktree before
+launch, Hopper refuses that attempt and tries the same commit again once the
+worktree is idle. A failed review alone stays with the maintainer.
 
 ### Automated review
 
@@ -212,9 +214,14 @@ The started thought and `runner.log` record the reviewer and the reason.
 It needs a repo that runs Factory Verifier's `factory-verifier.yml` workflow, and a
 [GitHub token](cloud-inbox/README.md#secrets) that can read Actions and commit statuses.
 
-Nothing launches when the issue was canceled, the PR is no longer an open draft or can't
-be verified, the worktree is gone, or an agent started there meanwhile. The response says
-which. That commit isn't queued again; run `do-review` by hand.
+Nothing launches when an agent started in the worktree meanwhile: the response
+says so, and Hopper queues the same commit again once the worktree is idle. While
+a review or fix is waiting on a busy worktree, `runner.log` logs one waiting line
+per wait.
+
+Nothing launches when the issue was canceled, the PR is no longer an open draft
+or can't be verified, or the worktree is gone. The response says which; for those
+refusals the commit isn't queued again, so run `do-review` by hand.
 
 ### Automated closeout
 
