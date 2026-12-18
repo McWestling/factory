@@ -425,3 +425,132 @@ test('do-implement Step 9, PR autopilot bullet, and Final check agree on stoppin
   assert.match(item3, /its own `review` status, and an `autopilot` status waiting on it, may be pending, since the review's report settles them\./);
   assert.match(noAutopilotBullet, /when every check passes, run the \[final check\]\(#final-check\), then stop and report the PR\. The maintainer reviews, marks it ready and merges\./);
 });
+
+test('Verifier main-run reporting skips manual cancellations but reports timed-out checks', async () => {
+  const packaged = read('packages/verifier/factory-verifier.yml');
+  const installed = read('.github/workflows/factory-verifier.yml');
+  assert.equal(installed, packaged, '.github/workflows/factory-verifier.yml must stay identical to packages/verifier/factory-verifier.yml');
+
+  const reportBlock = packaged.split(/^  report:\n/m)[1]?.split(/^  \w+:/m)[0] ?? '';
+  assert.ok(reportBlock, 'factory-verifier.yml must define a report job');
+
+  // Extract report job's top-level if: condition (4-space indent under report:).
+  const rawIf = reportBlock.match(/^    if:\s*(.+)$/m)?.[1]?.trim() ?? '';
+  assert.ok(rawIf, 'report job must have an if condition');
+  // A leading `!` in unquoted YAML is parsed as a YAML tag, not boolean negation.
+  assert.ok(!rawIf.startsWith('!'), 'report if condition starting with ! must be wrapped in ${{ ... }}');
+  const ifExpr = rawIf.replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '');
+
+  // Evaluate a GitHub Actions job-level `if:` expression per GitHub Actions status-check rules:
+  // - If no status check function is mentioned, GitHub implicitly prepends `success() && (...)`.
+  // - `cancelled()` returns true only when the workflow run itself was cancelled (not when a needed job timed out).
+  const evalReportIf = (ctx: {
+    runCancelled: boolean;
+    eventName: string;
+    ref: string;
+    planResult?: string;
+    checksResult?: string;
+    after?: string;
+  }) => {
+    const planResult = ctx.planResult ?? 'success';
+    const checksResult = ctx.checksResult ?? 'success';
+    const hasStatusFn = /\b(always|success|failure|cancelled)\s*\(\s*\)/.test(ifExpr);
+    const expr = hasStatusFn ? ifExpr : `success() && (${ifExpr})`;
+    const sandbox = {
+      always: () => true,
+      cancelled: () => ctx.runCancelled,
+      success: () => !ctx.runCancelled && planResult === 'success' && checksResult === 'success',
+      failure: () => !ctx.runCancelled && (planResult === 'failure' || checksResult === 'failure'),
+      github: { event_name: ctx.eventName, ref: ctx.ref },
+      needs: {
+        plan: { result: planResult, outputs: { after: ctx.after ?? '' } },
+        checks: { result: checksResult },
+      },
+    };
+    return Boolean(vm.runInNewContext(expr, sandbox));
+  };
+
+  // Manual cancellation of a main run (push or workflow_dispatch): report job must NOT run.
+  assert.equal(
+    evalReportIf({ runCancelled: true, eventName: 'push', ref: 'refs/heads/main', checksResult: 'cancelled' }),
+    false,
+    'hand-cancelled push to main must skip the report job',
+  );
+  assert.equal(
+    evalReportIf({ runCancelled: true, eventName: 'workflow_dispatch', ref: 'refs/heads/main', after: 'abc123', checksResult: 'cancelled' }),
+    false,
+    'hand-cancelled workflow_dispatch on main must skip the report job',
+  );
+
+  // Job timeout on main: the check job ends as cancelled, but the workflow run itself was NOT cancelled.
+  assert.equal(
+    evalReportIf({ runCancelled: false, eventName: 'push', ref: 'refs/heads/main', checksResult: 'cancelled' }),
+    true,
+    'timed-out check on push to main must still run the report job',
+  );
+  assert.equal(
+    evalReportIf({ runCancelled: false, eventName: 'workflow_dispatch', ref: 'refs/heads/main', after: 'abc123', checksResult: 'cancelled' }),
+    true,
+    'timed-out check on workflow_dispatch to main must still run the report job',
+  );
+
+  // Regular check failure on main still runs; non-main and unvalidated dispatch skip.
+  assert.equal(
+    evalReportIf({ runCancelled: false, eventName: 'push', ref: 'refs/heads/main', checksResult: 'failure' }),
+    true,
+    'failed check on push to main must run the report job',
+  );
+  assert.equal(
+    evalReportIf({ runCancelled: false, eventName: 'pull_request', ref: 'refs/pull/1/merge', checksResult: 'failure' }),
+    false,
+    'pull_request runs must skip the report job',
+  );
+  assert.equal(
+    evalReportIf({ runCancelled: false, eventName: 'workflow_dispatch', ref: 'refs/heads/main', after: '', checksResult: 'failure' }),
+    false,
+    'workflow_dispatch without a validated after SHA must skip the report job',
+  );
+
+  // Run the actual Collect failed checks script against a timed-out check (`conclusion: 'cancelled'`)
+  // and other check conclusions to confirm timed-out checks are still collected.
+  const scriptMatch = reportBlock.match(/script:\s*\|\n((?: {12}.*\n?)+)/);
+  assert.ok(scriptMatch, 'report job must contain the Collect failed checks script');
+  const collectorScript = scriptMatch[1].replace(/^ {12}/gm, '');
+
+  const runPrefix = 'https://github.com/example/repo/actions/runs/99/';
+  const checkRuns = [
+    { name: 'unit', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/1`, conclusion: 'cancelled' },
+    { name: 'lint', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/2`, conclusion: 'failure' },
+    { name: 'e2e', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/3`, conclusion: 'timed_out' },
+    { name: 'passing', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/4`, conclusion: 'success' },
+    { name: 'unit', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/5`, conclusion: 'cancelled' },
+    { name: 'other-run', app: { slug: 'github-actions' }, details_url: 'https://github.com/example/repo/actions/runs/88/job/6', conclusion: 'failure' },
+    { name: 'external', app: { slug: 'other-app' }, details_url: `${runPrefix}job/7`, conclusion: 'failure' },
+    { name: 'unplanned', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/8`, conclusion: 'cancelled' },
+  ];
+  const outputs: Record<string, string> = {};
+  const fakeRequire = (id: string) => {
+    assert.equal(id, 'node:child_process');
+    return {
+      execFileSync: () => JSON.stringify({ checks: ['unit', 'lint', 'e2e', 'passing', 'other-run', 'external'] }),
+    };
+  };
+  const fn = vm.runInNewContext(`(async (github, context, core, require) => {\n${collectorScript}\n})`, { Set, JSON });
+  await fn(
+    {
+      rest: { checks: { listForRef: 'listForRef' } },
+      paginate: async () => checkRuns,
+    },
+    {
+      repo: { owner: 'example', repo: 'repo' },
+      sha: 'deadbeef',
+      serverUrl: 'https://github.com',
+      runId: 99,
+    },
+    {
+      setOutput: (k: string, v: string) => { outputs[k] = v; },
+    },
+    fakeRequire,
+  );
+  assert.equal(outputs.checks, 'unit,lint,e2e', 'collector must include timed-out (cancelled), failed, and timed_out checks from this run');
+});
