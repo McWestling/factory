@@ -3685,3 +3685,115 @@ test('only idle drafts with an actionable Autopilot failure get one pinned fix p
   }
   assert.equal(sessionsCreated(h), 2);
 });
+
+for (const [kind, settings, setupPr] of [
+  ['review', REVIEWS, () => {}],
+  ['fix', { ...REVIEWS, reviews: false, fixes: true }, (pr: ReturnType<typeof readyPr>) => { pr.autopilot = { state: 'failure', description: 'needs fix: verifier' }; }],
+] as const) {
+  test(`a ${kind} failed for agent-working can be queued again for the same commit, while another failure or launch cannot`, async () => {
+    const h = await openedJob(settings);
+    setupPr(h.pr);
+    await h.watched();
+    const first = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'bogus' }, first.sessionId)).status, 400);
+    assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'agent-working' }, first.sessionId)).status, 204);
+
+    // Still busy: nothing queued yet.
+    await h.watched(false);
+    assert.equal(sessionsCreated(h), 1);
+
+    // Idle again on the same commit: queued a second time.
+    await h.watched();
+    assert.equal(sessionsCreated(h), 2);
+    const second = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'launched', second.claimId, undefined, second.sessionId)).status, 204);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 2);
+
+    // On a new commit, a plain failure (such as a missing worktree) is not retried.
+    h.pr.sha = 'b'.repeat(40);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 3);
+    const third = await (await h.runner('POST', `/jobs/claim?kinds=${kind}`)).json() as Record<string, string>;
+    assert.equal((await call(h, 'POST', 'failed', third.claimId, undefined, third.sessionId)).status, 204);
+    await h.watched();
+    assert.equal(sessionsCreated(h), 3);
+  });
+}
+
+test('watch reports waiting while a review or fix is blocked by a busy worktree, and stops once queued', async () => {
+  const h = await openedJob();
+  assert.equal((await h.watched(false)).body.waiting, 'review');
+  // Still reported on cached watches inside the two-minute window.
+  assert.equal((await h.watched(false, 45_000)).body.waiting, 'review');
+
+  // Once idle, it queues and is no longer waiting, even when the review agent itself makes the worktree busy.
+  assert.equal((await h.watched(true)).body.waiting, undefined);
+  assert.equal((await h.watched(false, 45_000)).body.waiting, undefined);
+
+  // Refused for agent-working releases the commit, so a busy worktree reports waiting again.
+  const job = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  assert.equal((await call(h, 'POST', 'failed', job.claimId, { reason: 'agent-working' }, job.sessionId)).status, 204);
+  assert.equal((await h.watched(false, 45_000)).body.waiting, 'review');
+
+  // With reviews off, nothing is waiting.
+  await h.inbox().saveSettings({ ...REVIEWS, reviews: false });
+  assert.equal((await h.watched(false, 45_000)).body.waiting, undefined);
+});
+
+for (const mode of ['deliver', 'adopt'] as const) {
+  test(`a pending v9 review outbox row recovers its review key on ${mode}`, async () => {
+    const h = await openedJob(REVIEWS);
+    const sha = h.pr.sha;
+    h.sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?)', sha, 'issue-1', h.clock.now);
+    const legacyBody = JSON.stringify({ launch: 'session-1', issue: 'issue-1', machine: 'example-machine', pr: PR });
+    h.sql.exec('INSERT INTO outbox (session_id, type, body, created_at, next_at, queued) VALUES (?, ?, ?, ?, ?, 0)',
+      `review:${sha}`, 'review', legacyBody, h.clock.now, h.clock.now);
+    if (mode === 'deliver') await h.flush();
+    else await h.deliver(ownCreated(h, 'session-adopted-1'));
+
+    const claim = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+    const task = await (await call(h, 'GET', 'task', claim.claimId, undefined, claim.sessionId)).json() as Record<string, unknown>;
+    assert.equal(task.retryable, true);
+
+    // Move PR head before failing to prove finish releases the queued SHA, not the current PR head.
+    h.pr.sha = 'b'.repeat(40);
+    assert.equal((await call(h, 'POST', 'failed', claim.claimId, { reason: 'agent-working' }, claim.sessionId)).status, 204);
+    assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray(), []);
+
+    h.pr.sha = sha;
+    await h.watched();
+    assert.equal(reviewJobs(h).length, 2);
+  });
+}
+
+test('a legacy v9 review job with null review_key omits retryable and does not guess from the current PR head', async () => {
+  const h = await openedJob(REVIEWS);
+  await h.watched();
+  h.sql.exec("UPDATE jobs SET review_key = NULL WHERE kind = 'review'");
+  const claim = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  const task = await (await call(h, 'GET', 'task', claim.claimId, undefined, claim.sessionId)).json() as Record<string, unknown>;
+  assert.equal(task.retryable, undefined);
+
+  assert.equal((await call(h, 'POST', 'failed', claim.claimId, { reason: 'agent-working' }, claim.sessionId)).status, 204);
+  assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray().map((r) => r.head), [h.pr.sha]);
+  await h.watched();
+  assert.equal(sessionsCreated(h), 1);
+});
+
+test('a late distinct creatorless session after a busy refusal does not supersede the watched launch', async () => {
+  const h = await openedJob(REVIEWS);
+  await h.watched();
+  const first = await (await h.runner('POST', '/jobs/claim?kinds=review')).json() as Record<string, string>;
+  assert.equal((await call(h, 'POST', 'failed', first.claimId, { reason: 'agent-working' }, first.sessionId)).status, 204);
+  assert.deepEqual(h.sql.exec('SELECT head FROM reviews WHERE issue_id = ?', 'issue-1').toArray(), []);
+
+  // Session A from an earlier retried create arrives late after B failed busy and deleted the reviews row.
+  await h.deliver(ownCreated(h, 'session-delayed-a'));
+  assert.deepEqual(h.sql.exec("SELECT id FROM jobs WHERE kind = 'delegation'").toArray().map((r) => r.id), ['session-1']);
+  assert.deepEqual(h.sql.exec('SELECT session_id FROM superseded').toArray(), []);
+
+  // Once idle, the retry review still queues normally.
+  await h.watched();
+  assert.equal(sessionsCreated(h), 2);
+});

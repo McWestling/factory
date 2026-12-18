@@ -7,7 +7,7 @@ import type { PoolSettings } from './settings.ts';
  * Bump it when anything below changes on the wire. Cloud Inbox sends it as `Factory-Contract-Version`.
  * A Runner reads this line from its checkout to decide whether an update would help, so keep its form.
  */
-export const CONTRACT_VERSION = 9;
+export const CONTRACT_VERSION = 10;
 
 /**
  * Why Cloud Inbox refused a Runner request, sent as JSON `{error: <name>}` with this status.
@@ -43,6 +43,9 @@ export const JOB_KINDS: readonly JobKind[] = ['delegation', 'closeout', 'refinem
 export const PULL_REQUEST = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+(?:[/?#]|$)/;
 
 export type Outcome = 'launched' | 'failed';
+/** Why a job failed, when Cloud Inbox acts on it: `agent-working` lets a review or fix be queued again once the worktree is idle. */
+export type FailureReason = 'agent-working';
+export type FailureBody = { reason: FailureReason };
 export type UpdateType = 'thought' | 'response' | 'error';
 
 /** What the Runner checks before launch. */
@@ -52,6 +55,8 @@ export type Task = {
   /** Follow-ups identify the original launch. */
   kind?: 'closeout' | 'review' | 'fix';
   launch?: LaunchEvidence;
+  /** True when Cloud Inbox can release this review or fix on `agent-working` so it queues again once idle. */
+  retryable?: true;
   /**
    * `canceled`: the issue was canceled. `unreadable`: no attached PR is the launch's, merged, and
    * GitHub refused one for a token problem. `unverified`: no attached PR is the launch's, merged.
@@ -90,9 +95,10 @@ export type Head = {
  * `GET /jobs/<id>/watch`: a launch's completion state, as its session, its issue's state, and the
  * launch's own PRs. Once its PR is linked the session is over, but the answer says `opened` until
  * the PR merges or closes, and the Runner keeps watching. `head` is as of the last read of the PR,
- * absent until one succeeds. `idle=true` in the query says no agent is working in the launch's worktree.
+ * absent until one succeeds. `idle=true` in the query says no agent is working in the launch's worktree;
+ * `waiting` names a review or fix that would queue on `head` once the worktree is idle.
  */
-export type Watch = { sessionStatus: string; issueState?: string; pullRequests: string[]; opened?: true; head?: Head };
+export type Watch = { sessionStatus: string; issueState?: string; pullRequests: string[]; opened?: true; head?: Head; waiting?: 'review' | 'fix' };
 
 /**
  * `POST /jobs/<id>/pull-request`: links the launch's first verified PR to the session and posts

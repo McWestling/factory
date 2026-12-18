@@ -69,6 +69,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
   const responses: string[] = [];
   const links: string[] = [];
   const hooks: { onLink?: () => void; unreadable?: boolean } = { unreadable: task?.kind === 'closeout' && task.skip === 'unreadable' };
+  let created = 0;
   const status = { sessionStatus: 'active', issueState: task?.skip === 'canceled' ? 'canceled' : task?.statusType,
     pullRequests: [] as string[], head: goodTask.branchName };
   /** The launch's PR on GitHub: an open draft, green and not yet reviewed. */
@@ -102,7 +103,8 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
       return Response.json({ data: { issueUpdate: { success: true } } });
     }
     if (query.includes('agentSessionCreateOnIssue')) {
-      return Response.json({ data: { agentSessionCreateOnIssue: { success: true, agentSession: { id: task?.kind ? 'session-1' : 'follow-up-1' } } } });
+      const id = task?.kind ? (created++ ? `session-${created}` : 'session-1') : `follow-up-${++created}`;
+      return Response.json({ data: { agentSessionCreateOnIssue: { success: true, agentSession: { id } } } });
     }
     if (!task) return Response.json({ data: { issue: null, agentSession: null } });
     return Response.json({ data: {
@@ -178,7 +180,7 @@ async function realInbox(task: Partial<Task> | null, settings: PoolSettings | nu
     if (task.skip === 'unreadable') hooks.unreadable = true;
     if (task.skip === 'unverified') status.head = 'someone/else';
   } else await delegate(1);
-  return { queue, clock, pr, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
+  return { db, queue, clock, pr, status, issueEdits, thoughts, responses, links, hooks, ops, fetch, state, delegate,
     prs: (urls: string[]) => { status.pullRequests = urls; }, lose: (n: number) => { loseLaunched = n; },
     loseThought: () => { loseThought = 1; } };
 }
@@ -2792,7 +2794,7 @@ for (const [label, skip, worktrees, agents, outcome, response, error] of [
     `Couldn't read the draft PR from GitHub; check Cloud Inbox's GitHub token. Nothing launched. ${reviewByHand}`, true],
   ['a gone worktree', undefined, [], undefined, 'review-no-worktree', reviewGone, true],
   ['an agent working in the worktree', undefined, undefined, [{ state: 'done' }, { state: 'working' }], 'review-agent-working',
-    `An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. ${reviewByHand}`, true],
+    'An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. Hopper will try again once it finishes.', false],
   ['agents Orca can\'t show', undefined, undefined, null, 'review-orca-agents-unreadable',
     `Couldn't check running agents in Orca on Example Mac. Check \`orca worktree ps --json\`. ${reviewByHand}`, true],
 ] as [string, Task['skip'], unknown[] | undefined, unknown[] | null | undefined, string, string, boolean][]) {
@@ -3367,4 +3369,122 @@ test('a waiting fix skips a newer draft head without launching an agent', async 
   assert.equal(await handleJob(config, f.deps, await f.claim()), 'fix-new-head');
   assert.deepEqual(agentLaunches(f.argv), []);
   assert.deepEqual(f.updates, [['response', 'The PR has a newer commit. No fix launched.']]);
+});
+
+for (const [kind, settings, fixReason] of [
+  ['review', reviewPool, undefined],
+  ['fix', { ...reviewPool, reviews: false, fixes: true }, 'needs fix: verifier'],
+] as const) {
+  test(`a ${kind} refused for a working agent is queued again once idle, then launches once`, async () => {
+    const f = await opened(settings);
+    f.inbox.pr.fixReason = fixReason;
+    let worktrees: unknown[] = [closeoutWorktree];
+    const exec = f.deps.exec;
+    f.deps.exec = async (file, args, timeout, options) => {
+      if (args[0] === 'repo' && args[1] === 'show') return { stdout: repoInfo };
+      if (args[0] === 'worktree' && args[1] === 'list') return { stdout: listed(worktrees) };
+      if (args[0] === 'agent' || args[0] === 'open' || (args[0] === 'worktree' && args[1] === 'set')) {
+        f.argv.push(args);
+        return { stdout: ok };
+      }
+      return exec(file, args, timeout, options);
+    };
+
+    // Idle watch queues the first job, then an agent starts before launch.
+    await f.pass();
+    f.agents.state = 'working';
+    assert.equal(await handleJob(config, f.deps, await f.claim()), `${kind}-agent-working`);
+    assert.deepEqual(agentLaunches(f.argv), []);
+
+    // While busy, nothing new is queued.
+    await f.pass();
+    assert.equal(await poll(config, f.deps), false);
+
+    // Once idle, the same commit is queued again and launches once.
+    f.agents.state = 'done';
+    await f.pass();
+    assert.equal(await handleJob(config, f.deps, await f.claim()), `${kind}-launched`);
+    assert.equal(agentLaunches(f.argv).length, 1);
+
+    // A launched job is not queued again for the same commit.
+    await f.pass();
+    assert.equal(await poll(config, f.deps), false);
+    assert.equal(agentLaunches(f.argv).length, 1);
+
+    // On a new commit, another refusal such as a missing worktree is not retried.
+    f.inbox.pr.sha = 'b'.repeat(40);
+    await f.pass();
+    worktrees = [];
+    assert.equal(await handleJob(config, f.deps, await f.claim()), `${kind}-no-worktree`);
+    worktrees = [closeoutWorktree];
+    await f.pass();
+    assert.equal(await poll(config, f.deps), false);
+    assert.equal(agentLaunches(f.argv).length, 1);
+  });
+}
+
+test('a review waiting on a busy worktree is logged once per wait across repeated polls', async () => {
+  const f = await opened(reviewPool);
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (args[0] === 'repo' && args[1] === 'show') return { stdout: repoInfo };
+    if (args[0] === 'worktree' && args[1] === 'list') return { stdout: listed([closeoutWorktree]) };
+    if (args[0] === 'agent' || args[0] === 'open' || (args[0] === 'worktree' && args[1] === 'set')) return { stdout: ok };
+    return exec(file, args, timeout, options);
+  };
+  const waits = () => f.logs.filter((fields) => fields.outcome === 'review-waiting');
+
+  // First busy wait: cached polls and re-reads log only once.
+  f.agents.state = 'working';
+  await f.pass();
+  await watchJobs(config, f.deps);
+  await f.pass();
+  assert.deepEqual(waits(), [{ event: 'watch', session: 'session-1', outcome: 'review-waiting', head: f.inbox.pr.sha, reason: 'worktree-busy' }]);
+
+  // Idle queues the review; an agent-working refusal starts a new wait, logged once.
+  f.agents.state = 'done';
+  await f.pass();
+  f.agents.state = 'working';
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-agent-working');
+  await watchJobs(config, f.deps);
+  await f.pass();
+  assert.equal(waits().length, 2);
+
+  // Once the review launches, the review agent itself being busy does not log another wait.
+  f.agents.state = 'done';
+  await f.pass();
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-launched');
+  f.agents.state = 'working';
+  await f.pass();
+  assert.equal(waits().length, 2);
+});
+
+test('a review waiting when Orca cannot show the worktree logs once with worktree-unknown', async () => {
+  const f = await opened(reviewPool);
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (args[1] === 'ps') throw new Error('exit 1');
+    return exec(file, args, timeout, options);
+  };
+  await f.pass();
+  await f.pass();
+  assert.deepEqual(f.logs.filter((fields) => fields.outcome === 'review-waiting'), [
+    { event: 'watch', session: 'session-1', outcome: 'review-waiting', head: f.inbox.pr.sha, reason: 'worktree-unknown' },
+  ]);
+});
+
+test('a migrated v9 review without a stored key keeps manual guidance and lastError on a working-agent refusal', async () => {
+  const f = await reviewFakes(reviewTask, [ok], undefined, [{ state: 'done' }, { state: 'working' }]);
+  f.inbox.db.prepare("UPDATE jobs SET review_key = NULL WHERE kind = 'review'").run();
+  let failedBody: string | undefined;
+  const fetch = f.deps.fetch;
+  f.deps.fetch = async (input, init) => {
+    if (String(input).includes('/failed')) failedBody = typeof init?.body === 'string' ? init.body : undefined;
+    return fetch(input, init);
+  };
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'review-agent-working');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(f.updates, [['response', `An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. ${reviewByHand}`]]);
+  assert.equal(failedBody, undefined);
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError?.outcome, 'review-agent-working');
 });

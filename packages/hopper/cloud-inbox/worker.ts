@@ -4,7 +4,7 @@
 // the owner page at /, its section forms under /settings/<section> and its WorkOS sign-in under /auth/ in page.ts.
 
 import { DurableObject } from 'cloudflare:workers';
-import type { JobKind, Outcome, UpdateType } from '../contract.ts';
+import type { FailureReason, JobKind, Outcome, UpdateType } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import type { PoolSettings } from '../settings.ts';
 import { AppAuth, isOwner, readConfig, type InstallResult } from './auth.ts';
@@ -59,7 +59,7 @@ export default {
     const inbox: Inbox = {
       webhook: (event) => stub.webhook(event),
       claim: (machine, snapshot, kinds) => stub.claim(machine, snapshot, kinds),
-      finish: (machine, id, claimId, outcome, launch) => stub.finish(machine, id, claimId, outcome, launch),
+      finish: (machine, id, claimId, outcome, launch, reason) => stub.finish(machine, id, claimId, outcome, launch, reason),
       task: (machine, id, claimId) => stub.task(machine, id, claimId),
       update: (machine, id, claimId, type, body) => stub.update(machine, id, claimId, type, body),
       watch: (machine, id, claimId, idle) => stub.watch(machine, id, claimId, idle),
@@ -150,8 +150,8 @@ export class Machine extends DurableObject<Env> {
 
   claim(machine: string, snapshot: Snapshot, kinds: readonly JobKind[]) { return this.#jobs.claim(machine, snapshot, kinds); }
 
-  finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence) {
-    return this.#jobs.finish(machine, id, claimId, outcome, launch);
+  finish(machine: string, id: string, claimId: string, outcome: Outcome, launch?: LaunchEvidence, reason?: FailureReason) {
+    return this.#jobs.finish(machine, id, claimId, outcome, launch, reason);
   }
 
   task(machine: string, id: string, claimId: string) { return this.#jobs.task(machine, id, claimId); }
