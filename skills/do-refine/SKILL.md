@@ -152,15 +152,16 @@ When the session starts from an unclaimed [slice ticket](maps.md#slice-ticket) �
 1. Load the map and its open issues: which decision tickets are still open, and which implementation issues exist.
 2. Find settled build work: patches in **Not yet specified**, and gaps on the way to the Destination, whose decisions are all closed and that no implementation issue or other session's claimed slice ticket covers yet (starting with what this session's slice ticket names, if it claimed one, and skipping work covered by another session's claimed slice ticket even when expanding beyond a named ticket).
 3. Run [Slicing](#slicing) on it.
-4. **Close or release the slice ticket**, if this session claimed one, once the implementation issues are written:
+4. **Close or release the slice ticket**, if this session claimed one, before wrapping up:
    - If all of the slice ticket's build work is sliced, close it: post a short **Decision resolved** comment per **Comment shape** linking the map and the created implementation issues, and set the ticket to the done status. It gets no line in **Decisions so far**.
    - If only part of it was sliced, narrow the slice ticket to the remaining unsliced work and release it (ready status, no assignee), or close it for the issues created and create a ready, unassigned [slice ticket](maps.md#slice-ticket) for the remainder.
+   - If no implementation issues were written (for example, slicing stopped before publishing), release the slice ticket unchanged (ready status, no assignee).
 
 ### Wrap up
 
 When the destination is reached and no open issues remain, set the map to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
 
-If the session ends with settled build work left unsliced that isn't covered by an open, unclaimed slice ticket or another session's claimed slice ticket, create a ready, unassigned [slice ticket](maps.md#slice-ticket) (or update an open, unclaimed one on the map to include it) so every next step the wrap-up names has an unclaimed ticket to delegate. If this session claimed a slice ticket whose work is still partly unsliced, narrow it to the remaining work and release it (ready status, no assignee), or close it for what was sliced and create a ready, unassigned successor.
+If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays unsliced, settle that claim first: release it unchanged (ready status, no assignee) when no implementation issues were written, or — when only part was sliced — narrow it to the remaining work and release it (ready status, no assignee), or close it for what was sliced and create a ready, unassigned successor. Then, if any remaining settled build work is unsliced and isn't covered by an open, unclaimed slice ticket or another session's claimed slice ticket, create a ready, unassigned [slice ticket](maps.md#slice-ticket) (or update an open, unclaimed one on the map to include it) so every next step the wrap-up names has an unclaimed ticket to delegate.
 
 End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
 

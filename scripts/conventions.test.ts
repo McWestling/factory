@@ -601,14 +601,18 @@ test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next dele
   assert.match(sliceMapSection, /other session's claimed slice ticket/i, 'Slice a map must skip work covered by another session’s claimed slice ticket');
   assert.match(sliceMapSection, /Close or release the slice ticket[\s\S]*Decision resolved[\s\S]*done status/i, 'Slice a map must close the slice ticket once all its implementation issues are written');
   assert.match(sliceMapSection, /narrow the slice ticket[\s\S]*ready status, no assignee[\s\S]*ready, unassigned \[slice ticket\]/i, 'Slice a map must handle partial slicing by narrowing/releasing or creating a ready successor');
+  assert.match(sliceMapSection, /no implementation issues were written[\s\S]*release the slice ticket unchanged \(ready status, no assignee\)/i, 'Slice a map must release the slice ticket unchanged when zero issues were written');
   assert.match(sliceMapSection, /no line in \*\*Decisions so far\*\*/i, 'Slice a map must keep closed slice tickets out of Decisions so far');
 
-  // Wrap up ensures unsliced settled build work has an unclaimed slice ticket, releases partial claims,
+  // Wrap up settles this session's slice-ticket claim first (zero-issue release or partial narrow/successor),
+  // then ensures remaining uncovered settled build work has an unclaimed slice ticket,
   // and Refine next names an unclaimed ticket with no fenced /do-refine command.
   const wrapUp = skill.match(/^### Wrap up\n([\s\S]*)$/m)?.[1] ?? '';
   assert.ok(wrapUp, 'do-refine must have a Wrap up section');
-  assert.match(wrapUp, /settled build work[\s\S]*unclaimed slice ticket[\s\S]*other session's claimed slice ticket[\s\S]*\[slice ticket\]\(maps\.md#slice-ticket\)/i, 'Wrap up must ensure unsliced settled build work has an unclaimed slice ticket without duplicating another session’s claim');
-  assert.match(wrapUp, /partly unsliced[\s\S]*release it[\s\S]*ready, unassigned successor/i, 'Wrap up must release or replace a partially sliced claimed ticket');
+  const settleClaimIdx = wrapUp.search(/settle that claim first[\s\S]*release it unchanged \(ready status, no assignee\) when no implementation issues were written[\s\S]*only part was sliced[\s\S]*ready, unassigned successor/i);
+  const uncoveredWorkIdx = wrapUp.search(/remaining settled build work[\s\S]*unclaimed slice ticket[\s\S]*other session's claimed slice ticket[\s\S]*\[slice ticket\]\(maps\.md#slice-ticket\)/i);
+  assert.ok(settleClaimIdx >= 0, 'Wrap up must settle this session’s slice-ticket claim for zero-issue and partial-slicing exits');
+  assert.ok(uncoveredWorkIdx > settleClaimIdx, 'Wrap up must settle this session’s claim before checking for remaining uncovered settled build work');
   const refineNext = wrapUp.match(/^\s*- \*\*Refine next:\*\*[^\n]+/m)?.[0] ?? '';
   assert.ok(refineNext, 'Wrap up must have a Refine next bullet');
   assert.match(refineNext, /unclaimed ticket to delegate/i, 'Refine next must name an unclaimed ticket to delegate');
