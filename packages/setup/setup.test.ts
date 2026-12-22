@@ -498,12 +498,22 @@ test('Codex verification accepts only one completed GetCurrentUser on its Linear
   assert.equal(codexVerdict(codexRun(), 'linear'), null);
   const yamlOnly = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text: CURRENT_USER_YAML }] } };
   assert.equal(codexVerdict(codexRun({ items: [yamlOnly] }), 'linear'), null, 'YAML text content alone counts');
+  const quotedYaml = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text: 'user:\n id: "user-id" # active' }] } };
+  assert.equal(codexVerdict(codexRun({ items: [quotedYaml] }), 'linear'), null, 'quoted YAML scalar with trailing comment counts');
   const structuredOnly = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [], structured_content: { user: { id: 'user-id' } } } };
   assert.equal(codexVerdict(codexRun({ items: [structuredOnly] }), 'linear'), null, 'structured_content alone counts');
   assert.equal(codexVerdict(codexRun({ items: [yamlOnly, yamlOnly] }), 'linear'), null, 'a repeated GetCurrentUser is fine');
+  const codexYaml = (text: string) => codexRun({ items: [{ type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text }] } }] });
   for (const [label, stdout, message] of [
     ['fabricated success', codexRun({ items: [] }), /done without calling Linear GetCurrentUser/],
     ['a failed call', codexRun({ items: [{ type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'failed', error: { message: 'auth' }, result: null }] }), /codex mcp login linear/],
+    ['YAML blank spaces id', codexYaml('user:\n id:   '), /GetCurrentUser call failed/],
+    ['YAML quoted whitespace id', codexYaml('user:\n id: "  "'), /GetCurrentUser call failed/],
+    ['YAML single-quoted whitespace id', codexYaml("user:\n id: '  '"), /GetCurrentUser call failed/],
+    ['YAML comment-only id', codexYaml('user:\n id: # missing'), /GetCurrentUser call failed/],
+    ['YAML empty mapping id', codexYaml('user:\n id: {}'), /GetCurrentUser call failed/],
+    ['YAML empty sequence id', codexYaml('user:\n id: []'), /GetCurrentUser call failed/],
+    ['YAML null id with comment', codexYaml('user:\n id: null # missing'), /GetCurrentUser call failed/],
     ['a shell command', codexRun({ items: [{ type: 'command_execution', command: 'curl' }] }), /other than Linear GetCurrentUser \(command_execution\)/],
     ['another server', codexRun({ items: [{ type: 'mcp_tool_call', server: 'other', tool: 'GetCurrentUser', status: 'completed', result: { content: [{ type: 'text', text: CURRENT_USER_YAML }] } }] }), /other than Linear GetCurrentUser/],
     ['malformed output', '{"type":', /malformed output/],

@@ -190,7 +190,17 @@ const hasUserId = (value: unknown): boolean =>
   typeof (value as { user?: { id?: unknown } })?.user?.id === 'string'
   && (value as { user: { id: string } }).user.id.trim().length > 0;
 
-/** Matches Linear's YAML GetCurrentUser output: a top-level `user:` block with a direct, non-empty `id:` field. */
+const yamlScalarId = (raw: string): boolean => {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#')) return false;
+  const quoted = /^(?:"([^"]*)"|'([^']*)')(?:\s+#.*)?$/.exec(trimmed);
+  if (quoted) return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(quoted[1] ?? quoted[2]!);
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) return false;
+  const unquoted = trimmed.replace(/\s+#.*$/, '').trim();
+  return !/^(?:null|true|false|~)$/i.test(unquoted) && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(unquoted);
+};
+
+/** Matches Linear's YAML GetCurrentUser output: a top-level `user:` block with a direct, non-empty `id:` scalar. */
 const yamlUserId = (text: string): boolean => {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -198,13 +208,13 @@ const yamlUserId = (text: string): boolean => {
     let indent: number | null = null;
     for (let j = i + 1; j < lines.length; j++) {
       const line = lines[j]!;
-      if (!line.trim()) continue;
+      if (!line.trim() || /^\s*#/.test(line)) continue;
       const spaces = /^(\s+)/.exec(line)?.[1]?.length ?? 0;
       if (!spaces) break;
       indent ??= spaces;
       if (spaces !== indent) continue;
-      const match = /^\s+id:\s*(.+?)\s*$/.exec(line);
-      if (match && !/^(""|''|null|~)$/.test(match[1]!)) return true;
+      const match = /^\s+id:[ \t]*(.*)$/.exec(line);
+      if (match && yamlScalarId(match[1]!)) return true;
     }
   }
   return false;
