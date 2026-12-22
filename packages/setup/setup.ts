@@ -44,7 +44,7 @@ const AGENTS: Record<string, Agent> = {
 };
 const SUPPORT = ['grilling', 'domain-modeling', 'research', 'prototype', 'tdd', 'codebase-design', 'code-review'];
 const PLUGIN = 'mattpocock-skills';
-const PROMPT = 'Call the Linear MCP whoami tool exactly once, then reply with the single word done. Do not call any other tool.';
+const PROMPT = 'Call the Linear MCP GetCurrentUser tool exactly once, then reply with the single word done. Do not call any other tool.';
 const short = (sha: string) => sha.slice(0, 7);
 const atLeast = (version: string, major: number, minor = 0) => {
   const [a = 0, b = 0] = version.split('.').map(Number);
@@ -186,9 +186,48 @@ async function support(deps: SetupDeps, name: string, forms: Awaited<ReturnType<
 const agySkills = async (deps: SetupDeps) =>
   (await deps.exec('agy', ['-p', '/skills'], 60_000)).stdout.split('\n').map((line) => line.split('\t')[0]!.trim()).filter(Boolean);
 
-/** True only for a real whoami answer: a Linear user with an id. Never returns or prints the payload. */
-const whoamiOk = (content: unknown): boolean => [content].flat().some((part) => {
-  try { return typeof JSON.parse(typeof part === 'string' ? part : (part as { text: string }).text).user?.id === 'string'; } catch { return false; }
+const hasUserId = (value: unknown): boolean =>
+  typeof (value as { user?: { id?: unknown } })?.user?.id === 'string'
+  && (value as { user: { id: string } }).user.id.trim().length > 0;
+
+const yamlScalarId = (raw: string): boolean => {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#')) return false;
+  const quoted = /^(?:"([^"]*)"|'([^']*)')(?:\s+#.*)?$/.exec(trimmed);
+  if (quoted) return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(quoted[1] ?? quoted[2]!);
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) return false;
+  const unquoted = trimmed.replace(/\s+#.*$/, '').trim();
+  return !/^(?:null|true|false|~)$/i.test(unquoted) && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(unquoted);
+};
+
+/** Matches Linear's YAML GetCurrentUser output: a top-level `user:` block with a direct, non-empty `id:` scalar. */
+const yamlUserId = (text: string): boolean => {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^user:\s*$/.test(lines[i]!)) continue;
+    let indent: number | null = null;
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j]!;
+      if (!line.trim() || /^\s*#/.test(line)) continue;
+      const spaces = /^(\s+)/.exec(line)?.[1]?.length ?? 0;
+      if (!spaces) break;
+      indent ??= spaces;
+      if (spaces !== indent) continue;
+      const match = /^\s+id:[ \t]*(.*)$/.exec(line);
+      if (match && yamlScalarId(match[1]!)) return true;
+    }
+  }
+  return false;
+};
+
+/** True only for a real GetCurrentUser answer: a Linear user with an id (JSON or YAML). Never returns or prints the payload. */
+const currentUserOk = (content: unknown): boolean => [content].flat().some((part) => {
+  if (!part) return false;
+  if (typeof part === 'object' && hasUserId(part)) return true;
+  const text = typeof part === 'string' ? part : typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : null;
+  if (!text) return false;
+  try { if (hasUserId(JSON.parse(text))) return true; } catch { /* fall through to YAML text */ }
+  return yamlUserId(text);
 });
 /** Names the required skills an agent didn't list: every Factory skill, plus the supporting set all prefixed or all bare. */
 const missingSkills = (listed: string[], factory: string[]) => {
@@ -197,7 +236,7 @@ const missingSkills = (listed: string[], factory: string[]) => {
   return [...factory, ...support].filter((name) => !listed.includes(name));
 };
 
-/** Reads Claude's stream-json: the skills and MCP status from init, then Linear whoami calls only, one with a real answer. */
+/** Reads Claude's stream-json: the skills and MCP status from init, then Linear GetCurrentUser calls only, one with a real answer. */
 export function claudeVerdict(stdout: string, factory: string[]): string | null {
   let all: any[];
   try { all = events(stdout); } catch { return 'malformed output from claude.'; }
@@ -212,30 +251,31 @@ export function claudeVerdict(stdout: string, factory: string[]): string | null 
   if (server.status !== 'connected') return `claude's Linear MCP server is ${server.status}. Run claude, type /mcp, and authenticate ${server.name}.`;
   const content = all.filter((event) => event.type === 'assistant' || event.type === 'user').flatMap((event) => event.message?.content ?? []);
   const uses = content.filter((part: any) => part.type === 'tool_use');
-  const strays = uses.filter((use: any) => !/^mcp__.*linear.*__whoami$/i.test(use.name));
-  if (strays.length) return `claude called a tool other than Linear whoami (${strays[0].name}).`;
-  if (!uses.length) return 'claude reported done without calling Linear whoami.';
+  const strays = uses.filter((use: any) => !/^mcp__.*linear.*__GetCurrentUser$/i.test(use.name));
+  if (strays.length) return `claude called a tool other than Linear GetCurrentUser (${strays[0].name}).`;
+  if (!uses.length) return 'claude reported done without calling Linear GetCurrentUser.';
   const answered = content.some((part: any) => part.type === 'tool_result' && !part.is_error
-    && uses.some((use: any) => use.id === part.tool_use_id) && whoamiOk(part.content));
-  return answered ? null : `claude's Linear whoami call failed. Run claude, type /mcp, and reauthenticate ${server.name}.`;
+    && uses.some((use: any) => use.id === part.tool_use_id) && currentUserOk(part.content));
+  return answered ? null : `claude's Linear GetCurrentUser call failed. Run claude, type /mcp, and reauthenticate ${server.name}.`;
 }
 
-/** Reads Codex's exec --json: whoami calls on its Linear server only, one with a real answer. */
+/** Reads Codex's exec --json: GetCurrentUser calls on its Linear server only, one with a real answer. */
 export function codexVerdict(stdout: string, server: string): string | null {
   let all: any[];
   try { all = events(stdout); } catch { return 'malformed output from codex.'; }
   if (!all.some((event) => event.type === 'turn.completed')) return 'codex ended without a complete turn.';
   const items = all.filter((event) => event.type === 'item.completed').map((event) => event.item);
-  const strays = items.filter((item) => !['agent_message', 'reasoning'].includes(item.type) && !(item.type === 'mcp_tool_call' && item.server === server && item.tool === 'whoami'));
-  if (strays.length) return `codex ran something other than Linear whoami (${strays[0].type}${strays[0].tool ? ` ${strays[0].tool}` : ''}).`;
+  const strays = items.filter((item) => !['agent_message', 'reasoning'].includes(item.type) && !(item.type === 'mcp_tool_call' && item.server === server && item.tool === 'GetCurrentUser'));
+  if (strays.length) return `codex ran something other than Linear GetCurrentUser (${strays[0].type}${strays[0].tool ? ` ${strays[0].tool}` : ''}).`;
   const calls = items.filter((item) => item.type === 'mcp_tool_call');
-  if (!calls.length) return 'codex reported done without calling Linear whoami.';
-  const answered = calls.some((call) => !call.error && call.status === 'completed' && whoamiOk(call.result?.content));
-  return answered ? null : `codex's Linear whoami call failed. Run: codex mcp login ${server}`;
+  if (!calls.length) return 'codex reported done without calling Linear GetCurrentUser.';
+  const answered = calls.some((call) => !call.error && call.status === 'completed'
+    && (currentUserOk(call.result?.structured_content) || currentUserOk(call.result?.content)));
+  return answered ? null : `codex's Linear GetCurrentUser call failed. Run: codex mcp login ${server}`;
 }
 
 /**
- * Reads Antigravity's stream-json: whoami calls on its Linear server only, one DONE with a real answer, and nothing denied.
+ * Reads Antigravity's stream-json: GetCurrentUser calls on its Linear server only, one DONE with a real answer, and nothing denied.
  * agy exits 0 with a SUCCESS status even when it denied the call, so neither counts alone.
  */
 export function agyVerdict(stdout: string, server: string): string | null {
@@ -249,15 +289,15 @@ export function agyVerdict(stdout: string, server: string): string | null {
   }
   const steps = all.filter((event) => event.event === 'step_update' && event.step_update?.step_type === 'tool').map((event) => event.step_update);
   const call = (step: any) => step.tool_info?.parameters ?? {};
-  const stray = steps.find((step) => step.tool_name !== 'call_mcp_tool' || call(step).ServerName !== server || call(step).ToolName !== 'whoami');
-  if (stray) return `agy called a tool other than Linear whoami (${stray.tool_name === 'call_mcp_tool' ? `${call(stray).ServerName}/${call(stray).ToolName}` : stray.tool_name}).`;
+  const stray = steps.find((step) => step.tool_name !== 'call_mcp_tool' || call(step).ServerName !== server || call(step).ToolName !== 'GetCurrentUser');
+  if (stray) return `agy called a tool other than Linear GetCurrentUser (${stray.tool_name === 'call_mcp_tool' ? `${call(stray).ServerName}/${call(stray).ToolName}` : stray.tool_name}).`;
   if (result.denied_actions?.length) {
-    return `agy denied the Linear whoami call. Remove any rule blocking mcp(${server}/whoami) from permissions.deny in ~/.gemini/antigravity-cli/settings.json.`;
+    return `agy denied the Linear GetCurrentUser call. Remove any rule blocking mcp(${server}/GetCurrentUser) from permissions.deny in ~/.gemini/antigravity-cli/settings.json.`;
   }
-  if (!steps.length) return 'agy reported done without calling Linear whoami.';
-  if (steps.some((step) => step.state === 'DONE' && !step.tool_info?.error && whoamiOk(step.tool_info?.output))) return null;
+  if (!steps.length) return 'agy reported done without calling Linear GetCurrentUser.';
+  if (steps.some((step) => step.state === 'DONE' && !step.tool_info?.error && currentUserOk(step.tool_info?.output))) return null;
   const error = steps.find((step) => step.tool_info?.error)?.tool_info.error.message;
-  return `agy's Linear whoami call failed${error ? ` (${String(error).slice(0, 200)})` : ''}. Check that ${server} in ~/.gemini/config/mcp_config.json is enabled and signed in to Linear.`;
+  return `agy's Linear GetCurrentUser call failed${error ? ` (${String(error).slice(0, 200)})` : ''}. Check that ${server} in ~/.gemini/config/mcp_config.json is enabled and signed in to Linear.`;
 }
 
 /** Starts a fresh process of the agent with its own config and checks Linear and skill discovery; returns a failure or null. */
@@ -266,7 +306,7 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
   try {
     if (name === 'claude') {
       return claudeVerdict(await output(deps, 'claude', ['-p', PROMPT, '--output-format', 'stream-json', '--verbose', '--tools', '',
-        '--allowedTools', 'mcp__*__whoami', '--no-session-persistence']), factory);
+        '--allowedTools', 'mcp__*__GetCurrentUser', '--no-session-persistence']), factory);
     }
     if (name === 'antigravity') {
       const servers = Object.entries((readJson(join(deps.home, '.gemini/config/mcp_config.json'))?.mcpServers ?? {}) as Record<string, { disabled?: boolean }>);
@@ -276,8 +316,8 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
       const listed = await agySkills(deps);
       const missing = factory.filter((skill) => !listed.includes(skill));
       if (missing.length) return `agy can't discover: ${missing.join(', ')}. Rerun setup to reinstall them.`;
-      // Default mode with one allow rule, so only whoami can run; --settings applies to this run alone.
-      const settings = { agentMode: '', toolPermission: 'request-review', permissions: { allow: [`mcp(${server}/whoami)`], deny: ['command(*)', 'write_file(*)'] } };
+      // Default mode with one allow rule, so only GetCurrentUser can run; --settings applies to this run alone.
+      const settings = { agentMode: '', toolPermission: 'request-review', permissions: { allow: [`mcp(${server}/GetCurrentUser)`], deny: ['command(*)', 'write_file(*)'] } };
       return agyVerdict(await output(deps, 'agy', ['-p', PROMPT, '--output-format', 'stream-json', '--print-timeout', '3m', '--settings', JSON.stringify(settings)]), server);
     }
     const servers = JSON.parse((await deps.exec('codex', ['mcp', 'list', '--json'], 60_000)).stdout) as { name: string; enabled: boolean; transport?: { url?: string } }[];
@@ -293,7 +333,7 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
     const missing = missingSkills(listed, factory);
     if (missing.length) return `codex can't discover: ${missing.join(', ')}. Rerun setup to reinstall them.`;
     return codexVerdict(await output(deps, 'codex', ['exec', '--sandbox', 'read-only', '--ephemeral', '--json', '--skip-git-repo-check',
-      '-c', `mcp_servers.${server.name}.enabled_tools=["whoami"]`, PROMPT]), server.name);
+      '-c', `mcp_servers.${server.name}.enabled_tools=["GetCurrentUser"]`, PROMPT]), server.name);
   } catch (error) {
     return `couldn't run the check (${(error as Error).message}).`;
   }
@@ -303,7 +343,7 @@ async function verifyOnce(deps: SetupDeps, name: string): Promise<string | null>
 async function verify(deps: SetupDeps, name: string): Promise<Result> {
   for (;;) {
     const failure = await verifyOnce(deps, name);
-    if (!failure) return { ok: true, line: `${name}: verified. Linear whoami answered and every Factory ${name === 'antigravity' ? '' : 'and supporting '}skill is discoverable.` };
+    if (!failure) return { ok: true, line: `${name}: verified. Linear GetCurrentUser answered and every Factory ${name === 'antigravity' ? '' : 'and supporting '}skill is discoverable.` };
     if (!deps.ask) return { ok: false, line: `${name}: ${failure}` };
     deps.print(`${name}: ${failure}`);
     if ((await deps.ask('Fix that, then press Enter to check again, or type skip: ')).trim() === 'skip') return { ok: false, line: `${name}: skipped verification.` };

@@ -96,15 +96,15 @@ To turn it off, when the person asks, run `node impeccable-hooks.ts revoke <repo
 
 ## 2. Read Linear
 
-When the run is for an issue, `get_issue` for its title, URL and branch name, in any repo. In a pointer repo, read the Tool stack, its Adding a repo blocks and the initiative mapping needed for the reporter. Otherwise, read in parallel:
+When the run is for an issue, `RetrieveEntities` for its `title`, `url` and `gitBranchName`, in any repo. In a pointer repo, read the Tool stack, its Adding a repo blocks and the initiative mapping needed for the reporter. Otherwise, read in parallel:
 
-- **Workspace and team:** `get_workspace` for its name; `list_teams`, ignoring retired teams.
-- **Issue statuses:** `list_issue_statuses` for the team, in workflow order.
-- **Labels:** `list_issue_labels` with groups included, for the team and the workspace.
-- **Initiatives:** `list_initiatives`, with each description's first line.
-- **Views:** `list_custom_views`.
-- **Tool stack:** `list_documents` with query `Tool Stack`, then `get_document` on the one titled exactly `Tool Stack`. Its **Scripts row** is the table row whose first cell is `Scripts`; its rule is that row's second cell.
-- **Adding a repo blocks:** `get_document` on each Linear document the Tool Stack links to, one hop only (never follow links from those pages). A page's **block** is the first ```` ```toml ```` code block under a heading that reads exactly `## Adding a repo`. Most pages have none; skip them silently.
+- **Workspace and team:** `GetCurrentUser` selecting `organization` for the workspace name; `ListTeams`, ignoring retired teams.
+- **Issue statuses:** `RetrieveEntities` on the team selecting `issueStates` (or `ListTeams` with `issueStates`), sorted by `stateType` then `position` for workflow order.
+- **Labels:** `ListIssueLabels` with `includeGroups: true`, for the team and the workspace.
+- **Initiatives:** `ListInitiativesInView`, with each description's first line.
+- **Views:** `ListIssueViews` and `ListProjectViews`.
+- **Tool stack:** `SearchEntities` with `entityType: "Document"` and query `Tool Stack`, then `RetrieveEntities` on the one titled exactly `Tool Stack`. Its **Scripts row** is the table row whose first cell is `Scripts`; its rule is that row's second cell.
+- **Adding a repo blocks:** `RetrieveEntities` on each Linear document the Tool Stack links to, one hop only (never follow links from those pages). A page's **block** is the first ```` ```toml ```` code block under a heading that reads exactly `## Adding a repo`. Most pages have none; skip them silently.
 
 ## 3. Ask, once
 

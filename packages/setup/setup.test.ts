@@ -10,11 +10,12 @@ import { readRule } from './read-roots.ts';
 
 const HEAD = 'b'.repeat(40);
 const SUPPORT = ['grilling', 'domain-modeling', 'research', 'prototype', 'tdd', 'codebase-design', 'code-review'];
-const WHOAMI = JSON.stringify({ user: { id: 'user-id', email: 'person@example.com' }, workspace: { id: 'ws-id' } });
+const CURRENT_USER_JSON = JSON.stringify({ user: { id: 'user-id', name: 'Person Example', timezone: 'America/New_York', status: 'active' } });
+const CURRENT_USER_YAML = 'user:\n id: user-id\n name: Person Example\n timezone: America/New_York\n status: active';
 
 /** Claude's stream-json for one run: init, then the given tool calls and their results, then a result event. */
 function claudeRun({ skills = ['do-a', 'do-b', ...SUPPORT.map((name) => `mattpocock-skills:${name}`)],
-  status = 'connected', calls = [{ name: 'mcp__claude_ai_Linear__whoami', result: WHOAMI }] as { name: string; result: string; isError?: boolean }[] } = {}) {
+  status = 'connected', calls = [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: CURRENT_USER_JSON }] as { name: string; result: string; isError?: boolean }[] } = {}) {
   const events: object[] = [{ type: 'system', subtype: 'init', skills, mcp_servers: [{ name: 'claude.ai Linear', status }] }];
   calls.forEach((call, index) => {
     events.push({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: call.name, input: {} }] } });
@@ -25,13 +26,14 @@ function claudeRun({ skills = ['do-a', 'do-b', ...SUPPORT.map((name) => `mattpoc
 }
 
 /** Codex exec --json for one run. */
-function codexRun({ items = [{ type: 'mcp_tool_call', server: 'linear', tool: 'whoami', status: 'completed', error: null, result: { content: [{ type: 'text', text: WHOAMI }] } }] as object[] } = {}) {
+function codexRun({ items = [{ type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null,
+  result: { content: [{ type: 'text', text: CURRENT_USER_YAML }], structured_content: { user: { id: 'user-id', name: 'Person Example', timezone: 'America/New_York', status: 'active' } } } }] as object[] } = {}) {
   return [{ type: 'thread.started' }, { type: 'turn.started' }, ...items.map((item) => ({ type: 'item.completed', item })),
     { type: 'item.completed', item: { type: 'agent_message', text: 'done' } }, { type: 'turn.completed' }].map((event) => JSON.stringify(event)).join('\n');
 }
 
 /** One `agy` MCP tool step as stream-json reports it: an ACTIVE update, then DONE with its output or ERROR with its error. */
-const agyStep = (index: number, { server = 'linear', tool = 'whoami', output = WHOAMI as string | undefined, error = undefined as object | undefined } = {}) => {
+const agyStep = (index: number, { server = 'linear', tool = 'GetCurrentUser', output = CURRENT_USER_YAML as string | undefined, error = undefined as object | undefined } = {}) => {
   const parameters = { Arguments: {}, ServerName: server, ToolName: tool };
   const step = (state: string, info: object) => ({ event: 'step_update', step_update: { step_index: index, state, step_type: 'tool', tool_name: 'call_mcp_tool',
     tool_info: { name: 'call_mcp_tool', parameters, ...info } } });
@@ -47,7 +49,7 @@ function agyRun({ steps = agyStep(2) as object[], result = {} as object } = {}) 
     { event: 'result', result: { conversation_id: '<UUID>', status: 'SUCCESS', response: 'done\n', duration_seconds: 6, num_turns: 2, ...result } },
   ].map((event) => JSON.stringify(event)).join('\n');
 }
-const AGY_DENIED = { type: 'TOOL_ERROR', message: 'permission check failed for mcp "linear/whoami": user denied permission for mcp(linear/whoami)' };
+const AGY_DENIED = { type: 'TOOL_ERROR', message: 'permission check failed for mcp "linear/GetCurrentUser": user denied permission for mcp(linear/GetCurrentUser)' };
 const AGY_SIGNED_OUT = JSON.stringify({ event: 'result', result: { conversation_id: '', status: 'ERROR', response: '', error: 'authentication failed or timed out', finished_reason: 'error' } });
 
 /** The probe files a read prompt lists, one per line after the instruction. */
@@ -289,10 +291,10 @@ test('a fresh install from a fork installs Factory and supporting skills for the
   ]);
   const lock = JSON.parse(readFileSync(mac.lock, 'utf8')).skills;
   assert.equal(lock['someone-elses'].skillFolderHash, 'keep');
-  assert.ok(mac.m.calls.some((call) => call.startsWith('claude -p ')), 'starts a fresh Claude process');
+  assert.ok(mac.m.calls.some((call) => call.startsWith('claude -p ') && call.includes('--allowedTools mcp__*__GetCurrentUser')), 'starts a fresh Claude process restricted to GetCurrentUser');
   assert.ok(!mac.m.calls.some((call) => call.startsWith('codex exec')), "doesn't touch the unselected agent");
-  assert.ok(!mac.m.output.join('\n').includes('person@example.com'), 'never prints the identity payload');
-  assert.match(mac.m.output.at(-1)!, /^claude: verified/);
+  assert.ok(!mac.m.output.join('\n').includes('Person Example'), 'never prints the identity payload');
+  assert.match(mac.m.output.at(-1)!, /^claude: verified\. Linear GetCurrentUser answered/);
 });
 
 test('setup installs Impeccable for each chosen agent, and a failure there fails setup without skipping later steps', async () => {
@@ -388,6 +390,7 @@ test('with no agents named, setup picks every agent CLI it finds', async () => {
   const mac = machine({ agents: [], installed: ['codex'] });
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.equal(changes(mac.m.calls)[0], 'npx --yes skills add Someone/factory -g -y --skill * -a codex');
+  assert.ok(mac.m.calls.some((call) => call.startsWith('codex exec') && call.includes('mcp_servers.linear.enabled_tools=["GetCurrentUser"]')), 'restricts Codex verify to GetCurrentUser');
 });
 
 for (const [origin, repo] of [
@@ -466,16 +469,18 @@ test("a CLI install that would expose bare skills to Codex's plugin is deferred"
 
 const factory = ['do-a', 'do-b'];
 
-test('Claude verification accepts only one real whoami result from a connected Linear server', () => {
+test('Claude verification accepts only one real GetCurrentUser result from a connected Linear server', () => {
   assert.equal(claudeVerdict(claudeRun(), factory), null);
+  assert.equal(claudeVerdict(claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: CURRENT_USER_YAML }] }), factory), null, 'YAML answer shape counts');
   assert.equal(claudeVerdict(claudeRun({ skills: ['do-a', 'do-b', ...SUPPORT] }), factory), null, 'bare supporting skills count');
-  assert.equal(claudeVerdict(claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__whoami', result: 'Unauthorized', isError: true },
-    { name: 'mcp__claude_ai_Linear__whoami', result: WHOAMI }] }), factory), null, 'a repeated whoami is fine once one answers');
+  assert.equal(claudeVerdict(claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: 'Unauthorized', isError: true },
+    { name: 'mcp__claude_ai_Linear__GetCurrentUser', result: CURRENT_USER_JSON }] }), factory), null, 'a repeated GetCurrentUser is fine once one answers');
   for (const [label, stdout, message] of [
-    ['fabricated success', claudeRun({ calls: [] }), /done without calling Linear whoami/],
-    ['a failed call', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__whoami', result: 'Unauthorized', isError: true }] }), /whoami call failed/],
-    ['a result with no Linear user', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__whoami', result: '{"ok":true}' }] }), /whoami call failed/],
-    ['a stray tool', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__save_issue', result: WHOAMI }] }), /other than Linear whoami \(mcp__claude_ai_Linear__save_issue\)/],
+    ['fabricated success', claudeRun({ calls: [] }), /done without calling Linear GetCurrentUser/],
+    ['a failed call', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: 'Unauthorized', isError: true }] }), /GetCurrentUser call failed/],
+    ['a result with no Linear user', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: '{"ok":true}' }] }), /GetCurrentUser call failed/],
+    ['a YAML result with id outside user block', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__GetCurrentUser', result: 'user:\n name: only\nother:\n id: user-id' }] }), /GetCurrentUser call failed/],
+    ['a stray tool', claudeRun({ calls: [{ name: 'mcp__claude_ai_Linear__UpdateIssue', result: CURRENT_USER_JSON }] }), /other than Linear GetCurrentUser \(mcp__claude_ai_Linear__UpdateIssue\)/],
     ['an unauthenticated server', claudeRun({ status: 'needs-auth' }), /is needs-auth\. Run claude, type \/mcp, and authenticate claude\.ai Linear/],
     ['a missing Factory skill', claudeRun({ skills: ['do-a', ...SUPPORT] }), /can't discover: do-b/],
     ['a partial supporting set', claudeRun({ skills: ['do-a', 'do-b', ...SUPPORT.slice(1)] }), /can't discover: grilling/],
@@ -489,15 +494,28 @@ test('Claude verification accepts only one real whoami result from a connected L
   assert.match(String(claudeVerdict(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done' }), factory)), /without a complete run/, 'a success exit alone');
 });
 
-test('Codex verification accepts only one completed whoami on its Linear server', () => {
+test('Codex verification accepts only one completed GetCurrentUser on its Linear server', () => {
   assert.equal(codexVerdict(codexRun(), 'linear'), null);
-  const whoami = { type: 'mcp_tool_call', server: 'linear', tool: 'whoami', status: 'completed', error: null, result: { content: [{ type: 'text', text: WHOAMI }] } };
-  assert.equal(codexVerdict(codexRun({ items: [whoami, whoami] }), 'linear'), null, 'a repeated whoami is fine');
+  const yamlOnly = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text: CURRENT_USER_YAML }] } };
+  assert.equal(codexVerdict(codexRun({ items: [yamlOnly] }), 'linear'), null, 'YAML text content alone counts');
+  const quotedYaml = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text: 'user:\n id: "user-id" # active' }] } };
+  assert.equal(codexVerdict(codexRun({ items: [quotedYaml] }), 'linear'), null, 'quoted YAML scalar with trailing comment counts');
+  const structuredOnly = { type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [], structured_content: { user: { id: 'user-id' } } } };
+  assert.equal(codexVerdict(codexRun({ items: [structuredOnly] }), 'linear'), null, 'structured_content alone counts');
+  assert.equal(codexVerdict(codexRun({ items: [yamlOnly, yamlOnly] }), 'linear'), null, 'a repeated GetCurrentUser is fine');
+  const codexYaml = (text: string) => codexRun({ items: [{ type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'completed', error: null, result: { content: [{ type: 'text', text }] } }] });
   for (const [label, stdout, message] of [
-    ['fabricated success', codexRun({ items: [] }), /done without calling Linear whoami/],
-    ['a failed call', codexRun({ items: [{ type: 'mcp_tool_call', server: 'linear', tool: 'whoami', status: 'failed', error: { message: 'auth' }, result: null }] }), /codex mcp login linear/],
-    ['a shell command', codexRun({ items: [{ type: 'command_execution', command: 'curl' }] }), /other than Linear whoami \(command_execution\)/],
-    ['another server', codexRun({ items: [{ type: 'mcp_tool_call', server: 'other', tool: 'whoami', status: 'completed', result: { content: [{ type: 'text', text: WHOAMI }] } }] }), /other than Linear whoami/],
+    ['fabricated success', codexRun({ items: [] }), /done without calling Linear GetCurrentUser/],
+    ['a failed call', codexRun({ items: [{ type: 'mcp_tool_call', server: 'linear', tool: 'GetCurrentUser', status: 'failed', error: { message: 'auth' }, result: null }] }), /codex mcp login linear/],
+    ['YAML blank spaces id', codexYaml('user:\n id:   '), /GetCurrentUser call failed/],
+    ['YAML quoted whitespace id', codexYaml('user:\n id: "  "'), /GetCurrentUser call failed/],
+    ['YAML single-quoted whitespace id', codexYaml("user:\n id: '  '"), /GetCurrentUser call failed/],
+    ['YAML comment-only id', codexYaml('user:\n id: # missing'), /GetCurrentUser call failed/],
+    ['YAML empty mapping id', codexYaml('user:\n id: {}'), /GetCurrentUser call failed/],
+    ['YAML empty sequence id', codexYaml('user:\n id: []'), /GetCurrentUser call failed/],
+    ['YAML null id with comment', codexYaml('user:\n id: null # missing'), /GetCurrentUser call failed/],
+    ['a shell command', codexRun({ items: [{ type: 'command_execution', command: 'curl' }] }), /other than Linear GetCurrentUser \(command_execution\)/],
+    ['another server', codexRun({ items: [{ type: 'mcp_tool_call', server: 'other', tool: 'GetCurrentUser', status: 'completed', result: { content: [{ type: 'text', text: CURRENT_USER_YAML }] } }] }), /other than Linear GetCurrentUser/],
     ['malformed output', '{"type":', /malformed output/],
     ['a turn cut short', codexRun().split('\n').slice(0, -1).join('\n'), /without a complete turn/],
   ] as const) {
@@ -505,20 +523,23 @@ test('Codex verification accepts only one completed whoami on its Linear server'
   }
 });
 
-test('Antigravity verification accepts only a whoami on its Linear server that answered, in a run with nothing denied', () => {
+test('Antigravity verification accepts only a GetCurrentUser on its Linear server that answered, in a run with nothing denied', () => {
   assert.equal(agyVerdict(agyRun(), 'linear'), null);
+  assert.equal(agyVerdict(agyRun({ steps: agyStep(2, { output: CURRENT_USER_JSON }) }), 'linear'), null, 'JSON output shape also counts');
   assert.equal(agyVerdict(agyRun({ steps: [...agyStep(2, { error: { type: 'TOOL_ERROR', message: 'timeout' } }), ...agyStep(3)] }), 'linear'), null,
-    'a repeated whoami is fine once one answers');
+    'a repeated GetCurrentUser is fine once one answers');
   for (const [label, stdout, message] of [
     ['a denied call, though agy reports success', agyRun({ steps: agyStep(2, { error: AGY_DENIED }), result: { response: '', denied_actions: [{ action: 'mcp', display_name: 'McpTool' }] } }),
-      /^agy denied the Linear whoami call\. .*permissions\.deny/],
-    ['a failed call', agyRun({ steps: agyStep(2, { error: { type: 'TOOL_ERROR', message: 'unauthorized' } }) }), /^agy's Linear whoami call failed \(unauthorized\)\. .*mcp_config\.json/],
-    ['a result with no Linear user', agyRun({ steps: agyStep(2, { output: '{"ok":true}' }) }), /^agy's Linear whoami call failed/],
-    ['a stray tool', agyRun({ steps: agyStep(2, { tool: 'save_issue' }) }), /^agy called a tool other than Linear whoami \(linear\/save_issue\)\.$/],
-    ['another server', agyRun({ steps: agyStep(2, { server: 'other' }) }), /^agy called a tool other than Linear whoami \(other\/whoami\)\.$/],
+      /^agy denied the Linear GetCurrentUser call\. .*permissions\.deny/],
+    ['a failed call', agyRun({ steps: agyStep(2, { error: { type: 'TOOL_ERROR', message: 'unauthorized' } }) }), /^agy's Linear GetCurrentUser call failed \(unauthorized\)\. .*mcp_config\.json/],
+    ['a result with no Linear user', agyRun({ steps: agyStep(2, { output: '{"ok":true}' }) }), /^agy's Linear GetCurrentUser call failed/],
+    ['a YAML result with empty user id', agyRun({ steps: agyStep(2, { output: 'user:\n id: ""\n name: Person' }) }), /^agy's Linear GetCurrentUser call failed/],
+    ['a YAML result with id only in a nested block', agyRun({ steps: agyStep(2, { output: 'user:\n name: Person\n organization:\n  id: org-id' }) }), /^agy's Linear GetCurrentUser call failed/],
+    ['a stray tool', agyRun({ steps: agyStep(2, { tool: 'UpdateIssue' }) }), /^agy called a tool other than Linear GetCurrentUser \(linear\/UpdateIssue\)\.$/],
+    ['another server', agyRun({ steps: agyStep(2, { server: 'other' }) }), /^agy called a tool other than Linear GetCurrentUser \(other\/GetCurrentUser\)\.$/],
     ['a built-in tool', agyRun({ steps: [{ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command' } } }] }),
-      /other than Linear whoami \(run_command\)/],
-    ['fabricated success', agyRun({ steps: [] }), /^agy reported done without calling Linear whoami\.$/],
+      /other than Linear GetCurrentUser \(run_command\)/],
+    ['fabricated success', agyRun({ steps: [] }), /^agy reported done without calling Linear GetCurrentUser\.$/],
     ['a signed-out agy', AGY_SIGNED_OUT, /^agy is signed out\. Run agy and sign in/],
     ['another ERROR result', agyRun({ result: { status: 'ERROR', error: 'model not found' } }), /^agy failed: model not found$/],
     ['malformed output', '{"event":', /^malformed output from agy\.$/],
@@ -530,7 +551,7 @@ test('Antigravity verification accepts only a whoami on its Linear server that a
 
 const AGY_ORCA = 'orca (antigravity): for unattended runs, set Antigravity\'s permission choice in Orca\'s Settings to Auto or Full access. Setup can\'t read that setting, so check it yourself.';
 
-test('Antigravity gets the Factory skills, a report of the supporting skills it can\'t see, the Orca line, and a restricted whoami run', async () => {
+test('Antigravity gets the Factory skills, a report of the supporting skills it can\'t see, the Orca line, and a restricted GetCurrentUser run', async () => {
   const mac = machine({ agents: ['antigravity'], installed: ['agy'] });
   assert.equal(await mac.run(), 0, mac.m.output.join('\n'));
   assert.deepEqual(changes(mac.m.calls), ['npx --yes skills add Someone/factory -g -y --skill * -a antigravity-cli']);
@@ -539,9 +560,9 @@ test('Antigravity gets the Factory skills, a report of the supporting skills it 
   const run = mac.m.calls.find((call) => call.startsWith('agy -p Call'))!;
   assert.match(run, /--output-format stream-json --print-timeout 3m --settings /);
   assert.deepEqual(JSON.parse(run.slice(run.indexOf('--settings ') + 11)),
-    { agentMode: '', toolPermission: 'request-review', permissions: { allow: ['mcp(linear/whoami)'], deny: ['command(*)', 'write_file(*)'] } });
+    { agentMode: '', toolPermission: 'request-review', permissions: { allow: ['mcp(linear/GetCurrentUser)'], deny: ['command(*)', 'write_file(*)'] } });
   assert.ok(!mac.m.calls.some((call) => /^codex (exec|mcp|app-server)/.test(call)), 'never treats Antigravity as Codex');
-  assert.equal(mac.m.output.at(-1), 'antigravity: verified. Linear whoami answered and every Factory skill is discoverable.');
+  assert.equal(mac.m.output.at(-1), 'antigravity: verified. Linear GetCurrentUser answered and every Factory skill is discoverable.');
 });
 
 test('Antigravity\'s supporting skills are reported missing only when agy can\'t see them, and the Orca line is for Antigravity only', async () => {
