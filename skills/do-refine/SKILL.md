@@ -104,14 +104,16 @@ Slicing turns settled build work into implementation issues, one PR each. Slice 
 
 The user names an idea or a map (by URL or name), and maybe a ticket. Pick the mode from the map's state, top row first, and tell the user which you picked. If the user asks for a mode outright ("slice this map"), use that.
 
-An open [chart ticket](maps.md#chart-ticket) on a map that's no longer a stub is leftover: close it as done with a comment linking the map, then pick the mode as usual.
+An open [chart ticket](maps.md#chart-ticket) on a map that's no longer a stub is leftover: close it as done with a comment linking the map, then pick the mode as usual. An open [slice ticket](maps.md#slice-ticket) whose build work is already sliced is leftover too: close it as done with a comment linking the map, then pick the mode as usual.
 
-| Map state                                                                | Mode                                           |
-| ------------------------------------------------------------------------ | ---------------------------------------------- |
-| No map yet, or a stub map from triage (even when a ticket is named)      | [Chart a map](#chart-a-map)                    |
-| The user named a decision ticket, or the frontier has one                | [Resolve a decision](#resolve-a-decision)      |
-| Nothing on the frontier, but settled build work isn't sliced             | [Slice a map](#slice-a-map)                    |
-| No open decision tickets, **Not yet specified** empty, everything sliced | Report the map as refined; [Wrap up](#wrap-up) |
+| Map state                                                                                               | Mode                                           |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| No map yet, or a stub map from triage (even when a ticket is named)                                     | [Chart a map](#chart-a-map)                    |
+| The user named a [slice ticket](maps.md#slice-ticket)                                                   | [Slice a map](#slice-a-map)                    |
+| The user named a decision ticket, or the frontier has one (other than a slice ticket)                   | [Resolve a decision](#resolve-a-decision)      |
+| Nothing else on the frontier, and settled build work not covered by a claimed slice ticket isn't sliced | [Slice a map](#slice-a-map)                    |
+| Only work covered by another session's claimed ticket remains                                           | Report it in progress; [Wrap up](#wrap-up)     |
+| No open decision tickets, **Not yet specified** empty, everything sliced                                | Report the map as refined; [Wrap up](#wrap-up) |
 
 ### Chart a map
 
@@ -123,7 +125,7 @@ When a stub map holds a [chart ticket](maps.md#chart-ticket), [claim](#blocking-
 
    Given a stub map from triage, chart that project instead of making a new one. Keep its summary and links, confirm or rewrite its draft Destination, and turn its **Not yet specified** captures and any issues triage moved into it into decision tickets, implementation issues or fog. When you rewrite a captured issue, keep its original words at the bottom of the body under `## Origin`.
 
-4. **Ticket what you can.** Create the decision tickets you can state now, flat in the project and in the ready status. Then, in a second pass, wire `blocks` / `blockedBy` and write any cross-references with the real ids. Wiring sorts tickets into the frontier and the blocked. Everything else stays fog. Build work that's already settled can be sliced now.
+4. **Ticket what you can.** Create the decision tickets you can state now, flat in the project and in the ready status. Then, in a second pass, wire `blocks` / `blockedBy` and write any cross-references with the real ids. Wiring sorts tickets into the frontier and the blocked. Everything else stays fog. Build work that's already settled can be sliced now, or left in **Not yet specified** with a [slice ticket](maps.md#slice-ticket).
 5. **Start the research.** For each `wayfinder:research` ticket you created, start a subagent that calls the Skill tool with "research" and resolves it in parallel, per the [research row](#ticket-types) above.
 6. **Close the chart ticket**, if the map has one: post a short **Decision resolved** comment per **Comment shape** linking the charted map, and set the ticket to the done status. It gets no line in **Decisions so far**.
 7. **Stop.** Charting is a whole session. It resolves nothing by hand.
@@ -131,13 +133,13 @@ When a stub map holds a [chart ticket](maps.md#chart-ticket), [claim](#blocking-
 ### Resolve a decision
 
 1. **Load the map:** the project summary and description, not every ticket.
-2. **Choose and claim.** Take the ticket the user named, or else the first one on the frontier. Claim it before doing anything else. If it's the first claim on the map, set the project to a started status.
+2. **Choose and claim.** Take the ticket the user named, or else the first decision ticket on the frontier (skipping any slice ticket). Claim it before doing anything else. If it's the first claim on the map, set the project to a started status.
 3. **Resolve it** the way its `wayfinder:` label says (see [Ticket types](#ticket-types)). Fetch other tickets' full bodies and resolutions only when you need them. Call the skills that **Notes** names; when unsure, call "grilling".
 4. **Record it.** Post the answer as the **Decision resolved** comment per **Comment shape**, set the ticket to the done status, and patch one gist line into **Decisions so far**.
 5. **Follow through.**
    - Add any new decision tickets the answer surfaced (create, then wire).
    - Turn fog that's now clear into tickets, and remove it from **Not yet specified**.
-   - If the answer settles build work, offer to slice it now. If the user declines, leave it in **Not yet specified**, marked ready to slice.
+   - If the answer settles build work, offer to slice it now. If the user declines, leave it in **Not yet specified**, marked ready to slice, and create a [slice ticket](maps.md#slice-ticket) for it (or update an open, unclaimed slice ticket on the map to include it).
    - If the answer shows a ticket (this one or another) is past the destination, rule it [out of scope](#out-of-scope) instead of resolving it.
    - If the answer makes other tickets wrong, edit them, or cancel them with a one-line comment. Never delete issues.
    - If the answer makes the map's **Notes** wrong, patch them. If it changes the **Destination**, propose the edit and wait for a yes, since the Destination fixes scope.
@@ -145,13 +147,21 @@ When a stub map holds a [chart ticket](maps.md#chart-ticket), [claim](#blocking-
 
 ### Slice a map
 
+When the session starts from an unclaimed [slice ticket](maps.md#slice-ticket) — or the map holds an open, unclaimed one for the settled build work being sliced — [claim](#blocking-and-the-frontier) it before any other work. If it's the first claim on the map, set the project to a started status. Like a chart ticket, it's a decision ticket in shape only: don't resolve it as a decision, and don't record it in **Decisions so far**. Skip work covered by a slice ticket another session has claimed, and report it in progress if nothing else is available.
+
 1. Load the map and its open issues: which decision tickets are still open, and which implementation issues exist.
-2. Find settled build work: patches in **Not yet specified**, and gaps on the way to the Destination, whose decisions are all closed and that no implementation issue covers yet.
+2. Find settled build work: patches in **Not yet specified**, and gaps on the way to the Destination, whose decisions are all closed and that no implementation issue or other session's claimed slice ticket covers yet (starting with what this session's slice ticket names, if it claimed one, and skipping work covered by another session's claimed slice ticket even when expanding beyond a named ticket).
 3. Run [Slicing](#slicing) on it.
+4. **Close or release the slice ticket**, if this session claimed one, before wrapping up:
+   - If all of the slice ticket's build work is sliced, close it: post a short **Decision resolved** comment per **Comment shape** linking the map and the created implementation issues, and set the ticket to the done status. It gets no line in **Decisions so far**.
+   - If only part of it was sliced, narrow the slice ticket to the remaining unsliced work and release it (ready status, no assignee), or close it for the issues created and create a ready, unassigned [slice ticket](maps.md#slice-ticket) for the remainder.
+   - If no implementation issues were written (for example, slicing stopped before publishing), release the slice ticket unchanged (ready status, no assignee).
 
 ### Wrap up
 
 When the destination is reached and no open issues remain, set the map to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
+
+If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays unsliced, settle that claim first: release it unchanged (ready status, no assignee) when no implementation issues were written, or — when only part was sliced — narrow it to the remaining work and release it (ready status, no assignee), or close it for what was sliced and create a ready, unassigned successor. Then, if any remaining settled build work is unsliced and isn't covered by an open, unclaimed slice ticket or another session's claimed slice ticket, create a ready, unassigned [slice ticket](maps.md#slice-ticket) (or update an open, unclaimed one on the map to include it) so every next step the wrap-up names has an unclaimed ticket to delegate.
 
 End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
 
@@ -159,12 +169,12 @@ End every session with a short wrap-up report per **Comment shape**, as plain Ma
 2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished, and who acts on it.
 3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, naming issues by id with no links inside the lines:
    - **Dispatch now:** each unblocked, ready implementation issue on the map to delegate to an agent in the tracker, with no command or level tag. Compare the issues' **Touches:** lines, flag pairs that overlap, and say which to delegate first.
-   - **Refine next:** the next decision ticket on the frontier, with `/do-refine <map URL>` in a fenced `text` block holding only the command, to paste into a fresh session. Name any research tickets still running.
+   - **Refine next:** the next unclaimed ticket to delegate in the tracker — a frontier decision ticket or an open, unclaimed [slice ticket](maps.md#slice-ticket) — by id, with no fenced paste command. Name any research tickets still running.
    - **Waiting on you:** HITL tickets and open questions.
 4. **Changed:** under `✅ **Changed:**`, short bold-led bullets listing what changed (tickets resolved, created or canceled, and issues sliced, by id).
 5. **Links:** close with a bullet list of labeled links, one per line: the map and every ticket named (`[<ID>: <title>](<URL>)`).
 
-Only commands the user pastes get a fenced block.
+Every next step under **What you can do next** has a ticket to delegate in the tracker; don't emit a fenced `/do-refine` command.
 
 The verdict is ✅ **Good to close** only when nothing this session started is unfinished; always write the emoji in front of the bold lead, so the verdict is easy to spot. Any of these makes it ❌ **Not yet**:
 

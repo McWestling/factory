@@ -72,6 +72,10 @@ _Avoid_: refine launch, decision launch
 The local process on a machine that claims jobs from Cloud Inbox through its restricted machine-facing API and launches them in Orca. It also serves the reports folder on localhost. It holds no Linear credentials. Lives in `packages/hopper/runner/`.
 _Avoid_: daemon, local client
 
+**Slice ticket**:
+A `wayfinder:grilling` ticket `do-refine` creates in a map when a session leaves settled build work unsliced, titled `Slice <what>`. Delegating it starts a slice session that claims and closes it. Shape: `skills/do-refine/maps.md`.
+_Avoid_: slicing ticket
+
 **Stage**:
 Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement or fix, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️, 🔍 and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` also sets 🔍 when it starts the reviewer, and `do-closeout` and `do-refine` set ✅ on a **Good to close** verdict.
 _Avoid_: phase, step
