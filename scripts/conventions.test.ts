@@ -567,7 +567,11 @@ test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next dele
 
   const sliceSection = maps.slice(slicePos, implPos);
   assert.match(sliceSection, /\*\*Title:\*\*\s*`Slice <what>`/, 'Slice ticket must specify title `Slice <what>`');
-  assert.match(sliceSection, /\*\*Labels:\*\*[^\n]*`wayfinder:grilling`/, 'Slice ticket must carry wayfinder:grilling');
+  assert.match(
+    sliceSection,
+    /\*\*Labels:\*\*[^\n]*`wayfinder:grilling`[^\n]*\*\*Labels\*\*[^\n]*product issue/i,
+    'Slice ticket must carry wayfinder:grilling plus the shared Labels product-issue labels',
+  );
   assert.match(sliceSection, /\*\*Status:\*\*[^\n]*ready status[^\n]*no assignee[^\n]*flat in the map/i, 'Slice ticket must use ready status, no assignee, flat in the map');
   const sliceBody = sliceSection.match(/```markdown\n([\s\S]*?)```/)?.[1] ?? '';
   assert.ok(sliceBody, 'Slice ticket must include a markdown body template');
@@ -575,32 +579,40 @@ test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next dele
   assert.match(sliceBody, /^\s*## Question$/m, 'Slice ticket body must include a ## Question heading');
   assert.match(sliceBody.split(/^\s*## Question$/m)[1] ?? '', /settled build work/i, 'Slice ticket ## Question must name the settled build work to slice');
 
-  // Choosing a mode routes named slice tickets to Slice a map before Resolve a decision.
+  // Choosing a mode routes named slice tickets to Slice a map before Resolve a decision,
+  // excludes work covered by claimed slice tickets, and reports in progress when only claimed work remains.
   const choosingMode = skill.match(/^## Choosing a mode\n([\s\S]*?)\n### Chart a map$/m)?.[1] ?? '';
   assert.ok(choosingMode, 'do-refine must have Choosing a mode before Chart a map');
   assert.match(choosingMode, /\[slice ticket\]\(maps\.md#slice-ticket\)/, 'Choosing a mode must reference the slice ticket');
   const sliceModeRow = choosingMode.indexOf('[Slice a map](#slice-a-map)');
   const resolveModeRow = choosingMode.indexOf('[Resolve a decision](#resolve-a-decision)');
   assert.ok(sliceModeRow >= 0 && resolveModeRow > sliceModeRow, 'Choosing a mode must match a named slice ticket before Resolve a decision');
+  assert.match(choosingMode, /not covered by a claimed slice ticket/i, 'Choosing a mode must exclude work covered by a claimed slice ticket from entering Slice a map');
+  assert.match(choosingMode, /another session's claimed ticket[\s\S]*Report it in progress/i, 'Choosing a mode must report work in progress when only claimed work remains');
 
   // Resolve a decision leaves a slice ticket when settled build work isn't sliced now.
   const resolveSection = skill.match(/^### Resolve a decision\n([\s\S]*?)\n### Slice a map$/m)?.[1] ?? '';
   assert.match(resolveSection, /\[slice ticket\]\(maps\.md#slice-ticket\)/, 'Resolve a decision must create a slice ticket when settled build work is left unsliced');
 
-  // Slice a map claims and closes a slice ticket like a chart ticket.
+  // Slice a map claims and closes/releases a slice ticket, sets started status on first claim, and skips other sessions' claims.
   const sliceMapSection = skill.match(/^### Slice a map\n([\s\S]*?)\n### Wrap up$/m)?.[1] ?? '';
   assert.match(sliceMapSection, /\[slice ticket\]\(maps\.md#slice-ticket\)[\s\S]*\[claim\]\(#blocking-and-the-frontier\)/, 'Slice a map must claim the slice ticket before other work');
-  assert.match(sliceMapSection, /Close the slice ticket[\s\S]*Decision resolved[\s\S]*done status/i, 'Slice a map must close the slice ticket once implementation issues are written');
+  assert.match(sliceMapSection, /first claim on the map, set the project to a started status/i, 'Slice a map must move the project to a started status on first claim');
+  assert.match(sliceMapSection, /other session's claimed slice ticket/i, 'Slice a map must skip work covered by another session’s claimed slice ticket');
+  assert.match(sliceMapSection, /Close or release the slice ticket[\s\S]*Decision resolved[\s\S]*done status/i, 'Slice a map must close the slice ticket once all its implementation issues are written');
+  assert.match(sliceMapSection, /narrow the slice ticket[\s\S]*ready status, no assignee[\s\S]*ready, unassigned \[slice ticket\]/i, 'Slice a map must handle partial slicing by narrowing/releasing or creating a ready successor');
   assert.match(sliceMapSection, /no line in \*\*Decisions so far\*\*/i, 'Slice a map must keep closed slice tickets out of Decisions so far');
 
-  // Wrap up creates a slice ticket for any unsliced settled build work, and Refine next names a ticket with no fenced /do-refine command.
+  // Wrap up ensures unsliced settled build work has an unclaimed slice ticket, releases partial claims,
+  // and Refine next names an unclaimed ticket with no fenced /do-refine command.
   const wrapUp = skill.match(/^### Wrap up\n([\s\S]*)$/m)?.[1] ?? '';
   assert.ok(wrapUp, 'do-refine must have a Wrap up section');
-  assert.match(wrapUp, /settled build work[\s\S]*\[slice ticket\]\(maps\.md#slice-ticket\)/i, 'Wrap up must ensure unsliced settled build work has a slice ticket');
+  assert.match(wrapUp, /settled build work[\s\S]*unclaimed slice ticket[\s\S]*other session's claimed slice ticket[\s\S]*\[slice ticket\]\(maps\.md#slice-ticket\)/i, 'Wrap up must ensure unsliced settled build work has an unclaimed slice ticket without duplicating another session’s claim');
+  assert.match(wrapUp, /partly unsliced[\s\S]*release it[\s\S]*ready, unassigned successor/i, 'Wrap up must release or replace a partially sliced claimed ticket');
   const refineNext = wrapUp.match(/^\s*- \*\*Refine next:\*\*[^\n]+/m)?.[0] ?? '';
   assert.ok(refineNext, 'Wrap up must have a Refine next bullet');
-  assert.match(refineNext, /delegate/i, 'Refine next must name the ticket to delegate');
-  assert.match(refineNext, /frontier decision ticket[\s\S]*slice ticket|slice ticket[\s\S]*frontier decision ticket/i, 'Refine next must cover both frontier decision tickets and slice tickets');
+  assert.match(refineNext, /unclaimed ticket to delegate/i, 'Refine next must name an unclaimed ticket to delegate');
+  assert.match(refineNext, /frontier decision ticket[\s\S]*open, unclaimed \[slice ticket\]/i, 'Refine next must cover both frontier decision tickets and open, unclaimed slice tickets');
   assert.doesNotMatch(refineNext, /\/do-refine/, 'Refine next must not include a /do-refine paste command');
   assert.doesNotMatch(wrapUp, /```text[\s\S]*\/do-refine|in a fenced `text` block/, 'Wrap up must not instruct emitting a fenced /do-refine command');
 });
