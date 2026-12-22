@@ -26,7 +26,7 @@ Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `do
 
 **Loose muses.** A Backlog issue with no project and no triage comment skipped this process, bugs included. List them, warn the user, and ask which go back to Triage. Move only the ones picked, post the **Back to Triage** comment per **Comment shape** on each (reason: a loose muse found during triage review), and add them to the queue.
 
-**Parent links.** Issues are flat per **Team**. Sweep for parent links only when the user asks. `list_issues` has no has-parent filter: list the team's issues in each open status per **Issue statuses**, through every page, requesting the `id`, `title` and `parentId` fields, and keep the ones with a `parentId`. If any turn up, list them with their parents and ask whether to clear all of them, pick which, or leave them. Clear only the ones the user picks (`parentId: null`).
+**Parent links.** Issues are flat per **Team**. Sweep for parent links only when the user asks. Use `ListIssues` on the team's open issues with `filter: { parentIssue: { $is: true } }`, through every page, selecting `identifier`, `title` and `parentIssue`. If any turn up, list them with their parents and ask whether to clear all of them, pick which, or leave them. Clear only the ones the user picks (`UpdateIssue` with `parent: null`).
 
 ## 2. Survey
 

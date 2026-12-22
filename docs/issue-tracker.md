@@ -7,8 +7,8 @@ The skills hold the procedure. This file holds only the values they look up, und
 ## Tracker
 
 - **Tool:** Linear, workspace **McWestling**.
-- **Access:** Linear MCP only.
-- **Tools:** `mcp__linear__whoami`, `mcp__linear__get_workspace`, `mcp__linear__list_teams`, `mcp__linear__list_issue_statuses`, `mcp__linear__list_issue_labels`, `mcp__linear__save_issue_label`, `mcp__linear__list_initiatives`, `mcp__linear__list_custom_views`, `mcp__linear__list_documents`, `mcp__linear__get_document`, `mcp__linear__save_document`, `mcp__linear__list_issues`, `mcp__linear__get_issue`, `mcp__linear__list_comments`, `mcp__linear__save_issue`, `mcp__linear__save_comment`, `mcp__linear__list_projects`, `mcp__linear__get_project`, `mcp__linear__save_project`, and `mcp__linear__save_initiative`. Load these tools by exact name; do not search the tool catalog by keyword.
+- **Access:** Linear MCP only. It is unavailable only if `GetCurrentUser` fails.
+- **Tools:** `GetCurrentUser`, `DescribeEntityTypes`, `RetrieveEntities`, `SearchEntities`, `ListTeams`, `ListIssueLabels`, `CreateIssueLabel`, `ListInitiativesInView`, `UpdateInitiative`, `ListIssueViews`, `ListProjectViews`, `ListDocuments`, `CreateDocument`, `UpdateDocument`, `ListIssues`, `CreateIssue`, `UpdateIssue`, `PostComment`, `ListProjects`, `CreateProject`, and `UpdateProject`. Prefix each with your agent's Linear MCP server prefix (for example `mcp__linear__` in Codex or `mcp__claude_ai_Linear__` in Claude Code) and load by exact name; do not search the tool catalog by keyword.
 
 ## Team
 
@@ -87,7 +87,7 @@ The label records where the work was dispatched from, not where the session runs
 
 ## Views
 
-The factory expects the shared Factory views below and one work view per active product on the `DO` team. Keep them, and find them by exact name with `list_custom_views`.
+The factory expects the shared Factory views below and one work view per active product on the `DO` team. Keep them, and find them by exact name with `ListIssueViews` and `ListProjectViews`.
 
 | View                  | Kind     | Filters                                                                                                                                       |
 | --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,5 +132,5 @@ Datelines in use (first line of a Linear comment, `YYYY-MM-DD — <summary>`, ex
 ## Pull requests
 
 - **Title:** a plain imperative subject ending with the issue id in parentheses, like `Fix the login redirect bug (DO-<number>)`.
-- **Branch:** the issue's Linear branch name (`gitBranchName` from `get_issue`), or the branch the host already made for the issue when its name contains the issue id. Linear builds the prefix for whoever asks, and the prefix shows whether a delegated agent or a person did the work, so keep the host's branch rather than renaming it. Never invent or prefix one yourself.
+- **Branch:** the issue's Linear branch name (`gitBranchName` from `RetrieveEntities`), or the branch the host already made for the issue when its name contains the issue id. Linear builds the prefix for whoever asks, and the prefix shows whether a delegated agent or a person did the work, so keep the host's branch rather than renaming it. Never invent or prefix one yourself.
 - **Review:** each repo's `AGENTS.md` holds its own review rule: whether it has a PR autopilot, and who marks PRs ready and merges.

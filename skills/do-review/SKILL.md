@@ -14,7 +14,7 @@ This skill is one of the factory's `do-` skills and expects its siblings to be i
 
 Workspace values (statuses, comment shape, PR rules) live in the **tracker doc**: the file `AGENTS.md` names, or `docs/issue-tracker.md`. A doc in another repo is read from that repo's checkout, found through `orca repo list --json`. Read it once, before you touch the tracker; "per X" cites a heading in it. Repo commands (typecheck, tests, the full check or preflight) live in the repo's `AGENTS.md` and the docs it links.
 
-Reach the tracker only through the doc's **Tracker** access, and probe it once with `whoami` or its equivalent before the first tracker call. If the probe fails, carry on without the tracker: the brief comes from the PR body, work that would have been filed is listed under **Follow-ups** as not filed, and the report goes on the PR and in the session and says the issue comment wasn't posted.
+Reach the tracker only through the doc's **Tracker** access, and probe it once with `GetCurrentUser` or its equivalent before the first tracker call. If the probe fails, carry on without the tracker: the brief comes from the PR body, work that would have been filed is listed under **Follow-ups** as not filed, and the report goes on the PR and in the session and says the issue comment wasn't posted.
 
 ## Default reviewer
 

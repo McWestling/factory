@@ -16,7 +16,7 @@ Repo commands (typecheck, tests, the full check or preflight, how to run the app
 
 If a value or command you need is missing, ask the user, use their answer, then offer to add it to the tracker doc or `AGENTS.md`, or to run `do-repo-setup`.
 
-Reach the tracker only through the doc's **Tracker** access. Probe it once before you touch the tracker: call `whoami`, or the tracker's equivalent. The access is unavailable only if that call fails; a tool list that seems to lack the tracker doesn't count, since hosts truncate and defer their tool lists. If the probe fails or the access is unauthorized, stop and say so; don't fall back to a browser, desktop app or raw API.
+Reach the tracker only through the doc's **Tracker** access. Probe it once before you touch the tracker: call `GetCurrentUser`, or the tracker's equivalent. The access is unavailable only if that call fails; a tool list that seems to lack the tracker doesn't count, since hosts truncate and defer their tool lists. If the probe fails or the access is unauthorized, stop and say so; don't fall back to a browser, desktop app or raw API.
 
 ## Delegated runs
 
