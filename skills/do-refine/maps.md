@@ -84,6 +84,23 @@ Every stub map holds one **chart ticket**: a decision ticket whose job is to get
   What is this map's Destination, and which decisions and build work lie on the way to it?
   ```
 
+### Slice ticket
+
+When a `do-refine` session ends with settled build work left unsliced, it creates a **slice ticket**: a decision ticket whose job is to get that build work sliced, so delegating it in the tracker starts a `do-refine` session on the map, which claims and closes it (see [Slice a map](SKILL.md#slice-a-map)).
+
+- **Title:** `Slice <what>`.
+- **Labels:** `wayfinder:grilling` plus the labels **Labels** puts on every product issue.
+- **Status:** the ready status, no assignee, flat in the map's project.
+- **Body:**
+
+  ```markdown
+  Delegate this ticket to Hopper to slice [<map name>](<map URL>) with `do-refine`.
+
+  ## Question
+
+  Which implementation issues deliver <the settled build work to slice>, and what blocks each?
+  ```
+
 ### Implementation issues
 
 An implementation issue is one PR of build work. It carries no `wayfinder:` label, follows [brief-template.md](brief-template.md), and passes [dispatch-gates.md](dispatch-gates.md) before anyone dispatches it. A refine session writes implementation issues but never works one.
