@@ -168,7 +168,7 @@ test('Factory skills and tracker docs agree on the PR Evidence screenshot contra
   const review = read('skills/do-review/SKILL.md');
   assert.match(review, /Evidence comment/i, 'do-review must read and refresh Evidence comments');
   assert.match(review, /missing or stale/i, 'do-review must allow same-head refresh for missing or stale screenshots');
-  assert.match(review, /except to resolve an accepted Evidence finding/i, 'do-review must exempt accepted Evidence findings from the no-visible-change rule');
+  assert.match(review, /except to resolve an accepted screenshot Evidence finding/i, 'do-review must exempt accepted screenshot Evidence findings from the no-visible-change rule');
   assert.match(review, /no ticket[\s\S]*--issue/i, 'do-review must define a no-ticket fallback for upload.ts');
   assert.match(review, /never edit|don't edit/i, 'do-review must forbid editing older Evidence comments');
 
@@ -673,6 +673,10 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(review, /Design review:[\s\S]*Design review not run:/, 'do-review SKILL.md must pass the design-review line in the reviewer brief');
   assert.match(review, /#8-verify-and-push|step 8/, 'do-review SKILL.md must point at updated do-implement verify-and-push step');
   assert.match(review, /#9-open-the-draft-pr/, 'do-review SKILL.md must point at updated do-implement open-the-draft-pr step');
+  const reviewStep5 = review.match(/^5\. \*\*Verify and push\*\*[^\n]+/m)?.[0] ?? '';
+  assert.doesNotMatch(reviewStep5, /\ban(?: accepted)? Evidence finding\b/i, 'do-review step 5 must scope screenshot refreshes to screenshot Evidence findings, not generic Evidence findings');
+  assert.match(reviewStep5, /accepted a screenshot Evidence finding[\s\S]*accepted screenshot Evidence finding/i, 'do-review step 5 must narrow both screenshot refresh triggers to screenshot Evidence findings');
+  assert.match(reviewStep5, /Design review:[\s\S]*Design review not run:[\s\S]*current pushed head[\s\S]*without refreshing screenshots or repeating a completed critique/i, 'do-review step 5 must allow fixing a missing design-review line on the same head without refreshing screenshots or repeating a completed critique');
 
   const readme = read('README.md');
   assert.match(readme, /`do-implement`[\s\S]*one design review on UI changes/i, 'README.md must describe do-implement running one design review on UI changes');
