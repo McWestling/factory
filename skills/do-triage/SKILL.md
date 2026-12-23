@@ -105,7 +105,7 @@ When the queue is empty, or the user stops, list Triage again to confirm what's 
 Group **What you can do next** by action per **Comment shape**, opening each bullet with the first action and naming issues, maps and views in prose without inline links (all links go in the closing link list):
 
 - **Dispatch now:** list unblocked, ready implementation issues by id to delegate in the tracker, opening with the first issue to delegate and continuing in do-order, with no command or level tag. Compare **Touches:** lines and note any overlap after the order.
-- **Chart next:** open with the first chart ticket id to delegate in the tracker and continue in do-order, naming each stub map after its ticket. To chart one by hand instead, give its own fenced `text` block holding only `/do-refine <map URL>`, to paste into a fresh session.
+- **Chart next:** open with the first chart ticket id to delegate in the tracker and continue in do-order, naming each stub map after its ticket. Don't emit a fenced `/do-refine` command.
 - **Waiting on you:** skipped items and open questions to act on next.
 - **Where to see it:** include only when the reader needs a view per **Views** to open next or an item won't show in any view; find views by exact name.
 

@@ -621,6 +621,24 @@ test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next dele
   assert.doesNotMatch(wrapUp, /```text[\s\S]*\/do-refine|in a fenced `text` block/, 'Wrap up must not instruct emitting a fenced /do-refine command');
 });
 
+test('do-triage and do-closeout next steps delegate tickets in the tracker with no fenced /do-refine command', () => {
+  const pasteInstruction = /```text|fenced `text` block|\/do-refine <map URL>/i;
+
+  const nextSteps = read('skills/do-triage/SKILL.md').match(/^## 6\. What you can do next\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  const chartNext = nextSteps.match(/^- \*\*Chart next:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(chartNext, /first chart ticket id to delegate in the tracker[\s\S]*do-order[\s\S]*stub map after its ticket/i, 'do-triage Chart next must delegate chart tickets in the tracker, in do-order');
+  assert.match(chartNext, /don't emit a fenced `\/do-refine` command/i, 'do-triage Chart next must forbid a fenced /do-refine command');
+  assert.doesNotMatch(nextSteps, pasteInstruction, 'do-triage must not instruct emitting a fenced /do-refine command');
+
+  const nextTicket = read('skills/do-closeout/SKILL.md').match(/^## 7\. Suggested next ticket\n([\s\S]*)$/m)?.[1] ?? '';
+  for (const kind of ['Implementation issue', 'Decision ticket']) {
+    const bullet = nextTicket.split('\n').find((line) => line.startsWith(`- **${kind}`)) ?? '';
+    assert.match(bullet, /delegate it [^\n]*in the tracker/i, `do-closeout ${kind} must be delegated in the tracker`);
+  }
+  assert.match(nextTicket, /`wayfinder:` label[^\n]*no fenced `\/do-refine` command, paste block, repo or level/i, 'do-closeout decision tickets must carry no fenced /do-refine command, paste block, repo or level');
+  assert.doesNotMatch(nextTicket, pasteInstruction, 'do-closeout must not instruct emitting a fenced /do-refine command');
+});
+
 test('Factory skills, PR template, README, and public page agree on the one-round Impeccable design review contract', () => {
   const implement = read('skills/do-implement/SKILL.md');
   const seeItWorkPos = implement.indexOf('## 5. See it work');

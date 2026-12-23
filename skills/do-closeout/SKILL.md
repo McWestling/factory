@@ -133,6 +133,4 @@ Pick one ticket, read-only; change nothing in the tracker:
 Add `👉 **Next ticket:**` inside the end-of-session report per **Comment shape**, opening with the action and naming the ticket by id in prose, and placing `[<ID>: <title>](<URL>)` first in the closing link list (before at most one context link, such as the PR):
 
 - **Implementation issue:** one line telling the user to delegate it to an agent in the tracker, with no command, repo or level.
-- **Decision ticket** (a `wayfinder:` label): one line telling the user to start a fresh session in the home repo's checkout instead of continuing this thread, then `/do-refine <map URL>` in a fenced `text` block, using the map URL the tracker returns.
-
-The fenced block holds only the command; any explanation goes outside it. It is the one copyable block in the reply.
+- **Decision ticket** (a `wayfinder:` label): one line telling the user to delegate it to an agent in the tracker, with no fenced `/do-refine` command, paste block, repo or level.
