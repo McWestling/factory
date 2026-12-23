@@ -3,7 +3,7 @@ name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
-updated: 2026-12-16
+updated: 2026-12-22
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
@@ -124,7 +124,7 @@ As soon as a change is merged, an agent starts cleaning up. It checks what we de
 
 Each product has a set of tests and other checks we expect a change to pass. Verifier, the piece of the Factory that runs them, does so while the agent works. Before the agent can open a pull request, it has to show that they passed.
 
-In a product set up for it, Verifier also checks the screens a change touches with Impeccable's design detector. A real design problem blocks the change the same way a failing test does, whichever agent made it.
+In a product set up for it, Verifier also checks the screens a change touches with Impeccable's design detector. A real design problem blocks the change the same way a failing test does, whichever agent made it. The agent also reviews its own screens with Impeccable and fixes what it finds before opening the pull request.
 
 The checks run again on the pull request. If they fail or the change conflicts with another change, Hopper can send an agent back to fix it. Once they pass, the Factory starts the review by itself. After we merge, Verifier runs the checks once more and files a task if something breaks.
 

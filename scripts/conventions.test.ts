@@ -381,23 +381,23 @@ test('do-deep-dive phone layout script labels tables and rerenders LR/RL diagram
   assert.match(narrowStart.runs[1][1].innerHTML, /graph RL/, 'rotating to wide restores original RL direction');
 });
 
-test('do-implement Step 9, PR autopilot bullet, and Final check agree on stopping when only Autopilot waits on review', () => {
+test('do-implement Step 10, PR autopilot bullet, and Final check agree on stopping when only Autopilot waits on review', () => {
   const implement = read('skills/do-implement/SKILL.md');
   const autopilot = read('packages/verifier/autopilot.mjs');
   assert.ok(autopilot.includes("'waiting on: '"), 'autopilot.mjs must emit waiting on: pending descriptions');
 
-  const step9 = implement.match(/^## 9\. Work the hosted checks\n([\s\S]*?)\n### Final check$/m)?.[1] ?? '';
-  assert.ok(step9, 'do-implement must have Step 9 before Final check');
-  const step9Intro = step9.split('\n- **PR autopilot**')[0] ?? '';
-  const autopilotBullet = step9.match(/^- \*\*PR autopilot\*\*[^\n]+/m)?.[0] ?? '';
-  const noAutopilotBullet = step9.match(/^- \*\*No PR autopilot:\*\*[^\n]+/m)?.[0] ?? '';
+  const step10 = implement.match(/^## 10\. Work the hosted checks\n([\s\S]*?)\n### Final check$/m)?.[1] ?? '';
+  assert.ok(step10, 'do-implement must have Step 10 before Final check');
+  const step10Intro = step10.split('\n- **PR autopilot**')[0] ?? '';
+  const autopilotBullet = step10.match(/^- \*\*PR autopilot\*\*[^\n]+/m)?.[0] ?? '';
+  const noAutopilotBullet = step10.match(/^- \*\*No PR autopilot:\*\*[^\n]+/m)?.[0] ?? '';
   const finalCheck = implement.match(/^### Final check\n([\s\S]*?)\n## After the merge$/m)?.[1] ?? '';
   assert.ok(finalCheck, 'do-implement must have Final check before After the merge');
   const item1 = finalCheck.match(/^1\. \*\*One read\.\*\*[\s\S]*?(?=\n2\. \*\*)/m)?.[0] ?? '';
   const item3 = finalCheck.match(/^3\. \*\*Checks on that head\.\*\*[\s\S]*?(?=\n4\. \*\*)/m)?.[0] ?? '';
   const item6 = finalCheck.match(/^6\. \*\*Report per Comment shape\.\*\*[\s\S]*$/m)?.[0] ?? '';
 
-  for (const [name, text] of [['Step 9 intro', step9Intro], ['PR autopilot bullet', autopilotBullet], ['Final check item 3', item3]]) {
+  for (const [name, text] of [['Step 10 intro', step10Intro], ['PR autopilot bullet', autopilotBullet], ['Final check item 3', item3]]) {
     assert.match(text, /waiting on: review/, `${name} must name the exact Autopilot waiting on: review description`);
     assert.match(text, /`autopilot`[\s\S]*`review`|`review`[\s\S]*`autopilot`/, `${name} must scope the pending exception to autopilot and review`);
   }
@@ -406,7 +406,7 @@ test('do-implement Step 9, PR autopilot bullet, and Final check agree on stoppin
     assert.match(text, /other pending[\s\S]*description/i, `${name} must keep waiting on any other pending autopilot description`);
   }
 
-  for (const [name, text] of [['Step 9', step9], ['Final check item 1', item1]]) {
+  for (const [name, text] of [['Step 10', step10], ['Final check item 1', item1]]) {
     assert.match(text, /commits\/<sha>\/status/, `${name} must give the commits/<sha>/status command for autopilot description`);
     assert.match(text, /statusCheckRollup[\s\S]*description/i, `${name} must note statusCheckRollup omits commit status descriptions`);
   }
@@ -414,14 +414,14 @@ test('do-implement Step 9, PR autopilot bullet, and Final check agree on stoppin
   assert.match(autopilotBullet, /On "ready"/, 'PR autopilot bullet must keep handling ready verdicts');
   assert.match(autopilotBullet, /On "needs a fix"/, 'PR autopilot bullet must keep handling needs-a-fix verdicts');
 
-  for (const [name, text] of [['Step 9', step9], ['Final check item 6', item6]]) {
+  for (const [name, text] of [['Step 10', step10], ['Final check item 6', item6]]) {
     assert.match(text, /watcher[\s\S]*background command|end any[\s\S]*watcher/i, `${name} must require ending any watcher or background command before finishing`);
   }
 
   assert.match(item6, /waiting for (?:its )?review/i, 'Final check report must say the PR is waiting for its review');
 
   // The do-review path and non-Autopilot repos keep their current instructions.
-  assert.match(step9Intro, /When `do-review`'s final check sent you here, stop watching once only its own `review` status, and an `autopilot` status waiting on it, are pending, and go back to the \[final check\]\(#final-check\)\./);
+  assert.match(step10Intro, /When `do-review`'s final check sent you here, stop watching once only its own `review` status, and an `autopilot` status waiting on it, are pending, and go back to the \[final check\]\(#final-check\)\./);
   assert.match(item3, /its own `review` status, and an `autopilot` status waiting on it, may be pending, since the review's report settles them\./);
   assert.match(noAutopilotBullet, /when every check passes, run the \[final check\]\(#final-check\), then stop and report the PR\. The maintainer reviews, marks it ready and merges\./);
 });
@@ -619,4 +619,65 @@ test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next dele
   assert.match(refineNext, /frontier decision ticket[\s\S]*open, unclaimed \[slice ticket\]/i, 'Refine next must cover both frontier decision tickets and open, unclaimed slice tickets');
   assert.doesNotMatch(refineNext, /\/do-refine/, 'Refine next must not include a /do-refine paste command');
   assert.doesNotMatch(wrapUp, /```text[\s\S]*\/do-refine|in a fenced `text` block/, 'Wrap up must not instruct emitting a fenced /do-refine command');
+});
+
+test('Factory skills, PR template, README, and public page agree on the one-round Impeccable design review contract', () => {
+  const implement = read('skills/do-implement/SKILL.md');
+  const seeItWorkPos = implement.indexOf('## 5. See it work');
+  const designReviewPos = implement.indexOf('## 6. Design review');
+  const reviewDiffPos = implement.indexOf('## 7. Review your own diff');
+  assert.ok(
+    seeItWorkPos >= 0 && designReviewPos > seeItWorkPos && reviewDiffPos > designReviewPos,
+    'do-implement must place ## 6. Design review between ## 5. See it work and ## 7. Review your own diff',
+  );
+
+  const step6 = implement.slice(designReviewPos, reviewDiffPos);
+  assert.match(step6, /\.impeccable\/config\.json/, 'Design review must require .impeccable/config.json at repo root');
+  assert.match(step6, /UI files a person can see/i, 'Design review must trigger only when UI files a person can see changed');
+  assert.match(step6, /delegated no-questions mode/i, 'Design review must run critique in delegated no-questions mode');
+  assert.match(step6, /critique once, fix once/i, 'Design review must enforce a one-round limit');
+  assert.match(step6, /never re-critique/i, 'Design review must forbid re-critiquing on this or later pushes');
+  assert.match(step6, /DESIGN\.md[\s\S]*PRODUCT\.md[\s\S]*AGENTS\.md/, 'Design review must decline findings contradicting DESIGN.md, PRODUCT.md, or AGENTS.md');
+  assert.match(step6, /no finding blocks the push/i, 'Design review must state no finding blocks the push');
+  assert.match(step6, /judgment call/i, 'Design review must define judgment calls');
+  assert.match(step6, /Someone in the session[\s\S]*ask before fixing/i, 'Design review must ask live when someone is in the session');
+  assert.match(step6, /Nobody in the session[\s\S]*\*\*Needs you\*\*[\s\S]*numbered choice/i, 'Design review must leave judgment calls unfixed under Needs you as a numbered choice when nobody is in the session');
+  assert.match(step6, /Design review: 24\/40, 14 of 17 findings fixed\./, 'Design review must show the Evidence record line');
+  assert.match(step6, /declined findings[\s\S]*detail comment/i, 'Design review must route declined findings to the issue detail comment');
+  assert.match(step6, /Design review not run: <reason>\./, 'Design review must define the can\'t-run Evidence line');
+  assert.match(step6, /never a stop/i, 'Design review can\'t-run must never stop the run');
+
+  const prTemplate = read('skills/do-implement/pr-template.md');
+  const neverCut = prTemplate.match(/Never cut[^\n]+/)?.[0] ?? '';
+  assert.match(neverCut, /Design review:/, 'pr-template.md never-cut list must include the Design review line');
+  assert.match(neverCut, /Design review not run:/, 'pr-template.md never-cut list must include the Design review not run line');
+
+  const shortForm = prTemplate.match(/^## Short form\n([\s\S]*?)\n## Full form$/m)?.[1] ?? '';
+  const fullEvidence = prTemplate.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  for (const [name, text] of [['Short form', shortForm], ['Full form Evidence', fullEvidence]]) {
+    assert.match(text, /Design review:/, `${name} must include the Design review line`);
+    assert.match(text, /Design review not run:/, `${name} must include the Design review not run line`);
+  }
+
+  const reviewer = read('skills/do-review/reviewer-brief.md');
+  const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(reviewerBrief, /^- \*\*Evidence:\*\*[^\n]*Design review:/m, 'reviewer-brief.md Brief Evidence line must pass any Design review line');
+  const meetsBrief = reviewer.match(/^1\. \*\*Meets the brief\.\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(
+    meetsBrief,
+    /\.impeccable\/config\.json[\s\S]*UI files[\s\S]*Design review:[\s\S]*Design review not run:[\s\S]*finding/i,
+    'reviewer-brief.md Meets the brief must flag missing design review line only for UI changes in repos with .impeccable/config.json',
+  );
+
+  const review = read('skills/do-review/SKILL.md');
+  assert.match(review, /Design review:[\s\S]*Design review not run:/, 'do-review SKILL.md must pass the design-review line in the reviewer brief');
+  assert.match(review, /#8-verify-and-push|step 8/, 'do-review SKILL.md must point at updated do-implement verify-and-push step');
+  assert.match(review, /#9-open-the-draft-pr/, 'do-review SKILL.md must point at updated do-implement open-the-draft-pr step');
+
+  const readme = read('README.md');
+  assert.match(readme, /`do-implement`[\s\S]*one design review on UI changes/i, 'README.md must describe do-implement running one design review on UI changes');
+
+  const publicPage = read('docs/public-page/README.md');
+  const howChecked = publicPage.match(/^## How the work gets checked\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(howChecked, /reviews its own screens with Impeccable[\s\S]*fixes what it finds[\s\S]*before opening the pull request/i, 'public page must describe the agent reviewing its own screens with Impeccable under How the work gets checked');
 });

@@ -29,8 +29,8 @@ Every PR body a factory skill writes follows this template, unless the repo has 
   3. **Questions along the way:** reasoning, down to the question and the choice.
   4. **Merge Danger:** detail in a reason past the main failure.
 
-  Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the Evidence screenshots line (pointer or off-state), the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
-- **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
+  Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the Evidence screenshots line (pointer or off-state), the Evidence design review line (`Design review:` or `Design review not run:`), the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
+- **Detail goes on the issue:** whatever you cut for length (plus test names, file paths, commit hashes, case-by-case results, declined design-review findings, and full reasoning) goes in a detail comment on the tracker issue (opening with `**Reference detail:**`, per **Comment shape**). Link to it in `## Links` when you have the comment URL; on first open, before the comment is posted, the issue link already covers it.
 - **Leave out:** preamble, file lists, review history, follow-up lists, tracker closeout (moving the issue, its completion comment; PR steps still go under **What you need to do**), and private details (people's names, machine names, workspace ids).
 
 ## Pick a form
@@ -82,6 +82,8 @@ Add `👉 **Needs you:**` second if the reviewer must decide or act. Drop `## Li
 **Why <choice>:** <reason behind the one choice a reviewer might question, when there is one.>
 
 ✅ **Checked:** <what you ran or compared, and that it passed.>
+
+<When the repo root has `.impeccable/config.json` and the change touches UI files a person can see, include "Design review: 24/40, 14 of 17 findings fixed." or "Design review not run: <reason>." Omit otherwise.>
 
 ## Merge Danger
 
@@ -154,6 +156,8 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 - ✅ **After:** <what works now, and that the repo's full check passes.>
 
 <When screenshots were posted, include "Screenshots are in the latest Evidence comment." (never rewrite it on a refresh). When screenshots are off or upload is unavailable (for example, no ticket), write one line saying they weren't taken and why. Omit for changes nobody can see; put no images in the PR body.>
+
+<When the repo root has `.impeccable/config.json` and the change touches UI files a person can see, include one line: "Design review: 24/40, 14 of 17 findings fixed." (or "Design review not run: <reason>." when the skill or browser is unavailable). Put declined findings and their reasons in the issue's detail comment. Omit otherwise.>
 
 **Test plan**
 
