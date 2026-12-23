@@ -158,7 +158,7 @@ Post the reports in this order:
 
 1. **PR comment:** post the full report on the PR (`gh pr comment <n> --body-file <path>`), since `gh pr comment` prints the comment's URL. Then post the last round's result on the commit it reviewed, linked to that URL, per [the review status](#the-review-status); if that fails, note it in the full report and update the PR comment (`gh pr comment <n> --edit-last --body-file <path>`).
 2. **Issue detail comment:** when there is a ticket, post the full report as a separate **detail comment** on the issue per **Comment shape** whenever findings, files, commits, or other details were cut from the short comment.
-3. **Short issue comment:** when there is a ticket, post the **Review** comment on the issue per **Comment shape**. Open with the **Review** dateline (`YYYY-MM-DD — Review: <👍 or 👎> <verdict>`, adding `, <N> left to you` when items remain under **Needs you**), followed by `👉 **Needs you:**` when any items remain (using numbered choices with lettered options when the reader must decide) or the next action (such as `👉 **Merge:**`), any risk or follow-up the reader must act on, and a **Checks** line only when a check failed, was skipped, or is still running (or the PR isn't mergeable). Omit lists of what was fixed and passing checks. Close with a bullet list of labeled links per **Comment shape**: act-on links in action order (such as the PR), plus at most one context link (the issue detail comment, or the PR full report when no separate detail comment was posted).
+3. **Short issue comment:** when there is a ticket, post the **Review** comment on the issue per **Comment shape**. Open with the **Review** dateline (`YYYY-MM-DD — Review: <👍 or 👎> <verdict>`, adding `, <N> left to you` when items remain under **Needs you**), followed by `👉 **Needs you:**` when any items remain (using numbered choices with lettered options when the reader must decide) or the next action (such as `👉 **Merge:**`), any risk or follow-up the reader must act on, and a **Checks** line only when a check failed, was skipped, or is still running. Omit lists of what was fixed and passing checks. Close with a bullet list of labeled links per **Comment shape**: act-on links in action order (such as the PR), plus at most one context link (the issue detail comment, or the PR full report when no separate detail comment was posted).
 
 When items remain under **Needs you**:
 
@@ -182,7 +182,7 @@ End the session with a short report per **Comment shape** (omit lists of what wa
 
 👉 **Next:** <next action on PR #<n>, such as merging once ready; omit when Needs you already gives the action>
 
-❌ **Checks:** <failed, skipped or still-running check, or non-mergeable state; omit when checks pass and PR is mergeable>
+❌ **Checks:** <failed, skipped or still-running check; omit when checks pass>
 
 - [PR #<n>](<PR URL>)
 - [Full report](<PR comment URL>)

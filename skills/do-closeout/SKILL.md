@@ -42,7 +42,7 @@ Fetch the issue, its comments, and the PR linked to it or opened from its branch
 1. **Status.** If **Issue statuses** has a closing-out status (merged, closeout not finished), the done status waits for a **Good to close** verdict; [the verdict](#6-verdict) sets it. Otherwise, the issue is in the done status (the tracker's automation may already have set it).
 2. The merged PR is linked on the issue.
 3. The acceptance criteria that the merged change meets are checked off. Read the diff to decide; don't tick a criterion you can't confirm.
-4. A completion comment with a dateline per **Comment shape**: the verdict, any open **Needs you** items, any risk or follow-up the reader must act on, and closing links per **Comment shape** (act-on links in action order, plus at most one context link such as the PR). Omit what landed and empty follow-up lines. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if one is already there.
+4. **Completion comment.** Waits for [the verdict](#6-verdict) so it reflects the final verdict, any open **Needs you** items from steps 3–5, and any **Public page** risk (partial landings post their own comment below instead).
 5. If the issue sits on a map, update the map per [maps.md](../do-refine/maps.md). Set the map to its finished status only when its Destination is reached and no open issues remain; with a closing-out status, that waits for [the verdict](#6-verdict), since this issue is still open until then.
 
 **Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the implementing status, with a comment per **Comment shape** saying what remains to act on.
@@ -86,7 +86,7 @@ A failed, unrun (including declined), non-runnable or unrecorded step stays unde
 
 ## What you may change
 
-- **Fix by yourself:** tracker closeout items only, from [step 2](#2-tracker-closeout) and the verdict's **Status**.
+- **Fix by yourself:** tracker closeout items only, from [step 2](#2-tracker-closeout) and the verdict's **Status** and **Completion comment**.
 - **Ask first:** list the loose ends, doc closeout items and unticked PR after-merge steps, ask about each item with AskUserQuestion where the client has it, otherwise in chat, and do each one only after the user says yes to it. For PR steps, run, verify and record completion per the checklist procedure above. File a follow-up as a new issue in the triage status per **Issue statuses**, linked to this issue as related.
 - **Never:** touch git, branches or worktrees. No commits, pushes, stash drops, branch deletes or worktree removal; report them and let the user act. Setting Orca's display name in [the verdict](#6-verdict) isn't a git, branch or worktree change.
 - **Delegated runs:** nobody is asked. Do what [Delegated runs](#delegated-runs) allows and leave the rest open. Its guarded `git pull --ff-only` on the main checkout is the only exception to **Never**.
@@ -103,7 +103,7 @@ End the session per **Comment shape**, as plain Markdown (never fenced): status 
 
 - **<Lead>:** <action the reader takes>
 
-**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. A delegated run adds the same line to its completion comment.
+**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. Include the same line in the completion comment.
 
 The verdict is ✅ **Good to close** only when nothing is left under **Needs you**. Anything open (an unmerged PR, uncommitted or unpushed work, a loose end the user wants kept) makes it ❌ **Not yet**. Always write the emoji in front of the bold lead, so the verdict is easy to spot. A loose end the user dismisses isn't open.
 
@@ -111,6 +111,8 @@ The verdict is ✅ **Good to close** only when nothing is left under **Needs you
 
 - **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if this issue was its last open one.
 - **Not yet:** leave the issue in the closing-out status. If it's in another status that isn't canceled or duplicate, move it there.
+
+**Completion comment.** For a merged PR that wasn't [partial](#2-tracker-closeout), post one completion comment with a dateline per **Comment shape** once the verdict is settled (in both attended and delegated runs): the verdict, any open **Needs you** items, any risk (including the **Public page** line above when it applies) or follow-up the reader must act on, and closing links per **Comment shape** (act-on links in action order, plus at most one context link such as the PR). Omit what landed and empty follow-up lines. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if a completion comment with the same verdict and open items is already there.
 
 **Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set and the landing wasn't [partial](#2-tracker-closeout), mark the workspace ✅ in Orca's sidebar. Run it from this thread's checkout, and only when its branch is the PR's head branch (with no PR, the branch it started on); otherwise skip it. Ignore a failure: it never changes the verdict or reaches **Needs you**. A **Not yet** verdict leaves the name alone.
 

@@ -717,6 +717,7 @@ test('Comment shape and the six workflow skills put the first action first and c
   assert.match(relevance, /changed or was fixed/i, 'Relevance test must fail Changed/Fixed lists');
   assert.match(relevance, /gist of what was done/i, 'Relevance test must fail done-gists');
   assert.match(relevance, /passing checks/i, 'Relevance test must fail passing checks');
+  assert.match(relevance, /reasons outside required dateline fields/i, 'Relevance test must exempt required dateline fields from failing as reasons');
   assert.match(relevance, /Follow-ups: none/i, 'Relevance test must fail empty sections');
   assert.match(relevance, /later session/i, 'Relevance test must fail later-session items');
   assert.match(relevance, /verdict[\s\S]*\*\*Needs you\*\*[\s\S]*next action[\s\S]*risk[\s\S]*failed, skipped or still-running check[\s\S]*follow-up/i, 'Relevance test must name what always passes');
@@ -757,10 +758,16 @@ test('Comment shape and the six workflow skills put the first action first and c
   const closeout = read('skills/do-closeout/SKILL.md');
   const closeoutTracker = closeout.match(/^## 2\. Tracker closeout\n([\s\S]*?)\n## 3\./m)?.[1] ?? '';
   assert.doesNotMatch(closeoutTracker, /dateline per \*\*Comment shape\*\*: what landed/i, 'do-closeout completion comment must not ask for what landed');
+  assert.match(closeoutTracker, /4\. \*\*Completion comment\.\*\* Waits for \[the verdict\]\(#6-verdict\)/, 'do-closeout step 2 must defer the completion comment to step 6');
   const closeoutVerdict = closeout.match(/^## 6\. Verdict\n([\s\S]*)$/m)?.[1] ?? '';
   assert.doesNotMatch(closeoutVerdict, /\*\*Fixed:\*\*/, 'do-closeout verdict must drop **Fixed:**');
   assert.doesNotMatch(closeoutVerdict, /alongside the closed issue and PR/i, 'do-closeout next-ticket links must not include two context links');
   assert.match(closeoutVerdict, /act-on links[\s\S]*at most one context link/i, 'do-closeout verdict links must follow act-on + at most one context link');
+  assert.match(
+    closeoutVerdict,
+    /\*\*Completion comment\.\*\* For a merged PR that wasn't \[partial\]\(#2-tracker-closeout\), post one completion comment[\s\S]*once the verdict is settled[\s\S]*same verdict and open items/i,
+    'do-closeout step 6 must post the completion comment once the verdict is settled while preserving partial-landing and rerun rules',
+  );
 
   // do-review short issue comment and session report (full report reference detail stays intact)
   const review = read('skills/do-review/SKILL.md');
@@ -769,7 +776,12 @@ test('Comment shape and the six workflow skills put the first action first and c
   const reviewShort = reviewReport.slice(reviewReport.indexOf('3. **Short issue comment:**'));
   assert.doesNotMatch(reviewShort, /\*\*Fixed:\*\*/, 'do-review short report must drop **Fixed:**');
   assert.doesNotMatch(reviewShort, /<✅ or ❌> \*\*Checks:\*\*/, 'do-review short report must not require an unconditional Checks line');
-  assert.match(reviewShort, /only when a check failed, was skipped, or is still running/i, 'do-review short comment must limit Checks to failed/skipped/running checks');
+  assert.match(reviewShort, /only when a check failed, was skipped, or is still running\./i, 'do-review short comment must limit Checks strictly to failed, skipped, or running checks');
+  const reviewSessionTemplate = reviewShort.match(/```markdown\n([\s\S]*?)```/)?.[1] ?? '';
+  const reviewTemplateChecks = reviewSessionTemplate.match(/^❌ \*\*Checks:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(reviewTemplateChecks, 'do-review session template must keep the conditional Checks line');
+  assert.match(reviewTemplateChecks, /failed, skipped or still-running check; omit when checks pass/i, 'do-review session template Checks line must cover only failed, skipped, or running checks');
+  assert.doesNotMatch(reviewTemplateChecks, /mergeable/i, 'do-review session template Checks line must not include mergeability state');
   assert.match(reviewShort, /act-on links in action order[\s\S]*at most one context link/i, 'do-review short report links must follow act-on + at most one context link');
 
   // do-implement PR opened comment and Final check report
@@ -779,7 +791,7 @@ test('Comment shape and the six workflow skills put the first action first and c
   const finalReport = implement.match(/^6\. \*\*Report per Comment shape\.\*\*[^\n]+/m)?.[0] ?? '';
   assert.doesNotMatch(finalReport, /then what was built/i, 'do-implement final check report must omit what was built');
   assert.doesNotMatch(finalReport, /`✅ \*\*Checks:\*\*`/, 'do-implement final check report must not require a passing Checks line');
-  assert.match(finalReport, /only when a check failed, was skipped, or is still running/i, 'do-implement final check report must limit Checks to failed/skipped/running checks');
+  assert.match(finalReport, /only when a check failed, was skipped, or is still running\./i, 'do-implement final check report must limit Checks strictly to failed, skipped, or running checks');
   assert.match(finalReport, /act-on links in action order[\s\S]*at most one context link/i, 'do-implement final check links must follow act-on + at most one context link');
 
   // do-post-its report
