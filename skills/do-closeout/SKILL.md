@@ -42,10 +42,10 @@ Fetch the issue, its comments, and the PR linked to it or opened from its branch
 1. **Status.** If **Issue statuses** has a closing-out status (merged, closeout not finished), the done status waits for a **Good to close** verdict; [the verdict](#6-verdict) sets it. Otherwise, the issue is in the done status (the tracker's automation may already have set it).
 2. The merged PR is linked on the issue.
 3. The acceptance criteria that the merged change meets are checked off. Read the diff to decide; don't tick a criterion you can't confirm.
-4. A completion comment with a dateline per **Comment shape**: what landed, and any follow-ups. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if one is already there.
+4. A completion comment with a dateline per **Comment shape**: the verdict, any open **Needs you** items, any risk or follow-up the reader must act on, and closing links per **Comment shape** (act-on links in action order, plus at most one context link such as the PR). Omit what landed and empty follow-up lines. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if one is already there.
 5. If the issue sits on a map, update the map per [maps.md](../do-refine/maps.md). Set the map to its finished status only when its Destination is reached and no open issues remain; with a closing-out status, that waits for [the verdict](#6-verdict), since this issue is still open until then.
 
-**Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the implementing status, with a comment saying what landed and what remains.
+**Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the implementing status, with a comment per **Comment shape** saying what remains to act on.
 
 ## 3. Local git state
 
@@ -95,23 +95,19 @@ A failed, unrun (including declined), non-runnable or unrecorded step stays unde
 
 Before giving the verdict, ask about any remaining items you can act on per **Ask first**; a delegated run skips the questions, per [Delegated runs](#delegated-runs). After each approved action, recheck what is still open and ask the next questions until nothing actionable remains or the user declines or defers it. Then give the verdict below.
 
-End the session per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then `✅ **Fixed:**` (omit when nothing changed), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links.
+End the session per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links (act-on links in action order, plus at most one context link such as the PR).
 
 ✅ **Good to close.** (or ❌ **Not yet.**)
 
 👉 **Needs you:**
 
-- **<Lead>:** <what's left, and who acts on it>
-
-✅ **Fixed:**
-
-- **<Lead>:** <what this run changed>
+- **<Lead>:** <action the reader takes>
 
 **Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. A delegated run adds the same line to its completion comment.
 
 The verdict is ✅ **Good to close** only when nothing is left under **Needs you**. Anything open (an unmerged PR, uncommitted or unpushed work, a loose end the user wants kept) makes it ❌ **Not yet**. Always write the emoji in front of the bold lead, so the verdict is easy to spot. A loose end the user dismisses isn't open.
 
-**Status.** For a merged PR, when **Issue statuses** has a closing-out status and the landing wasn't [partial](#2-tracker-closeout), set the status before printing the verdict, and list the change under **Fixed**:
+**Status.** For a merged PR, when **Issue statuses** has a closing-out status and the landing wasn't [partial](#2-tracker-closeout), set the status before printing the verdict:
 
 - **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if this issue was its last open one.
 - **Not yet:** leave the issue in the closing-out status. If it's in another status that isn't canceled or duplicate, move it there.
@@ -130,9 +126,9 @@ Pick one ticket, read-only; change nothing in the tracker:
 
 1. The next unblocked issue in the ready status per **Issue statuses** on the closed issue's map, if it sits on one.
 2. Otherwise, the top issue in the `Factory: Ready` view per **Views** with the same Product label.
-3. If neither has one, say so in one line and stop.
+3. If neither has one, omit **Next ticket** and stop.
 
-Add `👉 **Next ticket:**` inside the end-of-session report per **Comment shape**, naming the ticket by id in prose and placing `[<ID>: <title>](<URL>)` in the closing link list (alongside the closed issue and PR):
+Add `👉 **Next ticket:**` inside the end-of-session report per **Comment shape**, opening with the action and naming the ticket by id in prose, and placing `[<ID>: <title>](<URL>)` first in the closing link list (before at most one context link, such as the PR):
 
 - **Implementation issue:** one line telling the user to delegate it to an agent in the tracker, with no command, repo or level.
 - **Decision ticket** (a `wayfinder:` label): one line telling the user to start a fresh session in the home repo's checkout instead of continuing this thread, then `/do-refine <map URL>` in a fenced `text` block, using the map URL the tracker returns.

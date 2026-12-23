@@ -685,3 +685,106 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   const howChecked = publicPage.match(/^## How the work gets checked\n([\s\S]*?)\n## /m)?.[1] ?? '';
   assert.match(howChecked, /reviews its own screens with Impeccable[\s\S]*fixes what it finds[\s\S]*before opening the pull request/i, 'public page must describe the agent reviewing its own screens with Impeccable under How the work gets checked');
 });
+
+test('Comment shape and the six workflow skills put the first action first and cut non-action lines', () => {
+  const commentShape = (text: string) => text.match(/^## Comment shape\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const trackerShape = commentShape(read('docs/issue-tracker.md'));
+  const templateShape = commentShape(read('skills/do-repo-setup/tracker-template.md'));
+  assert.ok(trackerShape, 'docs/issue-tracker.md must have a ## Comment shape section');
+  assert.ok(templateShape, 'tracker-template.md must have a ## Comment shape section');
+  const key = read('docs/issue-tracker.md').match(/\*\*Key:\*\* `([A-Z]+)`/)![1];
+  assert.equal(
+    templateShape.replaceAll('{{KEY}}', key),
+    trackerShape,
+    'tracker-template.md ## Comment shape must match docs/issue-tracker.md once {{KEY}} is filled',
+  );
+
+  const orderLine = trackerShape.match(/^- \*\*Order:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(orderLine, 'Comment shape must keep an **Order:** bullet');
+  assert.doesNotMatch(orderLine, /what was done|then checks/i, 'Comment shape Order must not ask for what was done or checks');
+
+  const actionFirst = templateShape.match(/^- \*\*Action first:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(actionFirst, 'Comment shape must define **Action first:**');
+  assert.match(actionFirst, /opens with the action/i, 'Action first must open bullets/sentences with the reader action');
+  assert.match(actionFirst, /order the reader does them/i, 'Action first must order steps in do-order');
+  assert.match(actionFirst, /Dispatch now: \{\{KEY\}\}-2315 first, then \{\{KEY\}\}-2314\. No overlap\./, 'Action first must include the settled Dispatch now example');
+
+  const relevance = trackerShape.match(/^- \*\*Relevance test:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(relevance, 'Comment shape must define **Relevance test:**');
+  assert.match(relevance, /act differently|couldn't act/i, 'Relevance test must state the actionability bar');
+  assert.match(relevance, /delete|deleted/i, 'Relevance test must delete failing lines');
+  assert.match(relevance, /not moved|never move/i, 'Relevance test must not move failing lines to the detail comment');
+  assert.match(relevance, /changed or was fixed/i, 'Relevance test must fail Changed/Fixed lists');
+  assert.match(relevance, /gist of what was done/i, 'Relevance test must fail done-gists');
+  assert.match(relevance, /passing checks/i, 'Relevance test must fail passing checks');
+  assert.match(relevance, /Follow-ups: none/i, 'Relevance test must fail empty sections');
+  assert.match(relevance, /later session/i, 'Relevance test must fail later-session items');
+  assert.match(relevance, /verdict[\s\S]*\*\*Needs you\*\*[\s\S]*next action[\s\S]*risk[\s\S]*failed, skipped or still-running check[\s\S]*follow-up/i, 'Relevance test must name what always passes');
+
+  const presentState = trackerShape.match(/^- \*\*Present state:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(presentState, 'Comment shape must define **Present state:**');
+  assert.match(presentState, /behaves now/i, 'Present state must describe current behavior');
+  assert.match(presentState, /never[\s\S]*before-and-after/i, 'Present state must forbid before-and-after comparisons');
+
+  const links = trackerShape.match(/^- \*\*Links:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(links, 'Comment shape must define **Links:**');
+  assert.match(links, /only what the reader would open next/i, 'Links must limit the list to what the reader opens next');
+  assert.match(links, /order of the actions/i, 'Links must follow action order');
+  assert.match(links, /at most one context link/i, 'Links must allow at most one context link');
+  assert.match(links, /only mentioned gets no link/i, 'Links must exclude merely mentioned issues');
+
+  // do-refine wrap-up
+  const refineWrapUp = read('skills/do-refine/SKILL.md').match(/^### Wrap up\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.doesNotMatch(refineWrapUp, /short gist of what the session finished/i, 'do-refine wrap-up must not include a done-gist');
+  assert.doesNotMatch(refineWrapUp, /\*\*Changed:\*\*/, 'do-refine wrap-up must drop **Changed:**');
+  assert.doesNotMatch(refineWrapUp, /every ticket named/i, 'do-refine wrap-up links must not list every ticket named');
+  const refineDispatch = refineWrapUp.match(/^\s*- \*\*Dispatch now:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(refineDispatch, /first issue to delegate/i, 'do-refine Dispatch now must open with the first issue to delegate');
+  assert.doesNotMatch(refineDispatch, /say which to delegate first/i, 'do-refine Dispatch now must not bury which to delegate first at the end');
+  assert.match(refineWrapUp, /act on next[\s\S]*at most one context link/i, 'do-refine wrap-up links must follow act-on + at most one context link');
+
+  // do-triage wrap-up and step 6
+  const triage = read('skills/do-triage/SKILL.md');
+  const triageWrapUp = triage.match(/^## 5\. Wrap up\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  assert.doesNotMatch(triageWrapUp, /\*\*Routed:\*\*/, 'do-triage wrap-up must drop **Routed:**');
+  assert.doesNotMatch(triageWrapUp, /every resulting issue/i, 'do-triage wrap-up links must not list every resulting issue');
+  const triageDispatch = triageWrapUp.match(/^\s*- \*\*Dispatch now:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(triageDispatch, /first issue to delegate/i, 'do-triage Dispatch now must open with the first issue to delegate');
+  assert.doesNotMatch(triageDispatch, /say which to delegate first/i, 'do-triage Dispatch now must not bury which to delegate first at the end');
+  assert.match(triageWrapUp, /open next[\s\S]*at most one context link/i, 'do-triage wrap-up links must follow act-on + at most one context link');
+
+  // do-closeout completion comment, verdict, and suggested next ticket
+  const closeout = read('skills/do-closeout/SKILL.md');
+  const closeoutTracker = closeout.match(/^## 2\. Tracker closeout\n([\s\S]*?)\n## 3\./m)?.[1] ?? '';
+  assert.doesNotMatch(closeoutTracker, /dateline per \*\*Comment shape\*\*: what landed/i, 'do-closeout completion comment must not ask for what landed');
+  const closeoutVerdict = closeout.match(/^## 6\. Verdict\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.doesNotMatch(closeoutVerdict, /\*\*Fixed:\*\*/, 'do-closeout verdict must drop **Fixed:**');
+  assert.doesNotMatch(closeoutVerdict, /alongside the closed issue and PR/i, 'do-closeout next-ticket links must not include two context links');
+  assert.match(closeoutVerdict, /act-on links[\s\S]*at most one context link/i, 'do-closeout verdict links must follow act-on + at most one context link');
+
+  // do-review short issue comment and session report (full report reference detail stays intact)
+  const review = read('skills/do-review/SKILL.md');
+  const reviewReport = review.match(/^## 5\. Report\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  assert.match(reviewReport, /\*\*Reference detail:\*\*/, 'do-review must keep its Reference detail full report');
+  const reviewShort = reviewReport.slice(reviewReport.indexOf('3. **Short issue comment:**'));
+  assert.doesNotMatch(reviewShort, /\*\*Fixed:\*\*/, 'do-review short report must drop **Fixed:**');
+  assert.doesNotMatch(reviewShort, /<✅ or ❌> \*\*Checks:\*\*/, 'do-review short report must not require an unconditional Checks line');
+  assert.match(reviewShort, /only when a check failed, was skipped, or is still running/i, 'do-review short comment must limit Checks to failed/skipped/running checks');
+  assert.match(reviewShort, /act-on links in action order[\s\S]*at most one context link/i, 'do-review short report links must follow act-on + at most one context link');
+
+  // do-implement PR opened comment and Final check report
+  const implement = read('skills/do-implement/SKILL.md');
+  const prOpenedLine = implement.match(/^- Post the \*\*PR opened\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(prOpenedLine, /no done-gist or passing checks/i, 'do-implement PR opened comment must omit done-gist and passing checks');
+  const finalReport = implement.match(/^6\. \*\*Report per Comment shape\.\*\*[^\n]+/m)?.[0] ?? '';
+  assert.doesNotMatch(finalReport, /then what was built/i, 'do-implement final check report must omit what was built');
+  assert.doesNotMatch(finalReport, /`✅ \*\*Checks:\*\*`/, 'do-implement final check report must not require a passing Checks line');
+  assert.match(finalReport, /only when a check failed, was skipped, or is still running/i, 'do-implement final check report must limit Checks to failed/skipped/running checks');
+  assert.match(finalReport, /act-on links in action order[\s\S]*at most one context link/i, 'do-implement final check links must follow act-on + at most one context link');
+
+  // do-post-its report
+  const postItsReport = read('skills/do-post-its/SKILL.md').match(/^### 6\. Report\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  assert.doesNotMatch(postItsReport, /\*\*By source note:\*\*/, 'do-post-its report must drop By source note list');
+  assert.doesNotMatch(postItsReport, /every new or updated issue/i, 'do-post-its report links must not list every filed issue');
+  assert.match(postItsReport, /open next[\s\S]*at most one context link/i, 'do-post-its report links must follow act-on + at most one context link');
+});

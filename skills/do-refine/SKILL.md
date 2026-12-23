@@ -17,7 +17,7 @@ For upstream skill names below (`grilling`, `domain-modeling`, `research`, `prot
 ## Rules for every session
 
 - **Plan only.** A session settles decisions and writes implementation issues; it never builds the deliverable. When you feel the urge to start building, that is the cue to slice. A map's **Notes** may override this for its own effort. The one exception: when the user asks for it, a resolve session may make a small non-code artifact the decision itself names (a doc, a tracker setting) and link it from the ticket. Code, or anything bigger, is still an implementation issue.
-- **Issues lead with their ID.** Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Never hand the user a list of bare ids. In Linear comments and the wrap-up report, follow **Comment shape**: name issues by id in prose and place the labeled links (issues and maps) in the closing link list. PR bodies keep their own format.
+- **Issues lead with their ID.** Whenever you link an issue for the user, write it as `[<ID>: <title>](<URL>)`: the ID first, then a colon and the title, all one link, so it reads like `ABC-123: Fix the login redirect bug`, linked. Never hand the user a list of bare ids. In Linear comments and the wrap-up report, follow **Comment shape**: name issues by id in prose and place only the act-on links plus at most one context link in the closing link list. PR bodies keep their own format.
 - **One decision per session.** Resolve at most one decision ticket per session. Research tickets are the exception: they run in parallel subagents.
 - **Others are editing too.** Several sessions may work one map at once. Re-read an issue before you change it if time has passed, and patch descriptions instead of rewriting them.
 - **Real references only.** Write cross-references with real ids. A placeholder such as `ABC-<n>` links to some other issue or to nothing.
@@ -165,14 +165,13 @@ If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays 
 
 End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
 
-1. **Verdict first:** open with ✅ **Good to close.** or ❌ **Not yet.** and a short gist of what the session finished.
+1. **Verdict first:** open with ✅ **Good to close.** or ❌ **Not yet.**
 2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished, and who acts on it.
-3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, naming issues by id with no links inside the lines:
-   - **Dispatch now:** each unblocked, ready implementation issue on the map to delegate to an agent in the tracker, with no command or level tag. Compare the issues' **Touches:** lines, flag pairs that overlap, and say which to delegate first.
-   - **Refine next:** the next unclaimed ticket to delegate in the tracker — a frontier decision ticket or an open, unclaimed [slice ticket](maps.md#slice-ticket) — by id, with no fenced paste command. Name any research tickets still running.
-   - **Waiting on you:** HITL tickets and open questions.
-4. **Changed:** under `✅ **Changed:**`, short bold-led bullets listing what changed (tickets resolved, created or canceled, and issues sliced, by id).
-5. **Links:** close with a bullet list of labeled links, one per line: the map and every ticket named (`[<ID>: <title>](<URL>)`).
+3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, opening each bullet with the first action and naming issues by id with no links inside the lines:
+   - **Dispatch now:** list unblocked, ready implementation issues on the map to delegate in the tracker, opening with the first issue to delegate and continuing in do-order, with no command or level tag. Compare their **Touches:** lines and note any overlap after the order.
+   - **Refine next:** open with the first unclaimed ticket to delegate in the tracker — a frontier decision ticket or an open, unclaimed [slice ticket](maps.md#slice-ticket) — by id, with no fenced paste command. Name any research tickets still running after it.
+   - **Waiting on you:** ready HITL tickets and open questions to act on next.
+4. **Links:** close with a bullet list of labeled links, one per line, per **Comment shape**: only the tickets to act on next (`[<ID>: <title>](<URL>)`), in the order of the actions above, plus at most one context link (the map).
 
 Every next step under **What you can do next** has a ticket to delegate in the tracker; don't emit a fenced `/do-refine` command.
 
