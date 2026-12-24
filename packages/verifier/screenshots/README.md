@@ -28,7 +28,7 @@ node scripts/factory-verifier-screenshots/upload.ts --issue ABC-123 --pr 45 \
 
 It uploads each file to `<owner>/<name>/<issue>/pr-<n>/<sha>/<file>.png` in the bucket, where `<owner>/<name>` is the checkout's `origin` and `<sha>` is the full `HEAD` commit. `--page` and `--as` label only the file that follows them. It then prints the Evidence comment Markdown: a dated line naming the commit, then each image under its label.
 
-It refuses a tree with uncommitted or untracked changes, since the path names a commit, so write the images outside the checkout or to a gitignored folder. It uploads with `wrangler r2 object put --remote` and the machine's Wrangler sign-in, using the Wrangler installed at the repo root, in a workspace package such as `apps/web`, or on `PATH`, in that order. With none installed, it runs `npx wrangler` from outside the repo, so the repo's pinned Node can't stop it. If an upload fails, it exits non-zero and prints no Markdown.
+It refuses a tree with uncommitted or untracked changes, since the path names a commit, so write the images outside the checkout or to a gitignored folder. It uploads with `wrangler r2 object put --remote` and the machine's Wrangler sign-in, using the Wrangler installed at the repo root, in a workspace package such as `apps/web`, or on `PATH`, in that order. With none installed, it runs `npx wrangler` from your home folder, so the repo's pinned Node can't stop it. If an upload fails, it exits non-zero and prints no Markdown.
 
 Two environment variables point it at a bucket. With either one unset, it exits non-zero and says screenshots are off:
 

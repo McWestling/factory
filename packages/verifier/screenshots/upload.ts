@@ -2,8 +2,8 @@
 // Uploads PR evidence screenshots to a public R2 bucket with the machine's Wrangler sign-in, then prints the dated
 // Evidence comment Markdown. The bucket and its public URL come from FACTORY_EVIDENCE_BUCKET and FACTORY_EVIDENCE_URL.
 import { spawnSync } from 'node:child_process';
-import { existsSync, globSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { accessSync, constants, existsSync, globSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { isMain } from './run.ts';
 
@@ -60,6 +60,15 @@ function git(exec: Exec, ...args: string[]): string {
   return r.stdout.trim();
 }
 
+function isExecutable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The installed Wrangler: the repo root's, then a workspace package's (such as apps/web), then PATH's. */
 function findWrangler(root: string, path = ''): string | undefined {
   const bin = 'node_modules/.bin/wrangler';
@@ -68,7 +77,7 @@ function findWrangler(root: string, path = ''): string | undefined {
   return [
     ...[bin, ...packages].map((file) => join(root, file)),
     ...path.split(delimiter).filter(Boolean).map((dir) => join(dir, 'wrangler')),
-  ].find((file) => existsSync(file));
+  ].find(isExecutable);
 }
 
 /** Uploads every file and returns the Evidence comment Markdown. Throws, having printed nothing, on any refusal or failure. */
@@ -92,7 +101,8 @@ export function upload(args: string[], deps: { env?: NodeJS.ProcessEnv; exec?: E
 
   const wrangler = findWrangler(git(exec, 'rev-parse', '--show-toplevel'), env.PATH);
   // npx runs outside the repo: inside it, npm enforces the repo's pinned Node and can pick a package it can't launch.
-  const [cmd, cmdArgs, cwd] = wrangler ? [wrangler, [], undefined] : ['npx', ['--yes', 'wrangler'], tmpdir()];
+  // Home, not the temp folder: npx runs any node_modules/.bin/wrangler above it, and anyone can write to a shared /tmp.
+  const [cmd, cmdArgs, cwd] = wrangler ? [wrangler, [], undefined] : ['npx', ['--yes', 'wrangler'], homedir()];
 
   const prefix = `${repo}/${issue}/pr-${pr}/${sha}`;
   const lines = [`${deps.today ?? new Date().toLocaleDateString('en-CA')} — Evidence: screenshots at ${sha.slice(0, 7)}`, ''];

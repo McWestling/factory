@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { upload, type Exec } from './upload.ts';
@@ -144,11 +144,22 @@ test('prefers the root wrangler, then a workspace package\'s, then the one on PA
   assert.equal(used(), atRoot);
 });
 
-test('with no wrangler installed, falls back to npx outside the repo and still finds a relative file', () => {
+test('skips a wrangler that is a folder or not executable', () => {
+  const [folder, plain, good] = ['folder', 'plain', 'good'].map((name) => mkdtempSync(join(tmpdir(), `upload-${name}-`)));
+  mkdirSync(join(folder, 'wrangler'));
+  writeFileSync(join(plain, 'wrangler'), '');
+  const wrangler = script(join(good, 'wrangler'), '');
+  const [file] = pngs('a.png');
+  const { exec, calls } = fakeExec();
+  upload(['--issue', 'ABC-1', '--pr', '2', file], { env: { ...ENV, PATH: [folder, plain, good].join(delimiter) }, exec });
+  assert.equal(calls[0][0], wrangler);
+});
+
+test('with no wrangler installed, falls back to npx from the home folder, never a shared temp folder, and still finds a relative file', () => {
   const [file] = pngs('a.png');
   const { exec, calls, cwds } = fakeExec();
   upload(['--issue', 'ABC-1', '--pr', '2', relative(process.cwd(), file)], { env: ENV, exec });
   assert.deepEqual(calls[0].slice(0, 4), ['npx', '--yes', 'wrangler', 'r2']);
   assert.equal(calls[0][calls[0].indexOf('--file') + 1], file);
-  assert.deepEqual(cwds, [tmpdir()]);
+  assert.deepEqual(cwds, [homedir()]); // npx would run a wrangler planted in or above a shared /tmp
 });
