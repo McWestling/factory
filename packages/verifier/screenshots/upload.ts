@@ -2,16 +2,19 @@
 // Uploads PR evidence screenshots to a public R2 bucket with the machine's Wrangler sign-in, then prints the dated
 // Evidence comment Markdown. The bucket and its public URL come from FACTORY_EVIDENCE_BUCKET and FACTORY_EVIDENCE_URL.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { accessSync, constants, existsSync, globSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { isMain } from './run.ts';
 
-export type Exec = (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string };
+export type Exec = (cmd: string, args: string[], cwd?: string) => { status: number | null; stdout: string; stderr: string };
 
 const USAGE = 'usage: upload.ts --issue <ID> --pr <number> [--page <path>] [--as <person>] <file.png> [[--page ...] [--as ...] <file.png>]...';
 
-const realExec: Exec = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8' });
+const realExec: Exec = (cmd, args, cwd) => {
+  // Wrangler's and npx's launchers run the first `node` on PATH, so put the Node running this script there.
+  const PATH = [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter);
+  const r = spawnSync(cmd, args, { encoding: 'utf8', cwd, env: { ...process.env, PATH } });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? r.error?.message ?? '' };
 };
 
@@ -57,6 +60,26 @@ function git(exec: Exec, ...args: string[]): string {
   return r.stdout.trim();
 }
 
+function isExecutable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The installed Wrangler: the repo root's, then a workspace package's (such as apps/web), then PATH's. */
+function findWrangler(root: string, path = ''): string | undefined {
+  const bin = 'node_modules/.bin/wrangler';
+  // ponytail: looks two folders deep, not at workspace manifests; read those if a repo nests packages deeper.
+  const packages = globSync([`*/${bin}`, `*/*/${bin}`], { cwd: root, exclude: ['node_modules'] }).sort();
+  return [
+    ...[bin, ...packages].map((file) => join(root, file)),
+    ...path.split(delimiter).filter(Boolean).map((dir) => join(dir, 'wrangler')),
+  ].find(isExecutable);
+}
+
 /** Uploads every file and returns the Evidence comment Markdown. Throws, having printed nothing, on any refusal or failure. */
 export function upload(args: string[], deps: { env?: NodeJS.ProcessEnv; exec?: Exec; today?: string } = {}): string {
   const env = deps.env ?? process.env;
@@ -76,11 +99,16 @@ export function upload(args: string[], deps: { env?: NodeJS.ProcessEnv; exec?: E
     throw new Error('The tree has uncommitted changes; commit them first, since the upload path names the commit.');
   }
 
+  const wrangler = findWrangler(git(exec, 'rev-parse', '--show-toplevel'), env.PATH);
+  // npx runs outside the repo: inside it, npm enforces the repo's pinned Node and can pick a package it can't launch.
+  // Home, not the temp folder: npx runs any node_modules/.bin/wrangler above it, and anyone can write to a shared /tmp.
+  const [cmd, cmdArgs, cwd] = wrangler ? [wrangler, [], undefined] : ['npx', ['--yes', 'wrangler'], homedir()];
+
   const prefix = `${repo}/${issue}/pr-${pr}/${sha}`;
   const lines = [`${deps.today ?? new Date().toLocaleDateString('en-CA')} — Evidence: screenshots at ${sha.slice(0, 7)}`, ''];
   for (const file of files) {
     const key = `${prefix}/${file.name}`;
-    const r = exec('npx', ['--yes', 'wrangler', 'r2', 'object', 'put', `${bucket}/${key}`, '--file', file.path, '--content-type', 'image/png', '--remote']);
+    const r = exec(cmd, [...cmdArgs, 'r2', 'object', 'put', `${bucket}/${key}`, '--file', resolve(file.path), '--content-type', 'image/png', '--remote'], cwd);
     if (r.status !== 0) throw new Error(`${file.path}: upload failed (wrangler exit ${r.status}):\n${(r.stderr || r.stdout).trim()}`);
     const where = [file.page && `\`${file.page}\``, file.as && `as ${file.as}`].filter(Boolean).join(' ');
     lines.push(where ? `**${file.name}** · ${where}` : `**${file.name}**`);
