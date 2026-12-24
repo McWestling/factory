@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { upload, type Exec } from './upload.ts';
 
@@ -14,17 +15,21 @@ function pngs(...names: string[]) {
 }
 
 /** Answers git like a clean checkout of mcwestling/factory at SHA, and records every other command. */
-function fakeExec(options: { status?: string; failPut?: boolean } = {}) {
+function fakeExec(options: { status?: string; failPut?: boolean; root?: string } = {}) {
+  const root = options.root ?? mkdtempSync(join(tmpdir(), 'upload-root-'));
+  const cwds: (string | undefined)[] = [];
   const calls: string[][] = [];
-  const exec: Exec = (cmd, args) => {
+  const exec: Exec = (cmd, args, cwd) => {
     const line = [cmd, ...args].join(' ');
     if (line === 'git remote get-url origin') return { status: 0, stdout: 'git@github.com:mcwestling/factory.git\n', stderr: '' };
     if (line === 'git rev-parse HEAD') return { status: 0, stdout: `${SHA}\n`, stderr: '' };
     if (line === 'git status --porcelain') return { status: 0, stdout: options.status ?? '', stderr: '' };
+    if (line === 'git rev-parse --show-toplevel') return { status: 0, stdout: `${root}\n`, stderr: '' };
     calls.push([cmd, ...args]);
+    cwds.push(cwd);
     return options.failPut ? { status: 1, stdout: '', stderr: 'Not logged in' } : { status: 0, stdout: '', stderr: '' };
   };
-  return { exec, calls };
+  return { exec, calls, cwds };
 }
 
 test('uploads each file under <repo>/<issue>/pr-<n>/<sha>/ with Wrangler and returns the dated Evidence Markdown', () => {
@@ -82,4 +87,68 @@ test('rejects a file that is not a PNG, two files with one name, and a bad issue
   assert.throws(() => upload(['--issue', 'nope', '--pr', '2', png], { env: ENV, exec }), /--issue/);
   assert.throws(() => upload(['--issue', 'ABC-1', '--pr', 'x', png], { env: ENV, exec }), /--pr/);
   assert.throws(() => upload(['--issue', 'ABC-1', '--pr', '2'], { env: ENV, exec }), /usage/);
+});
+
+/** Writes an executable `sh` script, creating its folder. */
+function script(path: string, body: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+test('from a monorepo root, runs the wrangler installed only in apps/web, under the Node running upload.ts', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'upload-repo-')));
+  const outside = mkdtempSync(join(tmpdir(), 'upload-bin-'));
+  const log = join(outside, 'log.json');
+  // Like pnpm's shim: a shell script that runs whichever `node` is first on PATH.
+  const record = 'require("fs").writeFileSync(process.env.LOG, JSON.stringify({ node: process.execPath, args: process.argv.slice(1) }))';
+  script(join(root, 'apps/web/node_modules/.bin/wrangler'), `exec node -e '${record}' -- "$@"`);
+  // The shell's own Node and npx are the wrong ones here.
+  script(join(outside, 'node'), 'echo wrong node >&2; exit 1');
+  script(join(outside, 'npx'), 'echo EBADDEVENGINES >&2; exit 1');
+  writeFileSync(join(root, '.gitignore'), 'node_modules\n');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root });
+  git('init', '-q');
+  git('remote', 'add', 'origin', 'https://github.com/mcwestling/factory.git');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+
+  const [file] = pngs('a.png');
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'upload.ts'), '--issue', 'ABC-1', '--pr', '2', file], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...ENV, LOG: log, PATH: `${outside}${delimiter}${process.env.PATH}` },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const ran = JSON.parse(readFileSync(log, 'utf8'));
+  assert.equal(realpathSync(ran.node), realpathSync(process.execPath));
+  assert.deepEqual(ran.args.slice(0, 3), ['r2', 'object', 'put']);
+});
+
+test('prefers the root wrangler, then a workspace package\'s, then the one on PATH', () => {
+  const root = mkdtempSync(join(tmpdir(), 'upload-root-'));
+  const bin = mkdtempSync(join(tmpdir(), 'upload-bin-'));
+  const [file] = pngs('a.png');
+  const used = () => {
+    const { exec, calls, cwds } = fakeExec({ root });
+    upload(['--issue', 'ABC-1', '--pr', '2', file], { env: { ...ENV, PATH: `/nowhere${delimiter}${bin}` }, exec });
+    assert.equal(calls[0][1], 'r2');
+    assert.deepEqual(cwds, [undefined]); // stays in the repo, so Wrangler still reads its config
+    return calls[0][0];
+  };
+  const onPath = script(join(bin, 'wrangler'), '');
+  script(join(root, 'node_modules/other/node_modules/.bin/wrangler'), ''); // another package's own copy, not the repo's
+  assert.equal(used(), onPath);
+  const inPackage = script(join(root, 'packages/api/node_modules/.bin/wrangler'), '');
+  assert.equal(used(), inPackage);
+  const atRoot = script(join(root, 'node_modules/.bin/wrangler'), '');
+  assert.equal(used(), atRoot);
+});
+
+test('with no wrangler installed, falls back to npx outside the repo and still finds a relative file', () => {
+  const [file] = pngs('a.png');
+  const { exec, calls, cwds } = fakeExec();
+  upload(['--issue', 'ABC-1', '--pr', '2', relative(process.cwd(), file)], { env: ENV, exec });
+  assert.deepEqual(calls[0].slice(0, 4), ['npx', '--yes', 'wrangler', 'r2']);
+  assert.equal(calls[0][calls[0].indexOf('--file') + 1], file);
+  assert.deepEqual(cwds, [tmpdir()]);
 });
