@@ -3,7 +3,7 @@ name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
@@ -70,6 +70,8 @@ An agent files the idea in <img src="images/logo-linear.svg" alt="" width="20" h
 When we go through the pile, an agent recommends which ideas to build now, which need some planning first, and which to drop. A human makes the call. We want this one. The note names the problem, though, and we haven't worked out what Shed should show about a tool that's out.
 
 So the agent opens a Linear project called "Who has what?" and puts the task in it. We call that project a map <img src="images/sym-map.svg" alt="" width="20" height="20">. It keeps the goal, the open questions, and later the build tasks in one place. We borrowed the idea from Matt Pocock's [wayfinder skill](https://github.com/mattpocock/skills/tree/main/skills/engineering/wayfinder).
+
+An idea that fits a map we already have joins that one instead. When we ask, the agent also goes back through open tasks that have no map and suggests where they belong. We choose which ones move.
 
 <figure>
 <img src="images/step-triage.svg" width="352" alt="Triage: a filed note enters the station and leaves as a folded map with a dashed route across it. A lit lamp and a speech bubble with a question mark show that a human decides here.">
