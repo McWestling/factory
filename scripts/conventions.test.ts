@@ -659,7 +659,7 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(step6, /no finding blocks the push/i, 'Design review must state no finding blocks the push');
   assert.match(step6, /judgment call/i, 'Design review must define judgment calls');
   const applied = step6.match(/^- \*\*Judgment calls you apply:\*\*[^\n]+/m)?.[0] ?? '';
-  assert.match(applied, /clear recommended option[\s\S]*easy to undo[\s\S]*without asking[\s\S]*whether or not someone is in the session[\s\S]*\*\*Questions along the way\*\*/i, 'Design review must apply recommended, easy-to-undo judgment calls without asking, attended or not, and list them under Questions along the way');
+  assert.match(applied, /clear recommended option[\s\S]*easy to undo[\s\S]*doesn't change a claim or scope[\s\S]*without asking[\s\S]*whether or not someone is in the session[\s\S]*\*\*Questions along the way\*\*/i, 'Design review must apply recommended, easy-to-undo judgment calls that leave claims and scope alone without asking, attended or not, and list them under Questions along the way');
   const heldBack = step6.match(/^- \*\*Judgment calls you hold back:\*\*[^\n]+(?:\n  - [^\n]+)+/m)?.[0] ?? '';
   assert.match(heldBack, /no clear winner[\s\S]*hard to undo[\s\S]*changes a claim or scope/i, 'Design review must hold back only the three named kinds of judgment call');
   assert.match(heldBack, /Someone in the session[\s\S]*ask before fixing/i, 'Design review must ask live about held-back findings when someone is in the session');
@@ -678,6 +678,8 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   const neverCut = prTemplate.match(/Never cut[^\n]+/)?.[0] ?? '';
   assert.match(neverCut, /Design review:/, 'pr-template.md never-cut list must include the Design review line');
   assert.match(neverCut, /Design review not run:/, 'pr-template.md never-cut list must include the Design review not run line');
+
+  assert.match(prTemplate, /^  3\. \*\*Questions along the way:\*\*[^\n]*brief why for each applied design-review choice/m, 'pr-template.md length cuts must keep the why for applied design-review choices');
 
   const shortForm = prTemplate.match(/^## Short form\n([\s\S]*?)\n## Full form$/m)?.[1] ?? '';
   const fullEvidence = prTemplate.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
