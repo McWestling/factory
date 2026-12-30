@@ -920,3 +920,100 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
   const publicPage = read('docs/public-page/README.md');
   assert.match(publicPage, /do-factory-fridays/, 'docs/public-page/README.md must name do-factory-fridays');
 });
+
+test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Needs you unread alert and ask-last question card', () => {
+  const assertCommonAskLast = (skillName: string, askSection: string) => {
+    assert.match(askSection, /ORCA_\*/, `${skillName} Ask last must scope to Orca (ORCA_* env var)`);
+    assert.match(askSection, /never wait before posting/i, `${skillName} Ask last must state the never-wait rule`);
+    assert.match(askSection, /dismissed or never answered/i, `${skillName} Ask last must leave posted state intact when dismissed or unanswered`);
+    assert.match(askSection, /AskUserQuestion/, `${skillName} Ask last must name AskUserQuestion`);
+    assert.match(askSection, /one question per item/i, `${skillName} Ask last must ask one question per numbered item`);
+    assert.match(askSection, /recommended[\s\S]*first/i, `${skillName} Ask last must put the recommended option first`);
+    assert.match(askSection, /"Other"/, `${skillName} Ask last must rely on the tool's own Other option`);
+    assert.match(askSection, /without lettered options[\s\S]*alert only/i, `${skillName} Ask last must give alert-only for items without lettered options`);
+    assert.match(askSection, /no question tool[\s\S]*ends/i, `${skillName} Ask last must alert and end when the agent has no question tool`);
+    assert.match(askSection, /outside Orca/i, `${skillName} Ask last must skip outside Orca`);
+    assert.match(askSection, /orca worktree set --worktree current[^\n]*--read/, `${skillName} act-on-answer must clear the unread dot with --read when nothing is left`);
+  };
+
+  // do-implement: default calls stay during the run; blocked stops get unread only (no card); Final check alerts and asks last.
+  const implement = read('skills/do-implement/SKILL.md');
+  const implDelegated = implement.match(/^## Delegated runs\n([\s\S]*?)\n## 1\./m)?.[1] ?? '';
+  assert.ok(implDelegated, 'do-implement must have a ## Delegated runs section');
+  assert.match(implDelegated, /Never stop during the run to ask/i, 'do-implement must still forbid asking during a delegated run');
+  assert.match(implDelegated, /blocked stop[\s\S]*unread dot only[\s\S]*never a question card/i, 'do-implement blocked stops must get the unread dot only and never a question card');
+  assert.match(implDelegated, /orca worktree set --worktree current[^\n]*--unread/, 'do-implement Orca mark on stops must set --unread in delegated runs');
+
+  const finalCheck = implement.match(/^### Final check\n([\s\S]*?)\n## After the merge$/m)?.[1] ?? '';
+  assert.ok(finalCheck, 'do-implement must have ### Final check before ## After the merge');
+  const item6Idx = finalCheck.indexOf('6. **Report per Comment shape.**');
+  const watcherIdx = finalCheck.search(/end any checks watcher or other background command/i);
+  const implAskIdx = finalCheck.search(/^\*\*Ask last \(delegated runs in Orca\):\*\*/m);
+  assert.ok(item6Idx >= 0 && watcherIdx > item6Idx, 'do-implement Final check item 6 must end watchers before reporting');
+  assert.ok(implAskIdx > watcherIdx, 'do-implement Ask last must come after item 6 and ending background commands');
+
+  const item6Text = finalCheck.slice(item6Idx, implAskIdx);
+  assert.match(item6Text, /orca worktree set --worktree current[^\n]*--unread/, 'do-implement Final check report must set --unread when Needs you items remain');
+  assert.match(item6Text, /nothing under \*\*Needs you\*\*[\s\S]*no dot/i, 'do-implement Final check report must set no dot when nothing is under Needs you');
+  assert.match(item6Text, /ignoring failure|ignore a failure/i, 'do-implement Final check unread alert must ignore failure');
+  assert.match(item6Text, /outside Orca/i, 'do-implement Final check must preserve behavior outside Orca');
+  assert.match(
+    item6Text,
+    /stop verdict[\s\S]*❌ \*\*Blocked\.\*\*[\s\S]*⚠️ \*\*Not confirmed mergeable\.\*\*[\s\S]*without opening a question card[\s\S]*end after the report/i,
+    'do-implement Final check item 6 must end Blocked and Not confirmed mergeable stop verdicts before Ask last',
+  );
+  assert.match(item6Text, /non-stop report[\s\S]*continue to \*\*Ask last\*\* below/i, 'do-implement Final check item 6 must hand off only non-stop reports to Ask last for delegated runs in Orca');
+
+  const implAsk = finalCheck.slice(implAskIdx);
+  assertCommonAskLast('do-implement', implAsk);
+  assert.match(
+    implAsk,
+    /non-stop closing report[\s\S]*never a `❌ \*\*Blocked\.\*\*` or `⚠️ \*\*Not confirmed mergeable\.\*\*` stop/i,
+    'do-implement Ask last must exclude Blocked and Not confirmed mergeable stops',
+  );
+  assert.match(implAsk, /verify-and-push[\s\S]*final-check|#8-verify-and-push[\s\S]*#final-check/i, 'do-implement act-on-answer must follow verify-and-push and final-check rules');
+  assert.match(implAsk, /PR body's \*\*Needs you\*\*/i, 'do-implement act-on-answer must update the PR body Needs you section');
+  assert.match(implAsk, /follow-up[\s\S]*issue[\s\S]*\*\*Comment shape\*\*/i, 'do-implement act-on-answer must post a short follow-up on the issue per Comment shape');
+
+  // do-closeout: no questions before closing report; Verdict alerts with --unread and asks last after completion comment and Orca mark.
+  const closeout = read('skills/do-closeout/SKILL.md');
+  const closeoutDelegated = closeout.match(/^## Delegated runs\n([\s\S]*?)\n## 1\./m)?.[1] ?? '';
+  assert.ok(closeoutDelegated, 'do-closeout must have a ## Delegated runs section');
+  assert.match(closeoutDelegated, /Never ask before the closing report/i, 'do-closeout must still forbid questions before the closing report in a delegated run');
+
+  const closeoutChange = closeout.match(/^## What you may change\n([\s\S]*?)\n## 6\. Verdict$/m)?.[1] ?? '';
+  assert.ok(closeoutChange, 'do-closeout must have ## What you may change before ## 6. Verdict');
+  assert.match(closeoutChange, /nobody is asked before the closing report/i, 'do-closeout What you may change must forbid asking before the closing report in delegated runs');
+  assert.match(closeoutChange, /read\/unread/i, 'do-closeout Never rule must allow Orca read/unread updates');
+
+  const verdict = closeout.match(/^## 6\. Verdict\n([\s\S]*?)\n## 7\. Suggested next ticket$/m)?.[1] ?? '';
+  assert.ok(verdict, 'do-closeout must have ## 6. Verdict before ## 7. Suggested next ticket');
+  const statusIdx = verdict.indexOf('**Status.**');
+  const commentIdx = verdict.indexOf('**Completion comment.**');
+  const markIdx = verdict.indexOf('**Orca mark.**');
+  const closeoutAskIdx = verdict.search(/^\*\*Ask last \(delegated runs in Orca\):\*\*/m);
+  assert.ok(statusIdx >= 0 && commentIdx > statusIdx && markIdx > commentIdx, 'do-closeout Verdict must order Status, Completion comment, then Orca mark');
+  assert.ok(closeoutAskIdx > markIdx, 'do-closeout Ask last must come after Status, Completion comment, and Orca mark');
+  assert.match(verdict.slice(0, statusIdx), /continue to \*\*Ask last\*\* below/i, 'do-closeout Verdict intro must hand off to Ask last for delegated runs in Orca');
+
+  const closeoutMark = verdict.slice(markIdx, closeoutAskIdx);
+  assert.match(closeoutMark, /orca worktree set --worktree current[^\n]*--unread/, 'do-closeout Orca mark step must set --unread when Needs you items remain');
+  assert.match(closeoutMark, /nothing under \*\*Needs you\*\*[\s\S]*no dot/i, 'do-closeout Orca mark step must set no dot when nothing is under Needs you');
+  assert.match(closeoutMark, /ignore a failure|ignoring failure/i, 'do-closeout unread alert must ignore failure');
+
+  const closeoutAsk = verdict.slice(closeoutAskIdx);
+  assertCommonAskLast('do-closeout', closeoutAsk);
+  assert.match(closeoutAsk, /approval \*\*Ask first\*\* requires/i, 'do-closeout act-on-answer must treat a yes as the approval Ask first requires');
+  assert.match(closeoutAsk, /recheck the verdict/i, 'do-closeout act-on-answer must recheck the verdict');
+  assert.match(closeoutAsk, /completion comment[\s\S]*✅/i, 'do-closeout act-on-answer must update the completion comment and ✅ mark if the verdict changed');
+
+  // Docs: issue-format.md and GLOSSARY.md cover all three skills and state an open card at the end of an implement run holds the automatic review.
+  const issueFormat = read('docs/issue-format.md');
+  assert.match(issueFormat, /`do-implement`[\s\S]*`do-review`[\s\S]*`do-closeout`/, 'docs/issue-format.md must cover do-implement, do-review, and do-closeout');
+  assert.match(issueFormat, /end of an implement run holds the automatic review/i, 'docs/issue-format.md must say an open card at the end of an implement run holds the automatic review');
+
+  const glossary = read('GLOSSARY.md');
+  const delegatedEntry = glossary.match(/^\*\*Delegated run\*\*:\n([\s\S]*?)\n_Avoid_:/m)?.[1] ?? '';
+  assert.match(delegatedEntry, /`do-implement`[\s\S]*`do-review`[\s\S]*`do-closeout`/, 'GLOSSARY.md Delegated run must cover do-implement, do-review, and do-closeout');
+  assert.match(delegatedEntry, /end of an implement run holds the automatic review/i, 'GLOSSARY.md Delegated run must say an open card at the end of an implement run holds the automatic review');
+});

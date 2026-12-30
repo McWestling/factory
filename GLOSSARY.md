@@ -21,7 +21,7 @@ The number in `packages/hopper/contract.ts` for what the Runner and Cloud Inbox 
 _Avoid_: API version, protocol version
 
 **Delegated run**:
-An agent session the Runner launched, with nobody watching it; a Refinement job is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open. In Orca, a delegated run whose report leaves items under **Needs you** (starting with `do-review`) marks the workspace unread and may end on a question card for lettered choices after everything is posted; an open card leaves the agent `waiting` and holds Hopper's next launch in that worktree until it is answered or dismissed.
+An agent session the Runner launched, with nobody watching it; a Refinement job is the exception. Its prompt says so on a second line, and `do-implement` then makes default calls instead of stopping to ask, listing them under **Questions along the way**. `do-closeout` runs the after-merge steps it can check without asking and leaves the rest open. In Orca, a delegated `do-implement`, `do-review`, or `do-closeout` run whose closing report leaves items under **Needs you** marks the workspace unread and may end on a question card for lettered choices after everything is posted; an open card leaves the agent `waiting` and holds Hopper's next launch in that worktree until it is answered or dismissed — an open card at the end of an implement run holds the automatic review.
 _Avoid_: unattended run
 
 **Fable check**:
