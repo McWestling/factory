@@ -658,8 +658,17 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(step6, /DESIGN\.md[\s\S]*PRODUCT\.md[\s\S]*AGENTS\.md/, 'Design review must decline findings contradicting DESIGN.md, PRODUCT.md, or AGENTS.md');
   assert.match(step6, /no finding blocks the push/i, 'Design review must state no finding blocks the push');
   assert.match(step6, /judgment call/i, 'Design review must define judgment calls');
-  assert.match(step6, /Someone in the session[\s\S]*ask before fixing/i, 'Design review must ask live when someone is in the session');
-  assert.match(step6, /Nobody in the session[\s\S]*\*\*Needs you\*\*[\s\S]*numbered choice/i, 'Design review must leave judgment calls unfixed under Needs you as a numbered choice when nobody is in the session');
+  const applied = step6.match(/^- \*\*Judgment calls you apply:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(applied, /clear recommended option[\s\S]*easy to undo[\s\S]*without asking[\s\S]*whether or not someone is in the session[\s\S]*\*\*Questions along the way\*\*/i, 'Design review must apply recommended, easy-to-undo judgment calls without asking, attended or not, and list them under Questions along the way');
+  const heldBack = step6.match(/^- \*\*Judgment calls you hold back:\*\*[^\n]+(?:\n  - [^\n]+)+/m)?.[0] ?? '';
+  assert.match(heldBack, /no clear winner[\s\S]*hard to undo[\s\S]*changes a claim or scope/i, 'Design review must hold back only the three named kinds of judgment call');
+  assert.match(heldBack, /Someone in the session[\s\S]*ask before fixing/i, 'Design review must ask live about held-back findings when someone is in the session');
+  assert.match(heldBack, /Nobody in the session[\s\S]*\*\*Needs you\*\*[\s\S]*numbered choice/i, 'Design review must leave held-back findings unfixed under Needs you as a numbered choice when nobody is in the session');
+  const defaultCalls = implement.match(/^- \*\*Default calls\.\*\*[^\n]+/m)?.[0] ?? '';
+  const boundaries = implement.match(/^## Boundaries\n([\s\S]*)/m)?.[1] ?? '';
+  for (const [name, text] of [['Default calls', defaultCalls], ['Boundaries', boundaries]]) {
+    assert.match(text, /except design-review findings \[step 6\]\(#6-design-review\) holds back/i, `${name} must except only the design-review findings step 6 holds back`);
+  }
   assert.match(step6, /Design review: 24\/40, 14 of 17 findings fixed\./, 'Design review must show the Evidence record line');
   assert.match(step6, /declined findings[\s\S]*detail comment/i, 'Design review must route declined findings to the issue detail comment');
   assert.match(step6, /Design review not run: <reason>\./, 'Design review must define the can\'t-run Evidence line');
@@ -676,6 +685,8 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
     assert.match(text, /Design review:/, `${name} must include the Design review line`);
     assert.match(text, /Design review not run:/, `${name} must include the Design review not run line`);
   }
+  const questions = prTemplate.match(/^## Questions along the way\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(questions, /nobody in the session[\s\S]*design-review choice[\s\S]*with or without someone in the session/i, 'pr-template.md must allow applied design-review choices under Questions along the way in attended runs');
 
   const reviewer = read('skills/do-review/reviewer-brief.md');
   const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';

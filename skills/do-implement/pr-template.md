@@ -148,7 +148,7 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 
 ## Questions along the way
 
-- **<Lead>:** <question, choice, and brief reason, only when default calls were made with nobody in the session.>
+- **<Lead>:** <question, choice, and brief reason, only for default calls made with nobody in the session, or a design-review choice applied with or without someone in the session.>
 
 ## Evidence
 
