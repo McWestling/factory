@@ -69,7 +69,7 @@ Only **after** the report document is written:
    - No parent issue (flat issues per **Team**).
    - Body: what the review found, the counts/cost, the proposed fix, and a link to the report document.
 4. **File nothing unticked.**
-5. End with a short report per **Comment shape**: lead with a status emoji and bold verdict, note any missing input or follow-up the maintainer must act on, and close with the labeled link list (the report document and any filed Triage issues).
+5. End with a short report per **Comment shape**: lead with a status emoji and bold verdict, list any missing input or follow-up the maintainer must act on under `👉 **Needs you:**` (omit when none), close with the labeled link list (the report document and any filed Triage issues), and end on the **Next move** line.
 
 ## Boundaries
 

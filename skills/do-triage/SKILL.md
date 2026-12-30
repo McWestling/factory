@@ -106,6 +106,7 @@ When the queue is empty, or the user stops, list Triage again to confirm what's 
 1. **Verdict first:** open with ✅ **Triage done.** when Triage is empty, or ⚠️ **<N> left in Triage.** when items remain.
 2. **What you can do next:** include `👉 **What you can do next:**` per [step 6](#6-what-you-can-do-next).
 3. **Links:** close with a bullet list of labeled links, one per line, per **Comment shape**: only what the reader will open next (tickets to dispatch or chart as `[<ID>: <title>](<URL>)`, and any view to open), in the order of the actions above, plus at most one context link.
+4. **Next move:** end on the **Next move** line per **Comment shape**. **What you can do next** never makes it `you`.
 
 ## 6. What you can do next
 

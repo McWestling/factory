@@ -10,7 +10,7 @@ Read the design rules every repo follows in [`docs/principles.md`](docs/principl
 
 ## Pull requests
 
-- **Review:** Open drafts. Autopilot marks them ready after checks and review pass without conflicts. The maintainer merges.
+- **Review:** Open drafts. Hopper reviews the drafts its own runs open. Autopilot marks them ready after checks and review pass without conflicts. The maintainer merges.
 
 ## Scripts
 

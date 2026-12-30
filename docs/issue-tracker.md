@@ -123,8 +123,14 @@ These rules apply to every Linear comment and every skill's end-of-session repor
 - **Wording:** sentences of 20 words at most; paragraphs of three sentences at most; short bullets (two lines at most on a tablet), each opening with a bold lead of one to three words.
 - **Allowed in prose:** PR numbers, issue ids, a command to paste, and on-screen text in quotes.
 - **Kept out of prose:** commit hashes, file paths, line numbers, and function, flag and test names. Put them in a detail comment.
-- **Emojis:** only 👍 👎 (review verdict), ✅ (done or passing), ❌ (failed or not done), 👉 (what the reader must do), and ⚠️ (a risk, such as a one-way door or wide blast radius). Place each in front of a bold lead, never as decoration.
+- **Emojis:** only 👍 👎 (review verdict), ✅ (done or passing), ❌ (failed or not done), 👉 (what the reader must do), ⚠️ (a risk, such as a one-way door or wide blast radius), and ⏳ (waiting on an agent or automation, in the **Next move** line only). Place each in front of a bold lead, never as decoration.
 - **Links:** none inside sentences. Close the text with a bullet list of labeled links, one per line, holding only what the reader would open next, in the order of the actions above it, plus at most one context link (the map or the PR). An issue only mentioned gets no link.
+- **Next move:** a session report, in chat only, ends on one line after the closing link list that says who acts next. Linear comments and PR bodies never carry it. It is the report's only next-action line; **Needs you** and lists of optional follow-on work stay as they are.
+  - **You:** `👉 **Next move: you.** <first action, or "N items above">`
+  - **Waiting:** `⏳ **Next move: <actor>.** <what it is doing>; nothing needed from you.`
+  - **Nobody:** `✅ **Next move: nobody.** Close this thread.`
+  - **Who:** exactly one name. `you` whenever anything is under **Needs you**; otherwise a running or queued agent or automation, by its glossary name (such as Autopilot or Hopper; the list isn't fixed); otherwise `you` when the work still waits on the reader, such as a PR to merge; otherwise `nobody`.
+  - **Thread only:** the line answers for this thread's work. Optional follow-on work, such as tickets to dispatch or a suggested next ticket, never makes it `you`.
 - **Layouts:** no tables; no fenced `text` blocks as visuals (a fenced block holds only something to paste); at most one Mermaid diagram, drawn top to bottom, only for a real flow or branching (six boxes at most, labels of four words or fewer), or a screenshot instead when the change is visible; nested bullets one level down, only for a choice's lettered options.
 - **Detail comment:** anything a skill cuts to stay under the cap (such as findings with files and commits, test names, case lists, or full questions) goes in a separate comment on the issue, opening with `**Reference detail:**` (free of these limits). Point to it in one line from the short text or its closing link list.
 
