@@ -860,9 +860,16 @@ test('do-review, issue-format, and GLOSSARY agree on the Orca Needs you unread a
   assert.match(askSection, /never wait before posting/i, 'do-review must state the never-wait rule');
   assert.match(askSection, /dismissed or never answered/i, 'do-review must say a dismissed or unanswered card leaves the review as posted');
   assert.match(askSection, /verify-and-push[\s\S]*three-round cap/i, 'do-review act-on-answer must follow verify-and-push and the three-round cap');
+  assert.match(askSection, /no fourth review/i, 'do-review act-on-answer must keep the three-review limit with no fourth review');
   assert.match(askSection, /follow-up comment[\s\S]*issue[\s\S]*PR/i, 'do-review act-on-answer must post a short follow-up comment on the issue and PR');
-  assert.match(askSection, /`review`[\s\S]*👍\/👎/i, 'do-review act-on-answer must update the review status and 👍/👎 mark if the result changed');
+  assert.match(askSection, /always post the final `review` commit status on a new re-reviewed commit[\s\S]*even if the pass\/fail result did not change/i, 'do-review act-on-answer must always finalize a new re-reviewed commit even when pass/fail is unchanged');
+  assert.match(askSection, /when no new round ran, recompute the last reviewed commit's `review` status[\s\S]*link the PR follow-up comment[\s\S]*leave any unreviewed head past it unmarked/i, 'do-review act-on-answer must recompute last reviewed status on no-new-round answers and leave unreviewed heads unmarked');
+  assert.match(askSection, /`review`[\s\S]*👍\/👎/i, 'do-review act-on-answer must update the review status and 👍/👎 mark if the verdict changed');
   assert.match(askSection, /orca worktree set --worktree current[^\n]*--read/, 'do-review act-on-answer must clear the unread dot with --read when nothing is left');
+
+  const loopSection = review.match(/^## 4\. The loop\n([\s\S]*?)\n## 5\. Report$/m)?.[1] ?? '';
+  assert.match(loopSection, /After round 3[\s\S]*explicitly directs when settling \*\*Needs you\*\* items[\s\S]*no fourth review/i, 'do-review loop must permit maintainer-directed Needs you fixes after round 3 without a fourth review');
+  assert.match(markSection, /end the session unless \*\*Ask last\*\* applies below/i, 'do-review session report intro must continue to Ask last when applicable');
 
   // Docs: issue-format.md and GLOSSARY.md describe the question card and held launch while keeping the Runner prompt line.
   const issueFormat = read('docs/issue-format.md');
