@@ -1336,6 +1336,7 @@ test('do-design-review states the remote rule, closes the loop through do-implem
   const steps = [...batch.matchAll(/^### \d\. (.+)$/gm)].map((m) => m[1]);
   assert.deepEqual(steps, ['Critique', 'Sort the findings', 'Offer five options', 'Close the loop', 'Re-critique for the score', 'Report']);
   const step = (name: string) => batch.split(/^### \d\. /m).find((s) => s.startsWith(`${name}\n`))?.slice(name.length) ?? '';
+  assert.match(step('Critique'), /re-critique, drop every detector finding whose rule is listed in `detector\.ignoreRules`[^.]*`\.impeccable\/config\.json`/i, 'both critiques must drop findings for rules the repo turned off, which the browser overlay still reports');
   assert.match(step('Offer five options'), /build five options locally/i, 'layout and look changes must get five built options');
   assert.match(step('Offer five options'), /put all five in the question/i, 'the question must show all five options');
   assert.match(step('Offer five options'), /the PR has no ticket/i, 'a PR with no ticket has no upload links, so its options are held back');
