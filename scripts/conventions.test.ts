@@ -818,3 +818,68 @@ test('Comment shape and the six workflow skills put the first action first and c
   assert.doesNotMatch(postItsReport, /every new or updated issue/i, 'do-post-its report links must not list every filed issue');
   assert.match(postItsReport, /open next[\s\S]*at most one context link/i, 'do-post-its report links must follow act-on + at most one context link');
 });
+
+test('do-review, issue-format, and GLOSSARY agree on the Orca Needs you unread alert and ask-last question card', () => {
+  const review = read('skills/do-review/SKILL.md');
+  const report = review.match(/^## 5\. Report\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  assert.ok(report, 'do-review must have a ## 5. Report section before ## Boundaries');
+
+  // Alert: unread dot set in the same step as the 👍/👎 mark in Orca when nobody is in the session and items remain under Needs you.
+  const markIdx = report.search(/\*\*In Orca\*\*, once the reports are posted, replace the 🔍 mark/);
+  assert.ok(markIdx >= 0, 'do-review Report must have the Orca 👍/👎 mark step');
+  const sessionReportIdx = report.indexOf('```markdown', markIdx);
+  assert.ok(sessionReportIdx > markIdx, 'do-review Report must have the short session report after the Orca mark step');
+  const markSection = report.slice(markIdx, sessionReportIdx);
+
+  assert.match(markSection, /orca worktree set --worktree current[^\n]*--unread/, 'do-review Orca mark step must set --unread');
+  assert.match(markSection, /items remain under \*\*Needs you\*\*/i, 'do-review Orca mark step must scope --unread to remaining Needs you items');
+  assert.match(markSection, /nothing under \*\*Needs you\*\*[\s\S]*no dot/i, 'do-review Orca mark step must set no dot when nothing is under Needs you');
+  assert.match(markSection, /ignore a failure/i, 'do-review Orca mark step must ignore a failure');
+
+  // Ask-last order: the question step comes after the PR/issue reports, the review status, the 👍/👎 mark, and the short session report.
+  const prCommentIdx = report.indexOf('1. **PR comment:**');
+  const reviewStatusIdx = report.indexOf("the last round's result", prCommentIdx);
+  const shortIssueIdx = report.indexOf('3. **Short issue comment:**');
+  const sessionReportEnd = report.indexOf('```', sessionReportIdx + 3);
+  assert.ok(sessionReportEnd > sessionReportIdx, 'do-review Report must close the short session report block');
+  const askIdx = report.search(/AskUserQuestion|question tool/);
+  assert.ok(prCommentIdx >= 0, 'do-review Report must list PR comment step');
+  assert.ok(reviewStatusIdx > prCommentIdx, 'do-review Report must post review status with PR comment');
+  assert.ok(shortIssueIdx > reviewStatusIdx, 'do-review Report must list short issue comment after PR comment');
+  assert.ok(markIdx > shortIssueIdx, 'do-review Orca mark step must follow the PR and issue reports');
+  assert.ok(askIdx > sessionReportEnd, 'do-review question step must come after the reports, review status, 👍/👎 mark, and short session report');
+
+  const askSection = report.slice(sessionReportEnd + 3);
+  assert.match(askSection, /ORCA_\*/, 'do-review ask step must scope to Orca (ORCA_* env var)');
+  assert.match(report, /outside Orca/i, 'do-review must preserve existing behavior outside Orca');
+  assert.match(askSection, /AskUserQuestion/, 'do-review ask step must name AskUserQuestion');
+  assert.match(askSection, /recommended[\s\S]*first/i, 'do-review ask step must put the recommended option first');
+  assert.match(askSection, /"Other"/, 'do-review ask step must rely on the tool\'s own Other option');
+  assert.match(askSection, /without lettered options[\s\S]*alert only/i, 'do-review ask step must give alert-only for items without lettered options');
+  assert.match(askSection, /no question tool[\s\S]*ends/i, 'do-review ask step must alert and end when the agent has no question tool');
+  assert.match(askSection, /never wait before posting/i, 'do-review must state the never-wait rule');
+  assert.match(askSection, /dismissed or never answered/i, 'do-review must say a dismissed or unanswered card leaves the review as posted');
+  assert.match(askSection, /verify-and-push[\s\S]*three-round cap/i, 'do-review act-on-answer must follow verify-and-push and the three-round cap');
+  assert.match(askSection, /no fourth review/i, 'do-review act-on-answer must keep the three-review limit with no fourth review');
+  assert.match(askSection, /follow-up comment[\s\S]*issue[\s\S]*PR/i, 'do-review act-on-answer must post a short follow-up comment on the issue and PR');
+  assert.match(askSection, /always post the final `review` commit status on a new re-reviewed commit[\s\S]*even if the pass\/fail result did not change/i, 'do-review act-on-answer must always finalize a new re-reviewed commit even when pass/fail is unchanged');
+  assert.match(askSection, /when no new round ran, recompute the last reviewed commit's `review` status[\s\S]*link the PR follow-up comment[\s\S]*leave any unreviewed head past it unmarked/i, 'do-review act-on-answer must recompute last reviewed status on no-new-round answers and leave unreviewed heads unmarked');
+  assert.match(askSection, /`review`[\s\S]*👍\/👎/i, 'do-review act-on-answer must update the review status and 👍/👎 mark if the verdict changed');
+  assert.match(askSection, /orca worktree set --worktree current[^\n]*--read/, 'do-review act-on-answer must clear the unread dot with --read when nothing is left');
+
+  const loopSection = review.match(/^## 4\. The loop\n([\s\S]*?)\n## 5\. Report$/m)?.[1] ?? '';
+  assert.match(loopSection, /After round 3[\s\S]*explicitly directs when settling \*\*Needs you\*\* items[\s\S]*no fourth review/i, 'do-review loop must permit maintainer-directed Needs you fixes after round 3 without a fourth review');
+  assert.match(markSection, /end the session unless \*\*Ask last\*\* applies below/i, 'do-review session report intro must continue to Ask last when applicable');
+
+  // Docs: issue-format.md and GLOSSARY.md describe the question card and held launch while keeping the Runner prompt line.
+  const issueFormat = read('docs/issue-format.md');
+  assert.match(issueFormat, /Delegated run: nobody is watching this session\./, 'docs/issue-format.md must keep the Runner delegated prompt line');
+  assert.match(issueFormat, /question card/i, 'docs/issue-format.md must mention ending on a question card in Orca');
+  assert.match(issueFormat, /holds Hopper's next launch/i, 'docs/issue-format.md must note an open card holds Hopper\'s next launch');
+
+  const glossary = read('GLOSSARY.md');
+  const delegatedEntry = glossary.match(/^\*\*Delegated run\*\*:\n([\s\S]*?)\n_Avoid_:/m)?.[1] ?? '';
+  assert.ok(delegatedEntry, 'GLOSSARY.md must have a Delegated run entry');
+  assert.match(delegatedEntry, /question card/i, 'GLOSSARY.md Delegated run must mention ending on a question card in Orca');
+  assert.match(delegatedEntry, /holds Hopper's next launch/i, 'GLOSSARY.md Delegated run must note an open card holds Hopper\'s next launch');
+});

@@ -129,7 +129,7 @@ The Runner resolves the model pin or level mapping and configured skill, then la
 orca worktree create --name <last segment of the branch> --repo path:<local checkout> --branch <Linear gitBranchName> --agent <agent> --model <model> [--effort <effort>] "--prompt=<agent-specific prefix><skill> <issue id>\nDelegated run: nobody is watching this session." --setup run|skip --linear-issue <issue id> --json
 ```
 
-Codex uses `$` as the prefix; Claude and other agents use `/`. The prompt's second line, `Delegated run: nobody is watching this session.`, tells the skill to make default calls instead of stopping to ask; `do-implement` lists them under **Questions along the way**.
+Codex uses `$` as the prefix; Claude and other agents use `/`. The prompt's second line, `Delegated run: nobody is watching this session.`, tells the skill to make default calls instead of stopping to ask; `do-implement` lists them under **Questions along the way**. In Orca, a delegated run that finishes with lettered **Needs you** choices (such as `do-review`) may still end on a question card after posting its reports; while that card is open, the agent stays `waiting` and holds Hopper's next launch in that worktree until it is answered or dismissed.
 
 Orca requires `--name`. The prompt is one argument in `--prompt=` form, and the Runner calls `execFile` with this argv, never a shell. It refuses an issue id or branch name that isn't plain, so neither can look like a flag.
 

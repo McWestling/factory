@@ -124,7 +124,7 @@ After round 1 or 2, when the verdict isn't `happy`:
 5. **Verify and push** as `do-implement`'s [step 8](../do-implement/SKILL.md#8-verify-and-push) says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed. After pushing (or on the current pushed head when only screenshots were missing or stale), if your own fixes changed what a person sees or you accepted a screenshot Evidence finding, retake the screenshots at `HEAD` and post a new Evidence PR comment as `do-implement`'s [step 9](../do-implement/SKILL.md#9-open-the-draft-pr) says: leave older Evidence comments alone (never edit or delete one) and never rewrite the PR body's screenshots pointer line on a refresh (only add it when posting the first Evidence comment). If `upload` reports screenshots are off, isn't installed in the repo, or the PR has no ticket (so `upload.ts` has no `--issue` id), write one line in the PR body's **Evidence** section saying screenshots weren't taken and why, and carry on — it is not a stop. Don't retake screenshots when your fixes don't change what a person sees, except to resolve an accepted screenshot Evidence finding. A missing `Design review:` or `Design review not run:` line in **Evidence** can be fixed in the PR body on the current pushed head without refreshing screenshots or repeating a completed critique.
 6. **Ask for a re-review.** Post `review` as `pending` on the new head (or the same head when only Evidence changed). Send the reviewer the last reviewed commit, the new head commit (noting when it is unchanged), any merge of the default branch between them, any new Evidence comment and any off-state, unavailable-upload, or design-review line from the PR body, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
-After round 3, change nothing more, except raising ratings and the final check's conflict repair, and go to the report.
+After round 3, change nothing more on your own — except raising ratings, the final check's conflict repair, and fixes the person explicitly directs when settling **Needs you** items (which get no fourth review) — and go to the report.
 
 If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape or has no verdict line, ask it once to restate; a second miss counts as `not happy` for that round.
 
@@ -163,16 +163,16 @@ Post the reports in this order:
 When items remain under **Needs you**:
 
 - **Someone in the session:** ask them about each item first, act on their answers (more fixes go through the loop's verify-and-push rule, and get one more re-review only if the round cap allows), then post the reports with what is still left.
-- **Nobody in the session:** post the reports and end. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run.
+- **Nobody in the session:** never wait before posting — post the reports and `review` status first. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run. Outside Orca (no `ORCA_*` variable set), end after the short session report; in Orca (any `ORCA_*` variable set), also alert with the unread dot and ask lettered choices last, below.
 
-**In Orca**, once the reports are posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. Do it last, so nothing in the review renames the workspace after it, and ignore a failure as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
+**In Orca**, once the reports are posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. When nobody is in the session and items remain under **Needs you**, mark the workspace unread in this same step (`orca worktree set --worktree current --unread --json >/dev/null 2>&1 || true`); a report with nothing under **Needs you** sets no dot. Do this after the reports and `review` status (before any question card), so nothing in the review overwrites it if no one answers, and ignore a failure for either flag as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
 
 ```sh
 m=👎  # 👍 when the last verdict is happy
 b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "$m ${b##*/}" --json >/dev/null 2>&1 || true
 ```
 
-End the session with a short report per **Comment shape** (omit lists of what was fixed and passing checks; close with act-on links in action order plus at most one context link):
+Send a short session report per **Comment shape** (omit lists of what was fixed and passing checks; close with act-on links in action order plus at most one context link), then end the session unless **Ask last** applies below:
 
 ```markdown
 <👍 or 👎> **Review: <verdict><, N left to you when items remain>.**
@@ -187,6 +187,12 @@ End the session with a short report per **Comment shape** (omit lists of what wa
 - [PR #<n>](<PR URL>)
 - [Full report](<PR comment URL>)
 ```
+
+**Ask last (in Orca, when nobody is in the session):** when any `ORCA_*` environment variable is set and items remain under **Needs you**, only after every report above, the `review` commit status and the 👍/👎 mark (with `--unread`) are posted:
+
+- **Never wait before posting.** Nothing in the reports, statuses or tracker comments depends on the card being answered. A card that is dismissed or never answered leaves the review exactly as posted.
+- **Ask lettered choices.** Ask each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
+- **Act on the answer.** Treat an answer as the attended path does: explicitly directed fixes still apply after round 3 (overriding the loop's no-further-changes rule for maintainer-answered items), go through [the loop](#4-the-loop)'s verify-and-push rule, and get one more re-review only if the three-round cap allows (no fourth review; run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head if commits were pushed). Then post a short follow-up comment on the issue (when there is a ticket) and the PR per **Comment shape** saying what was chosen and what is still left. Per [the review status](#the-review-status), always post the final `review` commit status on a new re-reviewed commit linked to the PR follow-up comment even if the pass/fail result did not change; when no new round ran, recompute the last reviewed commit's `review` status from the remaining items, link the PR follow-up comment, and leave any unreviewed head past it unmarked. Update the 👍/👎 mark if the verdict changed, and clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure).
 
 ## Boundaries
 
