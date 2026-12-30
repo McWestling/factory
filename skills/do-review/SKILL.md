@@ -75,7 +75,23 @@ done
 - **An earlier commit:** read the earlier report, the PR comment its status's `target_url` links to (`gh api "repos/{owner}/{repo}/issues/comments/<id>" --jq .body`, with the id after `#issuecomment-`). With no link (that review ended before its report), or a report saying that round was cut short or the reviewer broke read-only, the commit wasn't really reviewed: the review covers the whole PR.
 - **Otherwise** that commit is the **last reviewed commit**, and the review covers the changes since it. Check whether those changes include a merge of the default branch (`git rev-list --first-parent --merges <last>..HEAD`).
 
-Read the issue and its comments, or the PR body when there is no ticket, the PR's comments for the latest **Evidence** comment (opening with `YYYY-MM-DD — Evidence: screenshots at <short sha>`, which is the handoff from `do-implement`), and the diff against the default branch. Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
+Read the issue and its comments, or the PR body when there is no ticket, the PR's comments for the latest **Evidence** comment (opening with `YYYY-MM-DD — Evidence: screenshots at <short sha>`, which is the handoff from `do-implement`), and the diff against the default branch.
+
+When a latest **Evidence** comment names a commit `<evidence>` that is an ancestor of `HEAD` (`git merge-base --is-ancestor <evidence> HEAD`) and merges of the default branch landed after it (`git rev-list --first-parent --merges <evidence>..HEAD` is non-empty), test whether the merged-in changes touch any file the PR itself changes:
+
+```sh
+{
+  for m in $(git rev-list --first-parent --merges <evidence>..HEAD); do
+    git diff --name-only "$m^1" "$m"
+  done | sort -u
+  git diff --name-only origin/<default>...HEAD | sort -u
+} | sort | uniq -d
+```
+
+- **Empty output:** the merged-in changes touch no PR files, so the merge alone doesn't make Evidence stale.
+- **Non-empty output:** the merged-in changes touch those PR files, so the merge makes older Evidence stale. (A commit of the PR's own after `<evidence>` that changes what a person sees, or an `<evidence>` that isn't an ancestor of `HEAD`, still makes older Evidence stale.)
+
+Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brief.md), filling in:
 
 - the issue's goal and acceptance criteria;
 - what the change does;
@@ -86,7 +102,7 @@ Read the issue and its comments, or the PR body when there is no ticket, the PR'
 - the merge-risk rules: the **Rate merge risk** section of `do-implement`'s [pr-template.md](../do-implement/pr-template.md), copied whole;
 - the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
 - the commit under review (`git rev-parse HEAD`);
-- the scope: the whole PR, or the changes since the last reviewed commit, with the earlier report and any merge of the default branch.
+- the scope: the whole PR, or the changes since the last reviewed commit, with the earlier report, any merge of the default branch, and the merge-overlap test result beside it.
 
 ## 3. Start the reviewer
 
@@ -111,20 +127,22 @@ Leave out `--model` or `--effort` when the reviewer has no value for it. Keep th
 
 ## 4. The loop
 
-A **round** is one review by the reviewer. The first review is round 1. The loop stops when the reviewer's verdict is `happy`, or after round 3's verdict.
+A **round** is one review by the reviewer. The first review is round 1. The loop stops when the reviewer's verdict is `happy`, when a round's only open findings are missing or stale screenshot Evidence findings, or after round 3's verdict.
 
 After every round, whatever its verdict, **raise each merge-risk rating** the reviewer found too low. Edit the PR body's **Merge Danger** table with a reason specific to this PR, and change its result line to match. This is a fix, not an item for the person, and it doesn't fail the review. Never lower a rating; only the maintainer does.
 
-After round 1 or 2, when the verdict isn't `happy`:
+When the loop stops at this round (verdict is `happy`, only screenshot Evidence findings remain open, or round 3 ended) and the reviewer reported a missing or stale screenshot Evidence finding you agree with, **resolve it on the current pushed head** before going to the report: retake the screenshots at `HEAD` and post a new Evidence PR comment as step 5 below describes (or write the off/unavailable line in **Evidence** when screenshots are off, `upload.ts` isn't installed, or there is no ticket). Do not run a re-review round or post `review` as `pending` on the unchanged head for it. List each resolved screenshot finding in the report as fixed, naming the new Evidence comment. If you can't refresh the screenshots, list the finding under **Needs you**, so the `review` status is `failure` per [the review status](#the-review-status).
+
+After round 1 or 2, when the verdict isn't `happy` and at least one non-screenshot finding remains open:
 
 1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
 2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary, Evidence or Merge Danger wrong, update them, raising a rating but never lowering one (and never rewriting the Evidence screenshots pointer line on a refresh).
 3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix is **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.
-5. **Verify and push** as `do-implement`'s [step 8](../do-implement/SKILL.md#8-verify-and-push) says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed. After pushing (or on the current pushed head when only screenshots were missing or stale), if your own fixes changed what a person sees or you accepted a screenshot Evidence finding, retake the screenshots at `HEAD` and post a new Evidence PR comment as `do-implement`'s [step 9](../do-implement/SKILL.md#9-open-the-draft-pr) says: leave older Evidence comments alone (never edit or delete one) and never rewrite the PR body's screenshots pointer line on a refresh (only add it when posting the first Evidence comment). If `upload` reports screenshots are off, isn't installed in the repo, or the PR has no ticket (so `upload.ts` has no `--issue` id), write one line in the PR body's **Evidence** section saying screenshots weren't taken and why, and carry on — it is not a stop. Don't retake screenshots when your fixes don't change what a person sees, except to resolve an accepted screenshot Evidence finding. A missing `Design review:` or `Design review not run:` line in **Evidence** can be fixed in the PR body on the current pushed head without refreshing screenshots or repeating a completed critique.
-6. **Ask for a re-review.** Post `review` as `pending` on the new head (or the same head when only Evidence changed). Send the reviewer the last reviewed commit, the new head commit (noting when it is unchanged), any merge of the default branch between them, any new Evidence comment and any off-state, unavailable-upload, or design-review line from the PR body, and what happened to each open finding: fixed (with the commit and test), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
+5. **Verify and push** as `do-implement`'s [step 8](../do-implement/SKILL.md#8-verify-and-push) says: merge the latest default branch, commit, run the repo's full check or preflight, and push only the commit that passed. After pushing (or on the current pushed head when a non-screenshot finding was answered without pushing and you also accepted a screenshot Evidence finding), if your own fixes changed what a person sees or you accepted a screenshot Evidence finding, retake the screenshots at `HEAD` and post a new Evidence PR comment as `do-implement`'s [step 9](../do-implement/SKILL.md#9-open-the-draft-pr) says: leave older Evidence comments alone (never edit or delete one) and never rewrite the PR body's screenshots pointer line on a refresh (only add it when posting the first Evidence comment). If `upload` reports screenshots are off, isn't installed in the repo, or the PR has no ticket (so `upload.ts` has no `--issue` id), write one line in the PR body's **Evidence** section saying screenshots weren't taken and why, and carry on — it is not a stop. If you can't refresh the screenshots for an accepted screenshot Evidence finding (other than those off/unavailable states), list it under **Needs you**. Don't retake screenshots when your fixes don't change what a person sees, except to resolve an accepted screenshot Evidence finding. A missing `Design review:` or `Design review not run:` line in **Evidence** can be fixed in the PR body on the current pushed head without refreshing screenshots or repeating a completed critique.
+6. **Ask for a re-review.** Post `review` as `pending` on the new head (or on the same head when a non-screenshot finding was answered without pushing, such as a pushback or a missing `Design review:` line in the PR body; never on an unchanged head for a screenshot-only refresh). Send the reviewer the last reviewed commit, the new head commit (noting when it is unchanged), any merge of the default branch between them along with the merge-overlap test result from [step 2](#2-brief-the-reviewer), any new Evidence comment and any off-state, unavailable-upload, or design-review line from the PR body, and what happened to each open finding: fixed (with the commit and test, or the new Evidence comment), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
-After round 3, change nothing more on your own — except raising ratings, the final check's conflict repair, and fixes the person explicitly directs when settling **Needs you** items (which get no fourth review) — and go to the report.
+After round 3, change nothing more on your own — except raising ratings, resolving a missing or stale screenshot Evidence finding on the current head, the final check's conflict repair, and fixes the person explicitly directs when settling **Needs you** items (which get no fourth review) — and go to the report.
 
 If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape or has no verdict line, ask it once to restate; a second miss counts as `not happy` for that round.
 
@@ -141,7 +159,7 @@ Write the **full report** first to a file (never inline with shell escapes). It 
 
 **Findings:**
 
-1. `<severity>` `<file:line>` <the finding in a few words>. <Fixed in `<sha>`, test `<name>` / Fixed in `<sha>`, not re-reviewed / Pushed back: <reason>; the reviewer <dropped it / kept it> / Filed as <ID> / Left to you / Still open>.
+1. `<severity>` `<file:line>` <the finding in a few words>. <Fixed in `<sha>`, test `<name>` / Fixed in `<sha>`, not re-reviewed / Fixed in Evidence comment <URL> / Pushed back: <reason>; the reviewer <dropped it / kept it> / Filed as <ID> / Left to you / Still open>.
 
 **Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`, and whether it was behind the default branch; any `review` status that wasn't posted, and why>.
 

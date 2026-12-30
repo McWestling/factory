@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import vm from 'node:vm';
@@ -1043,4 +1043,203 @@ test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Ne
   const delegatedEntry = glossary.match(/^\*\*Delegated run\*\*:\n([\s\S]*?)\n_Avoid_:/m)?.[1] ?? '';
   assert.match(delegatedEntry, /`do-implement`[\s\S]*`do-review`[\s\S]*`do-closeout`/, 'GLOSSARY.md Delegated run must cover do-implement, do-review, and do-closeout');
   assert.match(delegatedEntry, /end of an implement run holds the automatic review/i, 'GLOSSARY.md Delegated run must say an open card at the end of an implement run holds the automatic review');
+});
+
+test('do-review SKILL.md and reviewer-brief.md keep screenshot findings non-blocking and scope merge staleness to touched PR files', () => {
+  const review = read('skills/do-review/SKILL.md');
+  const reviewer = read('skills/do-review/reviewer-brief.md');
+
+  // reviewer-brief.md: screenshot findings never hold up happy, beside nits and merge-risk; Design review line unchanged.
+  const findingsSection = reviewer.match(/^## Findings\n([\s\S]*?)\n## Re-reviews$/m)?.[1] ?? '';
+  assert.ok(findingsSection, 'reviewer-brief.md must have a ## Findings section before ## Re-reviews');
+  assert.match(
+    findingsSection,
+    /Nits,\s*merge-risk findings,\s*and missing or stale screenshot Evidence findings never hold up `happy`/i,
+    'reviewer-brief.md Findings must place screenshot Evidence findings beside nits and merge-risk findings as never holding up happy',
+  );
+  assert.match(
+    findingsSection,
+    /still report them/i,
+    'reviewer-brief.md Findings must tell the reviewer to still report screenshot Evidence findings',
+  );
+  assert.match(
+    findingsSection,
+    /Design review:[\s\S]*Design review not run:[\s\S]*still holds up `happy`/i,
+    'reviewer-brief.md Findings must keep missing Design review lines holding up happy',
+  );
+
+  // reviewer-brief.md: Scope, A merged default branch, Meets the brief, and Re-reviews carry the merge-staleness rule.
+  const scopeSection = reviewer.match(/^\*\*Scope:\*\*\s*[^\n]*\n([\s\S]*?)\n## Brief$/m)?.[1] ?? '';
+  assert.ok(scopeSection, 'reviewer-brief.md must have a Scope section before ## Brief');
+  assert.match(scopeSection, /touch no PR files[\s\S]*touch PR files/i, 'reviewer-brief.md Scope must carry the merge-overlap result beside the merged-default-branch note');
+
+  const mergedSection = reviewer.match(/^## A merged default branch\n([\s\S]*?)\n## Five lenses$/m)?.[1] ?? '';
+  assert.ok(mergedSection, 'reviewer-brief.md must have ## A merged default branch before ## Five lenses');
+  assert.match(
+    mergedSection,
+    /merge of the default branch alone doesn't make Evidence stale[\s\S]*touch files the PR itself changes/i,
+    'reviewer-brief.md A merged default branch must state merges alone do not make Evidence stale unless they touch PR files',
+  );
+
+  const meetsBrief = reviewer.match(/^1\. \*\*Meets the brief\.\*\*[^\n]+/m)?.[0] ?? '';
+  assert.match(
+    meetsBrief,
+    /PR commit of its own that changes what a person sees[\s\S]*merge of the default branch whose merged-in changes touch files the PR itself changes/i,
+    'reviewer-brief.md Meets the brief must keep PR commits making Evidence stale while narrowing merge staleness to touched PR files',
+  );
+  assert.match(
+    meetsBrief,
+    /merge of the default branch alone does not make Evidence stale/i,
+    'reviewer-brief.md Meets the brief must state a merge of the default branch alone does not make Evidence stale',
+  );
+
+  const reReviews = reviewer.match(/^## Re-reviews\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.ok(reReviews, 'reviewer-brief.md must have a ## Re-reviews section');
+  assert.doesNotMatch(reReviews, /when only Evidence changed/i, 'reviewer-brief.md Re-reviews must not imply re-reviews run when only Evidence changed');
+  assert.match(reReviews, /without holding up `happy`/i, 'reviewer-brief.md Re-reviews must keep screenshot Evidence findings from holding up happy');
+
+  // SKILL.md: step 2 mechanical merge-overlap test and brief handoff.
+  const briefStep = review.match(/^## 2\. Brief the reviewer\n([\s\S]*?)\n## 3\. Start the reviewer$/m)?.[1] ?? '';
+  assert.ok(briefStep, 'do-review SKILL.md must have ## 2. Brief the reviewer');
+  assert.match(briefStep, /git rev-list --first-parent --merges <evidence>\.\.HEAD/, 'do-review step 2 must inspect merges after <evidence>');
+  assert.match(briefStep, /git diff --name-only "\$m\^1" "\$m"/, 'do-review step 2 must inspect each merge commit diff via $m^1 $m');
+  assert.match(briefStep, /git diff --name-only origin\/<default>\.\.\.HEAD/, 'do-review step 2 must compare against the PR changed files');
+  assert.match(briefStep, /merge-overlap test result/i, 'do-review step 2 must pass the merge-overlap test result in the brief');
+
+  // SKILL.md: step 4 loop stops on screenshot-only findings, resolves on current head, never re-reviews or posts pending on unchanged head for screenshots, and lists unrefreshable screenshots under Needs you.
+  const loopSection = review.match(/^## 4\. The loop\n([\s\S]*?)\n## 5\. Report$/m)?.[1] ?? '';
+  assert.ok(loopSection, 'do-review SKILL.md must have ## 4. The loop');
+  assert.match(
+    loopSection,
+    /loop stops when the reviewer's verdict is `happy`, when a round's only open findings are missing or stale screenshot Evidence findings, or after round 3's verdict/i,
+    'do-review loop must stop when only missing or stale screenshot Evidence findings remain open',
+  );
+  assert.match(
+    loopSection,
+    /Do not run a re-review round or post `review` as `pending` on the unchanged head for it/i,
+    'do-review loop must forbid re-review rounds and pending statuses on an unchanged head for screenshot refreshes',
+  );
+  assert.match(
+    loopSection,
+    /List each resolved screenshot finding in the report as fixed, naming the new Evidence comment/i,
+    'do-review loop must record resolved screenshot findings as fixed naming the new Evidence comment',
+  );
+  assert.match(
+    loopSection,
+    /If you can't refresh the screenshots, list the finding under \*\*Needs you\*\*, so the `review` status is `failure`/i,
+    'do-review loop must route unrefreshable screenshot findings to Needs you so review status is failure',
+  );
+
+  const step6 = loopSection.match(/^6\. \*\*Ask for a re-review\.\*\*[^\n]+/m)?.[0] ?? '';
+  assert.ok(step6, 'do-review loop must have step 6');
+  assert.doesNotMatch(step6, /same head when only Evidence changed/i, 'do-review step 6 must no longer ask for a re-review on the same head when only Evidence changed');
+  assert.match(step6, /never on an unchanged head for a screenshot-only refresh/i, 'do-review step 6 must forbid unchanged-head re-reviews for screenshot-only refreshes');
+  assert.match(step6, /merge-overlap test result/i, 'do-review step 6 must pass the merge-overlap test result on re-reviews');
+
+  // SKILL.md: step 5 Report Findings template supports fixing via Evidence comment.
+  const reportSection = review.match(/^## 5\. Report\n([\s\S]*?)\n## Boundaries$/m)?.[1] ?? '';
+  assert.match(reportSection, /Fixed in Evidence comment <URL>/, 'do-review Report Findings template must include Fixed in Evidence comment <URL>');
+});
+
+test('do-review mechanical merge-overlap command detects only merges that touch PR files', () => {
+  const review = read('skills/do-review/SKILL.md');
+  const briefStep = review.match(/^## 2\. Brief the reviewer\n([\s\S]*?)\n## 3\. Start the reviewer$/m)?.[1] ?? '';
+  const shBlocks = [...briefStep.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const overlapScript = shBlocks.find((block) => block.includes('<evidence>') && block.includes('<default>'));
+  assert.ok(overlapScript, 'do-review step 2 must contain a fenced sh merge-overlap command using <evidence> and <default>');
+
+  const tmp = mkdtempSync(join(tmpdir(), 'merge-overlap-'));
+  try {
+    const bare = join(tmp, 'origin.git');
+    const work = join(tmp, 'work');
+    const run = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'Test',
+          GIT_AUTHOR_EMAIL: 'test@example.com',
+          GIT_COMMITTER_NAME: 'Test',
+          GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+      }).trim();
+    const write = (rel: string, content: string) => {
+      const full = join(work, rel);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content);
+    };
+
+    run(tmp, 'init', '--bare', '--initial-branch=main', bare);
+    run(tmp, 'clone', bare, work);
+    write('ui/card.tsx', 'export const card = "v1";\n');
+    write('other/file.ts', 'export const other = "v1";\n');
+    run(work, 'add', '.');
+    run(work, 'commit', '-m', 'Initial');
+    run(work, 'push', '-u', 'origin', 'main');
+
+    // PR branch edits ui/card.tsx; Evidence is taken at this commit.
+    run(work, 'checkout', '-b', 'pr-branch');
+    write('ui/card.tsx', 'export const card = "pr-v1";\n');
+    run(work, 'add', 'ui/card.tsx');
+    run(work, 'commit', '-m', 'Update card UI');
+    const evidenceSha = run(work, 'rev-parse', '--short', 'HEAD');
+
+    const runOverlap = () => {
+      const cmd = overlapScript.replaceAll('<evidence>', evidenceSha).replaceAll('<default>', 'main');
+      const res = spawnSync('sh', ['-c', cmd], { cwd: work, encoding: 'utf8' });
+      assert.equal(res.status, 0, `overlap script failed: ${res.stderr}`);
+      return res.stdout.trim();
+    };
+
+    // Main changes an unrelated file and is merged into the PR -> no overlap.
+    run(work, 'checkout', 'main');
+    write('other/file.ts', 'export const other = "v2";\n');
+    run(work, 'add', 'other/file.ts');
+    run(work, 'commit', '-m', 'Main unrelated 1');
+    run(work, 'push', 'origin', 'main');
+
+    run(work, 'checkout', 'pr-branch');
+    run(work, 'merge', '--no-edit', 'origin/main');
+    assert.equal(runOverlap(), '', 'merge touching only unrelated files must not flag overlap');
+
+    // Second merge touches the same unrelated file, and main advances further without merging -> still no overlap.
+    run(work, 'checkout', 'main');
+    write('other/file.ts', 'export const other = "v3";\n');
+    run(work, 'add', 'other/file.ts');
+    run(work, 'commit', '-m', 'Main unrelated 2');
+    run(work, 'push', 'origin', 'main');
+
+    run(work, 'checkout', 'pr-branch');
+    run(work, 'merge', '--no-edit', 'origin/main');
+
+    run(work, 'checkout', 'main');
+    write('other/third.ts', 'export const third = 1;\n');
+    run(work, 'add', 'other/third.ts');
+    run(work, 'commit', '-m', 'Main ahead of merge');
+    run(work, 'push', 'origin', 'main');
+
+    run(work, 'checkout', 'pr-branch');
+    run(work, 'fetch', 'origin');
+    assert.equal(runOverlap(), '', 'repeated merges of the same unrelated file and unmerged main commits must not flag overlap');
+
+    // Main changes a file the PR itself changes (ui/card.tsx) and is merged into the PR -> flags ui/card.tsx.
+    run(work, 'checkout', 'main');
+    write('ui/card.tsx', 'export const card = "v1";\nexport const extra = true;\n');
+    run(work, 'add', 'ui/card.tsx');
+    run(work, 'commit', '-m', 'Main touches card');
+    run(work, 'push', 'origin', 'main');
+
+    run(work, 'checkout', 'pr-branch');
+    const mergeAttempt = spawnSync('git', ['merge', '--no-edit', 'origin/main'], { cwd: work, encoding: 'utf8' });
+    if (mergeAttempt.status !== 0) {
+      write('ui/card.tsx', 'export const card = "pr-v1";\nexport const extra = true;\n');
+      run(work, 'add', 'ui/card.tsx');
+      run(work, 'commit', '--no-edit');
+    }
+    assert.equal(runOverlap(), 'ui/card.tsx', 'merge touching a PR file must report that file');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

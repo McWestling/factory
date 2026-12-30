@@ -8,8 +8,8 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 
 **Scope:** <one of these two>
 
-- **The whole PR:** `git diff origin/<default branch>...<sha>`.
-- **Changes since `<last>`,** the last commit an earlier review covered: the PR's own commits since it (`git log --first-parent --no-merges -p <last>..<sha>`)<, and the merge of the default branch at `<merge sha>`; see [A merged default branch](#a-merged-default-branch)>. The earlier report is below for context: <the earlier report>
+- **The whole PR:** `git diff origin/<default branch>...<sha>`<. Merged default branch since the latest Evidence comment: <none / merged-in changes touch no PR files — Evidence stays fresh / merged-in changes touch PR files: <list> — Evidence is stale>>.
+- **Changes since `<last>`,** the last commit an earlier review covered: the PR's own commits since it (`git log --first-parent --no-merges -p <last>..<sha>`)<, and the merge of the default branch at `<merge sha>`; see [A merged default branch](#a-merged-default-branch) (merged-in changes since the latest Evidence comment <touch no PR files — Evidence stays fresh / touch PR files: <list> — Evidence is stale>)>. The earlier report is below for context: <the earlier report>
 
 ## Brief
 
@@ -36,11 +36,13 @@ When the changes you review include a merge of the default branch, the fixer say
 - the conflict fixes in the merge (`git show <merge>` shows only the hunks that differ from both sides);
 - places where the merged-in changes (`git diff <merge>^1 <merge>`) touch the same code as the PR.
 
+A merge of the default branch alone doesn't make Evidence stale: trust the fixer's merge-overlap result in Scope (stale only when the merged-in changes touch files the PR itself changes).
+
 ## Five lenses
 
 Review the diff once, through all five:
 
-1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope? When the repo's `AGENTS.md` has a `## Help` heading, a change a person can see with no Help change and no `None:` reason in **Help:** is a finding. For a change a person can see, unless the PR body's **Evidence** section says screenshots are off or upload is unavailable (for example, no ticket), no Evidence comment, or an Evidence comment whose named commit predates a commit that changes what a person sees, is a finding. When the repo root has `.impeccable/config.json` and the change touches UI files a person can see, having neither a `Design review:` nor a `Design review not run:` line in **Evidence** is a finding.
+1. **Meets the brief.** Does it do what the goal and acceptance criteria ask, and nothing out of scope? When the repo's `AGENTS.md` has a `## Help` heading, a change a person can see with no Help change and no `None:` reason in **Help:** is a finding. For a change a person can see, unless the PR body's **Evidence** section says screenshots are off or upload is unavailable (for example, no ticket), no Evidence comment, or an Evidence comment whose named commit predates a PR commit of its own that changes what a person sees — or a merge of the default branch whose merged-in changes touch files the PR itself changes, per the fixer's note — is a finding (a merge of the default branch alone does not make Evidence stale). When the repo root has `.impeccable/config.json` and the change touches UI files a person can see, having neither a `Design review:` nor a `Design review not run:` line in **Evidence** is a finding.
 2. **Architecture.** Does it fit the repo's existing patterns and boundaries, or fight them?
 3. **Security.** Look at any change that takes input from a less trusted party, or that touches auth, secrets, file paths, shell commands, queries, outbound requests, CI workflows, or text an agent will act on. Follow that input from where it enters to where it is used. Raise a security finding only when you can name who the attacker is, what they control, which check should have stopped them, and what they get; that is its failure scenario. A missing best practice that harms nobody is a `nit` at most. If another layer already blocks the attack, say which and make it a `nit`. If the answer depends on something outside the repo, such as deploy config or a provider setting, state that open question instead of guessing. Severity follows the harm you can show, not how alarming it sounds.
 4. **Future regret.** What will the next person to change this code curse? Hidden coupling, a name that lies, a choice that is hard to undo.
@@ -75,16 +77,16 @@ or
 Verdict: not happy until 1, 3 are fixed
 ```
 
-List only the findings you still need fixed. `happy` means none are left and the full check passed. Nits and merge-risk findings never hold up `happy`: the fixer raises the rating either way.
+List only the findings you still need fixed. `happy` means none are left and the full check passed. Nits, merge-risk findings, and missing or stale screenshot Evidence findings never hold up `happy`: still report them, and the fixer acts on merge-risk and screenshot findings either way (a missing `Design review:` or `Design review not run:` line still holds up `happy`).
 
 When you run as an Orca worker, put the whole report, every finding and the verdict line, in the `worker_done` body, not a summary. Write it to a scratch file outside the repo and pass `--body "$(cat <file>)"`, so the shell doesn't run its backticked spans; a scratch file doesn't break read-only.
 
 ## Re-reviews
 
-When the fixer asks you to look again, it names the last commit you reviewed and the new head. Review only the PR's own commits between them (`git log --first-parent --no-merges -p <last>..<head>`, which is empty when only Evidence changed), and follow [A merged default branch](#a-merged-default-branch) when the fixer says it merged one in. Then:
+When the fixer asks you to look again, it names the last commit you reviewed and the new head. Review only the PR's own commits between them (`git log --first-parent --no-merges -p <last>..<head>`, which is empty when the head is unchanged, such as a pushback or PR-body fix), and follow [A merged default branch](#a-merged-default-branch) when the fixer says it merged one in. Then:
 
 - confirm each earlier finding is fixed, or say why it isn't;
-- if any new commit changes what a person sees, confirm the latest Evidence comment covers it (unless **Evidence** says screenshots are off or upload is unavailable);
+- if any new PR commit of its own changes what a person sees — or a merge of the default branch touched files the PR itself changes, per the fixer's note — report a stale screenshot Evidence finding when the latest Evidence comment doesn't cover it (unless **Evidence** says screenshots are off or upload is unavailable), without holding up `happy`;
 - weigh each pushback's reason, and either drop the finding or keep it in your verdict;
 - leave out of your verdict a finding the fixer reports as filed or left to the person;
 - rerun the full check on the new head;
