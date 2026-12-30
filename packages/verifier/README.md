@@ -143,7 +143,8 @@ A main run skips a check only when all of these hold for the commit it verifies
 - GitHub lists a merged PR for the commit.
 - The commit's tree is identical to the PR head's tree.
 - This workflow's PR run on that head has a job with the check's name that concluded
-  `success`. A same-named job in another workflow doesn't count.
+  `success`. A same-named job in another workflow, or this workflow's own `plan` or
+  `verifier` job, doesn't count.
 
 Every other check runs, including one the PR never triggered, so a missing
 trigger still gets reported. If anything is in doubt, the check runs: no merged

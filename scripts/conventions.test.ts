@@ -574,7 +574,7 @@ test('Verifier main-run reporting skips manual cancellations but reports timed-o
 
 // Runs the plan job's real skip script against a fake GitHub. `prs` maps a PR head SHA to its tree and jobs.
 // `attempt: 'earlier'` is a job a rerun replaced, which GitHub lists only on request.
-type FakeCheck = { name: string; conclusion: string | null; workflow?: string; event?: string; attempt?: 'earlier' };
+type FakeCheck = { name: string; conclusion: string | null; workflow?: string; event?: string; attempt?: 'earlier'; step?: string };
 type FakePr = { tree: string; checks: FakeCheck[]; merged?: boolean };
 async function planOnMain(opts: { prs: Record<string, FakePr>; planned?: string[]; after?: string; failing?: string }) {
   const packaged = read('packages/verifier/factory-verifier.yml');
@@ -599,7 +599,7 @@ async function planOnMain(opts: { prs: Record<string, FakePr>; planned?: string[
       listWorkflowRuns: call('runs', ({ workflow_id, event, head_sha }) => [{ id: { workflow_id, event, head_sha } }]),
       listJobsForWorkflowRun: call('jobs', ({ run_id, filter }) => opts.prs[run_id.head_sha].checks.filter((check) =>
         (check.workflow ?? 'factory-verifier.yml') === run_id.workflow_id && (check.event ?? 'pull_request') === run_id.event &&
-        (filter === 'all' || !check.attempt))),
+        (filter === 'all' || !check.attempt)).map(({ step, ...job }) => ({ ...job, steps: [{ name: step ?? 'Run check' }] }))),
     },
   };
   const outputs: Record<string, string> = {};
@@ -624,6 +624,13 @@ test('A main run with every check proven plans an empty matrix, which the verifi
   const gate = read('packages/verifier/factory-verifier.yml').match(/PASSED: \$\{\{ (.+) \}\}/)?.[1] ?? '';
   const needs = { plan: { result: 'success', outputs: { checks: '[]' } }, checks: { result: 'skipped' } };
   assert.equal(vm.runInNewContext(gate, { needs }), true);
+});
+
+test("A main run does not take Verifier's own plan or verifier job as proof of a check with that name", async () => {
+  const own = [{ ...passed('plan'), step: 'Set up job' }, { ...passed('verifier'), step: 'Require successful checks' }];
+  assert.deepEqual(await planOnMain({ planned: ['plan', 'verifier', 'unit'], prs: { head: { tree: 'tree', checks: [...own, passed('unit')] } } }), ['plan', 'verifier']);
+  const checksJob = read('packages/verifier/factory-verifier.yml').split(/^  checks:\n/m)[1].split(/^  \w+:/m)[0];
+  assert.match(checksJob, /^      - name: Run check$/m, 'the skip rule finds matrix jobs by this step name');
 });
 
 test('A dispatched main run applies the skip rule to its after commit, not the tip of main', async () => {
