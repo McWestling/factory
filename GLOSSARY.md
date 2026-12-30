@@ -77,7 +77,7 @@ A `wayfinder:grilling` ticket `do-refine` creates in a map when a session leaves
 _Avoid_: slicing ticket
 
 **Stage**:
-Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement or fix, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️, 🔍 and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` also sets 🔍 when it starts the reviewer, and `do-closeout` and `do-refine` set ✅ on a **Good to close** verdict.
+Where a launched issue is in its life, marked with an emoji on its Orca workspace name: 🗺️ refine or 🛠️ implement or fix, then 🔍 review, 🧹 closeout and ✅ done. The Runner sets 🗺️, 🛠️, 🔍 and 🧹 at launch, on the workspace and in its Linear messages, and holds them in one constant. `do-review` also sets 🔍 when it starts the reviewer, and `do-closeout` and `do-refine` set ✅ on a **Good to close** verdict. `do-implement` sets ❌ when it stops without a verified draft PR, replacing the stage emoji until the next mark.
 _Avoid_: phase, step
 
 ## Verifier
