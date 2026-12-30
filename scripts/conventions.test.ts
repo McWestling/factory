@@ -1152,18 +1152,19 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
   try {
     const bare = join(tmp, 'origin.git');
     const work = join(tmp, 'work');
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
     const run = (cwd: string, ...args: string[]) =>
       execFileSync('git', args, {
         cwd,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: 'Test',
-          GIT_AUTHOR_EMAIL: 'test@example.com',
-          GIT_COMMITTER_NAME: 'Test',
-          GIT_COMMITTER_EMAIL: 'test@example.com',
-        },
+        env: gitEnv,
       }).trim();
     const write = (rel: string, content: string) => {
       const full = join(work, rel);
@@ -1188,7 +1189,7 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
 
     const runOverlap = () => {
       const cmd = overlapScript.replaceAll('<evidence>', evidenceSha).replaceAll('<default>', 'main');
-      const res = spawnSync('sh', ['-c', cmd], { cwd: work, encoding: 'utf8' });
+      const res = spawnSync('sh', ['-c', cmd], { cwd: work, encoding: 'utf8', env: gitEnv });
       assert.equal(res.status, 0, `overlap script failed: ${res.stderr}`);
       return res.stdout.trim();
     };
@@ -1232,11 +1233,17 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
     run(work, 'push', 'origin', 'main');
 
     run(work, 'checkout', 'pr-branch');
-    const mergeAttempt = spawnSync('git', ['merge', '--no-edit', 'origin/main'], { cwd: work, encoding: 'utf8' });
+    const mergeAttempt = spawnSync('git', ['merge', '--no-edit', 'origin/main'], {
+      cwd: work,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: gitEnv,
+    });
     if (mergeAttempt.status !== 0) {
+      assert.ok(existsSync(join(work, '.git', 'MERGE_HEAD')), `expected merge conflict, got: ${mergeAttempt.stderr}`);
       write('ui/card.tsx', 'export const card = "pr-v1";\nexport const extra = true;\n');
       run(work, 'add', 'ui/card.tsx');
-      run(work, 'commit', '--no-edit');
+      run(work, 'commit', '-m', 'Merge main touching card');
     }
     assert.equal(runOverlap(), 'ui/card.tsx', 'merge touching a PR file must report that file');
   } finally {
