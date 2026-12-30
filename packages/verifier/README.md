@@ -130,6 +130,10 @@ An empty plan passes. New PR runs cancel older runs for that PR; main runs never
 cancel each other. Checks can use an optional repo-owned composite action at
 `.github/actions/factory-verifier-setup` to install tools before running.
 
+Matrix jobs run on `ubuntu-latest`. The seconds-long jobs around them, and all
+of Autopilot's, run on GitHub's cheaper 1-vCPU `ubuntu-slim`, since every job
+bills at least a whole minute.
+
 
 ## Main-run reporting
 

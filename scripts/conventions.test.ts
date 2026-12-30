@@ -429,10 +429,22 @@ test('do-implement Step 10, PR autopilot bullet, and Final check agree on stoppi
   assert.match(noAutopilotBullet, /when every check passes, run the \[final check\]\(#final-check\), then stop and report the PR\. The maintainer reviews, marks it ready and merges\./);
 });
 
+test('installed workflows match the packaged ones, and only the checks matrix uses the full-size runner', () => {
+  const runners: Record<string, Record<string, string>> = {
+    'factory-verifier.yml': { plan: 'ubuntu-slim', checks: 'ubuntu-latest', verifier: 'ubuntu-slim', report: 'ubuntu-slim' },
+    'autopilot.yml': { find: 'ubuntu-slim', evaluate: 'ubuntu-slim' },
+    'autopilot-pr.yml': { notify: 'ubuntu-slim' },
+  };
+  for (const [name, expected] of Object.entries(runners)) {
+    const packaged = read(`packages/verifier/${name}`);
+    assert.equal(read(`.github/workflows/${name}`), packaged, `.github/workflows/${name} must stay identical to packages/verifier/${name}`);
+    const jobs = packaged.split(/^jobs:\n/m)[1].split(/^  (?=[\w-]+:)/m).slice(1);
+    assert.deepEqual(Object.fromEntries(jobs.map((job) => [job.match(/^[\w-]+/)?.[0], job.match(/^    runs-on: (.+)$/m)?.[1]])), expected, name);
+  }
+});
+
 test('Verifier main-run reporting skips manual cancellations but reports timed-out checks', async () => {
   const packaged = read('packages/verifier/factory-verifier.yml');
-  const installed = read('.github/workflows/factory-verifier.yml');
-  assert.equal(installed, packaged, '.github/workflows/factory-verifier.yml must stay identical to packages/verifier/factory-verifier.yml');
 
   const reportBlock = packaged.split(/^  report:\n/m)[1]?.split(/^  \w+:/m)[0] ?? '';
   assert.ok(reportBlock, 'factory-verifier.yml must define a report job');
