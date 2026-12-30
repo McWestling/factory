@@ -438,7 +438,7 @@ test('installed workflows match the packaged ones, and only the checks matrix us
   for (const [name, expected] of Object.entries(runners)) {
     const packaged = read(`packages/verifier/${name}`);
     assert.equal(read(`.github/workflows/${name}`), packaged, `.github/workflows/${name} must stay identical to packages/verifier/${name}`);
-    const jobs = packaged.split(/^jobs:\n/m)[1].split(/^  (?=[\w-]+:$)/m).slice(1);
+    const jobs = packaged.split(/^jobs:\n/m)[1].split(/^  (?=[\w-]+:)/m).slice(1);
     assert.deepEqual(Object.fromEntries(jobs.map((job) => [job.match(/^[\w-]+/)?.[0], job.match(/^    runs-on: (.+)$/m)?.[1]])), expected, name);
   }
 });
