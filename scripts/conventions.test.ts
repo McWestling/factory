@@ -1458,8 +1458,9 @@ test('do-closeout runs every step with an exact command in both kinds of run, an
   assert.match(rule, /not its \*\*Closeout runs it\*\* or \*\*You run it\*\* label/, 'the label never decides');
   assert.match(rule, /\*\*Before merge\*\* steps never run/, 'before-merge steps never run');
   assert.match(rule, /without (?:one|a `Pass:` line) passes on exit code 0[^\n]*exit code only/i, 'no Pass: line means exit code 0, and the report says so');
-  assert.match(rule, /\*\*Edited after the merge\.\*\*[^\n]*userContentEdits[^\n]*anyone but the signed-in account[^\n]*stays open/, 'a PR body someone else edited after the merge is not approved');
-  assert.match(rule, /\*\*Steps with no box\.\*\*[^\n]*\*\*Repo steps:\*\*[^\n]*later closeout skips/, 'AGENTS.md items are recorded in the completion comment');
+  assert.match(rule, /\*\*Edited after the merge\.\*\*[^\n]*userContentEdits[^\n]*anyone but the signed-in account[^\n]*at or after `mergedAt`[^\n]*`hasNextPage` is true[^\n]*stays open/, 'a PR body someone else edited after the merge is not approved');
+  assert.match(rule, /\*\*Steps with no box\.\*\*[^\n]*partial landing[^\n]*\*\*Repo steps \(PR #<n>\):\*\*[^\n]*later closeout of the same PR skips/, 'AGENTS.md items are recorded per PR, partial landings included');
+  assert.match(closeout, /^\*\*Partial landing\.\*\*[^\n]*\*\*Repo steps\*\* line/m, 'a partial landing keeps the record too');
   assert.match(rule, /git pull --ff-only <remote> <default branch>[^\n]*merge-base --is-ancestor <merge commit> HEAD/, 'the pull names its target and the checkout must hold the merge');
   assert.match(rule, /git pull --ff-only[^\n]*clean[^\n]*default branch[^\n]*fast-forward[^\n]*no stash, no branch switch/i, 'the guarded pull applies to both kinds of run');
   assert.match(rule, /\*\*Production deploys\.\*\*[^\n]*only when the repo's `AGENTS\.md`[^\n]*doubtful case counts as a deploy/i, 'deploys need the repo switch');
