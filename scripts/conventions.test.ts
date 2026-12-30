@@ -883,3 +883,30 @@ test('do-review, issue-format, and GLOSSARY agree on the Orca Needs you unread a
   assert.match(delegatedEntry, /question card/i, 'GLOSSARY.md Delegated run must mention ending on a question card in Orca');
   assert.match(delegatedEntry, /holds Hopper's next launch/i, 'GLOSSARY.md Delegated run must note an open card holds Hopper\'s next launch');
 });
+
+test('do-factory-fridays skill, tracker doc, README, and public page agree on the Factory Fridays contract', () => {
+  const skill = read('skills/do-factory-fridays/SKILL.md');
+  const meta = frontmatter(skill);
+  assert.equal(meta.name, 'do-factory-fridays');
+  assert.match(skill, /^disable-model-invocation:\s*true$/m, 'do-factory-fridays must disable model invocation');
+  assert.match(skill, /2026-12-30/, 'do-factory-fridays must state the 2026-12-30 first window start');
+  assert.match(skill, /Factory Fridays: <start> to <end>/, 'do-factory-fridays must name the report document title pattern');
+  assert.match(skill, /\*\*Factory Fridays\*\*/, 'do-factory-fridays must read the reports initiative from the tracker doc');
+  for (const inputFile of ['transcripts.md', 'actions-bill.md', 'actions-split.md', 'linear-friction.md']) {
+    assert.ok(files.includes(`skills/do-factory-fridays/${inputFile}`), `skills/do-factory-fridays/${inputFile} must exist`);
+    assert.ok(skill.includes(`(${inputFile})`), `do-factory-fridays SKILL.md must link ${inputFile}`);
+  }
+  assert.match(skill, /Write the report \*\*before\*\* asking/i, 'do-factory-fridays must write the report before asking');
+  assert.match(skill, /File nothing unticked/i, 'do-factory-fridays must file only ticked findings');
+  assert.match(skill, /Missing inputs never stop the run/i, 'do-factory-fridays must carry on when an input is missing');
+
+  const tracker = read('docs/issue-tracker.md');
+  assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');
+
+  const readme = read('README.md');
+  assert.match(readme, /^\|\s*`do-factory-fridays`\s*\|/m, 'README.md Skills table must include do-factory-fridays');
+  assert.match(readme, /`do-factory-fridays` runs/m, 'README.md must note where do-factory-fridays runs');
+
+  const publicPage = read('docs/public-page/README.md');
+  assert.match(publicPage, /do-factory-fridays/, 'docs/public-page/README.md must name do-factory-fridays');
+});

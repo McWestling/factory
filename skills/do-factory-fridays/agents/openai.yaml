@@ -1,0 +1,5 @@
+interface:
+  display_name: "Do Factory Fridays"
+  short_description: "Review recent transcripts, Actions spend, and Linear friction into one report"
+policy:
+  allow_implicit_invocation: false

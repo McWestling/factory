@@ -48,9 +48,10 @@ People who plan their work in Linear and want coding agents to do more of the bu
 | `do-review`     | 🔍 Has an independent reviewer check a draft PR and fixes what it finds until it's happy |
 | `do-closeout`   | 🧹 Checks a thread is good to close and finishes the issue's closeout                    |
 | `do-deep-dive`  | Researches one big question into a long HTML report you can flag and open anywhere       |
+| `do-factory-fridays` | Reviews recent transcripts, Actions spend and Linear friction into one report, and files picked fixes to Triage |
 | `do-repo-setup` | Connects the tracker, writes repo rules, installs dev ports and Verifier, and offers Autopilot |
 
-Planning (`do-post-its`, `do-triage`, `do-refine`) runs from your home repo’s checkout and reads the other repos’ code. Build work (`do-implement`, `do-review`, `do-closeout`) runs in each product repo. `do-deep-dive` runs from any checkout and changes none of them.
+Planning (`do-post-its`, `do-triage`, `do-refine`) runs from your home repo’s checkout and reads the other repos’ code. Build work (`do-implement`, `do-review`, `do-closeout`) runs in each product repo. `do-deep-dive` runs from any checkout and changes none of them, and `do-factory-fridays` runs by hand from your home repo’s checkout on the machine that holds your transcripts.
 
 ## Build your own
 

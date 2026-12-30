@@ -3,7 +3,7 @@ name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
@@ -158,6 +158,8 @@ We built three pieces to connect tools we already use.
 ## Where it's going
 
 Right now we're teaching the Factory to file a task against itself when a problem gets past the checks. We'd like the checks to catch it the next time.
+
+To spot larger patterns, we also run a weekly Factory Fridays review (`do-factory-fridays`): an agent scans recent agent transcripts, GitHub Actions bills and Linear history for repeated prompts, wasted spend and process friction, writes one report, and files only the improvements we pick.
 
 We also want a human to be able to review a change from anywhere, on a phone as easily as at a desk.
 

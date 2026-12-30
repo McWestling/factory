@@ -105,6 +105,11 @@ Each active product (an initiative with status `Active`) has one shared work vie
 - **Queue:** every `DO` issue in `Triage`, across all products.
 - **Look-back:** survey Done and Canceled issues from the last 90 days.
 
+## Factory Fridays
+
+- **Reports initiative:** `Factory` (documents titled `Factory Fridays: <start> to <end>`)
+- **First window start:** `2026-12-30` (used when no prior report document exists on the initiative)
+
 ## Comment shape
 
 These rules apply to every Linear comment and every skill's end-of-session report.
