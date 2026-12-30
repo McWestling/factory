@@ -29,7 +29,7 @@ jobs:
       (github.event_name != 'workflow_run' || (github.event.workflow_run.name != 'factory-autopilot' &&
         (github.event.action == 'completed' || github.event.workflow_run.name == 'factory-verifier'))) &&
       (github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       prs: ${{ steps.find.outputs.prs }}
@@ -58,7 +58,7 @@ jobs:
     concurrency:
       group: factory-autopilot-pr-${{ matrix.pr }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       # Never execute code or config from an untrusted PR in this privileged workflow.
