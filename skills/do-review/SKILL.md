@@ -163,9 +163,9 @@ Post the reports in this order:
 When items remain under **Needs you**:
 
 - **Someone in the session:** ask them about each item first, act on their answers (more fixes go through the loop's verify-and-push rule, and get one more re-review only if the round cap allows), then post the reports with what is still left.
-- **Nobody in the session:** post the reports and end. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run.
+- **Nobody in the session:** never wait before posting — post the reports and `review` status first. The PR stays a draft, the issue's status and assignee don't change, and this is not a stop or a failed run. Outside Orca (no `ORCA_*` variable set), end after the short session report; in Orca (any `ORCA_*` variable set), also alert with the unread dot and ask lettered choices last, below.
 
-**In Orca**, once the reports are posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. Do it last, so nothing in the review renames the workspace after it, and ignore a failure as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
+**In Orca**, once the reports are posted, replace the 🔍 mark: 👍 when the last verdict is `happy`, even with items under **Needs you**, and 👎 for anything else. It tells the person the review is over and it's their move. When nobody is in the session and items remain under **Needs you**, mark the workspace unread in this same step (`orca worktree set --worktree current --unread --json >/dev/null 2>&1 || true`); a report with nothing under **Needs you** sets no dot. Do this after the reports and `review` status (before any question card), so nothing in the review overwrites it if no one answers, and ignore a failure for either flag as with the 🔍 mark. `do-closeout`'s ✅ replaces it later.
 
 ```sh
 m=👎  # 👍 when the last verdict is happy
@@ -187,6 +187,12 @@ End the session with a short report per **Comment shape** (omit lists of what wa
 - [PR #<n>](<PR URL>)
 - [Full report](<PR comment URL>)
 ```
+
+**Ask last (in Orca, when nobody is in the session):** when any `ORCA_*` environment variable is set and items remain under **Needs you**, only after every report above, the `review` commit status and the 👍/👎 mark (with `--unread`) are posted:
+
+- **Never wait before posting.** Nothing in the reports, statuses or tracker comments depends on the card being answered. A card that is dismissed or never answered leaves the review exactly as posted.
+- **Ask lettered choices.** Ask each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
+- **Act on the answer.** Treat an answer as the attended path does: further fixes go through [the loop](#4-the-loop)'s verify-and-push rule and get one more re-review only if the three-round cap allows (running `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head if commits were pushed). Then post a short follow-up comment on the issue (when there is a ticket) and the PR per **Comment shape** saying what was chosen and what is still left, update the `review` commit status (per [the review status](#the-review-status)) and the 👍/👎 mark if the result changed, and clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure).
 
 ## Boundaries
 
