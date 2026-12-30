@@ -125,8 +125,12 @@ const human = d.prompts
   .map((p: any) => ({ ...p, text: clean(p.text) }))
   .filter((p: any) => p.text && !/^(Name this chat from|Generate a short git branch name|──── From: |<wake )/i.test(p.text))
   .filter((p: any) => (process.env.WHO === "dispatched") === p.text.startsWith("[dispatched]"));
-const norm = (t: string) => t.toLowerCase().replace(/\b[a-z]{2,6}-\d+\b/g, "id-n").replace(/#\d+/g, "#n").replace(/https?:\/\/\S+/g, "url").replace(/[^a-z0-9#\s-]/g, " ").replace(/\s+/g, " ").trim();
-const redact = (t: string) => t.replace(/[A-Za-z0-9_\-]{28,}/g, "[redacted]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]");
+const redact = (t: string) =>
+  t
+    .replace(/eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+/g, "[redacted]")
+    .replace(/[A-Za-z0-9_\-]{28,}/g, "[redacted]")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]");
+const norm = (t: string) => redact(t).toLowerCase().replace(/\b[a-z]{2,6}-\d+\b/g, "id-n").replace(/#\d+/g, "#n").replace(/https?:\/\/\S+/g, "url").replace(/[^a-z0-9#\s-]/g, " ").replace(/\s+/g, " ").trim();
 
 if (mode === "prompts") {
   console.log(`Human prompts: ${human.length} (claude ${human.filter((p: any) => p.src === "claude").length}, codex ${human.filter((p: any) => p.src === "codex").length}) in ${new Set(human.map((p: any) => p.session)).size} sessions`);

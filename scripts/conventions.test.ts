@@ -899,6 +899,16 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
   assert.match(skill, /Write the report \*\*before\*\* asking/i, 'do-factory-fridays must write the report before asking');
   assert.match(skill, /File nothing unticked/i, 'do-factory-fridays must file only ticked findings');
   assert.match(skill, /Missing inputs never stop the run/i, 'do-factory-fridays must carry on when an input is missing');
+  assert.match(skill, /computed `<start>` date is after today[\s\S]*stop before collecting/i, 'do-factory-fridays must stop before collecting when computed start exceeds today');
+
+  const transcriptsDoc = read('skills/do-factory-fridays/transcripts.md');
+  assert.doesNotMatch(transcriptsDoc, /mktemp[^\n]+\)\.json/, 'transcripts.md must use exact mktemp path without appending .json');
+  assert.match(transcriptsDoc, /trap 'rm -f "\$DATA"' EXIT/, 'transcripts.md must arrange EXIT cleanup for the temp extraction file');
+
+  const linearDoc = read('skills/do-factory-fridays/linear-friction.md');
+  assert.match(linearDoc, /comment's `createdAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict comment signals by createdAt within the window');
+  assert.match(linearDoc, /transition's `startedAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict state-transition signals by startedAt within the window');
+  assert.match(linearDoc, /earlier `stateHistory` entries[\s\S]*classify/i, 'linear-friction.md must keep earlier stateHistory entries only for classifying in-window transitions');
 
   const tracker = read('docs/issue-tracker.md');
   assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');

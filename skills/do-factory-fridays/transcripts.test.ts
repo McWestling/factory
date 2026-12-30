@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -241,6 +241,156 @@ test('transcript scripts handle an empty date window without crashing', () => {
 
     const patternsOut = execFileSync('node', [join(skillDir, 'patterns.ts'), dataPath, 'unmatched', '10'], { cwd: outDir, env, encoding: 'utf8' });
     assert.match(patternsOut, /0 human prompts/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('extract writes owner-only (0600) output files for both new and pre-existing targets', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ff-perm-home-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'ff-perm-out-'));
+  const newPath = join(outDir, 'new-extract');
+  const existingPath = join(outDir, 'existing-extract');
+  const env = { ...process.env, HOME: home };
+
+  try {
+    execFileSync('node', [join(skillDir, 'extract.ts'), '2026-01-01', '2026-01-07', newPath], { cwd: outDir, env, encoding: 'utf8' });
+    assert.equal(statSync(newPath).mode & 0o777, 0o600, 'new extraction file must be owner-only (0600)');
+
+    writeFileSync(existingPath, '');
+    chmodSync(existingPath, 0o644);
+    execFileSync('node', [join(skillDir, 'extract.ts'), '2026-01-01', '2026-01-07', existingPath], { cwd: outDir, env, encoding: 'utf8' });
+    assert.equal(statSync(existingPath).mode & 0o777, 0o600, 'pre-existing extraction file must be tightened to 0600');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('analyze redacts long tokens and emails before normalizing 4-word phrases and clusters', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ff-redact-home-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'ff-redact-out-'));
+  const claudeDir = join(home, '.claude', 'projects', 'sample');
+  mkdirSync(claudeDir, { recursive: true });
+  const secretToken = 'tok_1234567890abcdefghijklmnopqrstuv';
+  assert.equal(secretToken.length, 36);
+  const email = 'private.person@example.com';
+
+  writeJsonl(join(claudeDir, 'sess-secret.jsonl'), [
+    {
+      type: 'user',
+      uuid: 'u-secret',
+      timestamp: '2026-01-03T10:00:00.000Z',
+      cwd: '/Users/me/orca/workspaces/factory/task-secret',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: `use this token ${secretToken} and notify ${email}` },
+    },
+  ]);
+
+  const dataPath = join(outDir, 'data');
+  const env = { ...process.env, HOME: home };
+
+  try {
+    execFileSync('node', [join(skillDir, 'extract.ts'), '2026-01-01', '2026-01-07', dataPath], { cwd: outDir, env, encoding: 'utf8' });
+
+    const promptsOut = execFileSync('node', [join(skillDir, 'analyze.ts'), dataPath, 'prompts'], { cwd: outDir, env, encoding: 'utf8' });
+    assert.doesNotMatch(promptsOut, new RegExp(secretToken, 'i'), 'prompts output must never leak long tokens in 4-word phrases');
+    assert.doesNotMatch(promptsOut, new RegExp(email, 'i'), 'prompts output must never leak emails in 4-word phrases');
+    assert.match(promptsOut, /use this token redacted/, '4-word phrase table must show redacted placeholder');
+
+    const grepOut = execFileSync('node', [join(skillDir, 'analyze.ts'), dataPath, 'grep', 'use this token'], { cwd: outDir, env, encoding: 'utf8' });
+    assert.doesNotMatch(grepOut, new RegExp(secretToken, 'i'), 'grep output must redact long tokens');
+    assert.doesNotMatch(grepOut, new RegExp(email, 'i'), 'grep output must redact emails');
+
+    const patternsOut = execFileSync('node', [join(skillDir, 'patterns.ts'), dataPath, 'unmatched', '10'], { cwd: outDir, env, encoding: 'utf8' });
+    assert.doesNotMatch(patternsOut, new RegExp(secretToken, 'i'), 'patterns unmatched output must redact long tokens');
+    assert.doesNotMatch(patternsOut, new RegExp(email, 'i'), 'patterns unmatched output must redact emails');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('extract compares parsed UTC instants for whole-second Z and offset timestamps', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ff-tz-home-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'ff-tz-out-'));
+  const claudeDir = join(home, '.claude', 'projects', 'sample');
+  mkdirSync(claudeDir, { recursive: true });
+
+  // Window: 2026-01-01 .. 2026-01-07 UTC => [2026-01-01T00:00:00Z, 2026-01-08T00:00:00Z)
+  writeJsonl(join(claudeDir, 'sess-tz.jsonl'), [
+    // Included: whole-second Z at 23:59:59 on last day (previously excluded by string compare because 'Z' > '.')
+    {
+      type: 'user',
+      uuid: 'in-last-sec-z',
+      timestamp: '2026-01-07T23:59:59Z',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'last second Z' },
+    },
+    // Included: +02:00 on Jan 8 01:00 == Jan 7 23:00Z
+    {
+      type: 'user',
+      uuid: 'in-offset-end',
+      timestamp: '2026-01-08T01:00:00+02:00',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'offset inside end' },
+    },
+    // Included: -02:00 on Dec 31 23:30 == Jan 1 01:30Z
+    {
+      type: 'user',
+      uuid: 'in-offset-start',
+      timestamp: '2025-12-31T23:30:00-02:00',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'offset inside start' },
+    },
+    // Excluded: exact midnight following last day
+    {
+      type: 'user',
+      uuid: 'out-next-midnight',
+      timestamp: '2026-01-08T00:00:00Z',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'excluded next midnight' },
+    },
+    // Excluded: +02:00 on Jan 1 00:30 == Dec 31 22:30Z (before window)
+    {
+      type: 'user',
+      uuid: 'out-offset-before',
+      timestamp: '2026-01-01T00:30:00+02:00',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'excluded offset before' },
+    },
+    // Excluded: -05:00 on Jan 7 22:30 == Jan 8 03:30Z (after window)
+    {
+      type: 'user',
+      uuid: 'out-offset-after',
+      timestamp: '2026-01-07T22:30:00-05:00',
+      cwd: '/Users/me/orca/workspaces/factory/tz',
+      promptSource: 'typed',
+      turnOrigin: 'human',
+      message: { role: 'user', content: 'excluded offset after' },
+    },
+  ]);
+
+  const dataPath = join(outDir, 'data');
+  const env = { ...process.env, HOME: home };
+
+  try {
+    execFileSync('node', [join(skillDir, 'extract.ts'), '2026-01-01', '2026-01-07', dataPath], { cwd: outDir, env, encoding: 'utf8' });
+    const extracted = JSON.parse(readFileSync(dataPath, 'utf8'));
+    const texts = extracted.prompts.map((p: { text: string }) => p.text).sort();
+    assert.deepEqual(texts, ['last second Z', 'offset inside end', 'offset inside start']);
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });

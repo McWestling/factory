@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ActionsApiError,
+  ActionsBudgetError,
   billedMinutesForJob,
   collectActionsSpend,
   detectHttpStatus,
   formatActionsReport,
+  parseGhIncludeOutput,
+  parseNextLink,
   type ApiClient,
 } from './actions.ts';
 
@@ -312,4 +315,138 @@ test('collectActionsSpend with billOnly skips workflow runs and job fetches', as
   assert.equal(res.totalMinutes, 42);
   assert.equal(res.repos[0].workflows.length, 0);
   assert.ok(!seenPaths.some((p) => p.includes('/actions/runs')), 'billOnly must not fetch workflow runs');
+});
+
+test('collectActionsSpend sums sub-cent monetary rows unrounded across rows, repos, and storage', async () => {
+  const tenSubCentRows = Array.from({ length: 10 }, () => ({
+    date: '2026-12-30',
+    product: 'Actions',
+    repositoryName: 'micro',
+    unitType: 'Minutes',
+    quantity: 1,
+    grossAmount: 0.006,
+    netAmount: 0.006,
+  }));
+  const tenStorageRows = Array.from({ length: 10 }, () => ({
+    date: '2026-12-30',
+    product: 'Actions',
+    repositoryName: 'micro',
+    unitType: 'GigabyteHours',
+    quantity: 1,
+    grossAmount: 0.006,
+    netAmount: 0.006,
+  }));
+  // Two repos with $0.004 each round individually to $0.00, while unrounded cross-repo sum adds $0.008 -> +$0.01.
+  const crossRepoRows = [
+    { date: '2026-12-30', product: 'Actions', repositoryName: 'tiny-a', unitType: 'Minutes', quantity: 1, grossAmount: 0.004, netAmount: 0.004 },
+    { date: '2026-12-30', product: 'Actions', repositoryName: 'tiny-b', unitType: 'Minutes', quantity: 1, grossAmount: 0.004, netAmount: 0.004 },
+  ];
+
+  const api: ApiClient = async (endpoint) => {
+    if (endpoint === '/user') return { login: 'octocat' };
+    if (endpoint === '/user/orgs?per_page=100') return [];
+    if (endpoint === '/users/octocat/settings/billing/usage?year=2026&month=12') {
+      return { usageItems: [...tenSubCentRows, ...tenStorageRows, ...crossRepoRows] };
+    }
+    throw new Error(`Unexpected endpoint: ${endpoint}`);
+  };
+
+  const res = await collectActionsSpend({ from: '2026-12-30', to: '2026-12-30', billOnly: true, api });
+  const micro = res.repos.find((r) => r.repo === 'octocat/micro');
+  assert.equal(micro?.grossAmount, 0.06, '10 x $0.006 must total $0.06, not $0.10');
+  assert.equal(micro?.netAmount, 0.06);
+  assert.equal(res.storageGross, 0.06, '10 x $0.006 storage rows must total $0.06');
+  assert.equal(res.storageNet, 0.06);
+  // 0.06 + 0.004 + 0.004 = 0.068 -> 0.07 (not 0.06 from summing rounded repo totals).
+  assert.equal(res.totalGross, 0.07);
+  assert.equal(res.totalNet, 0.07);
+});
+
+test('collectActionsSpend enforces the remaining budget before each paginated request and reports incomplete coverage', async () => {
+  const seenPaths: string[] = [];
+  const api: ApiClient = async (endpoint) => {
+    seenPaths.push(endpoint);
+    if (endpoint === '/user') return { login: 'octocat' };
+    if (endpoint === '/user/orgs?per_page=100') return { data: [], nextEndpoint: null };
+    if (endpoint === '/users/octocat/settings/billing/usage?year=2026&month=12') {
+      return {
+        usageItems: [
+          { date: '2026-12-30', product: 'Actions', repositoryName: 'app', unitType: 'Minutes', quantity: 10, grossAmount: 0.06, netAmount: 0.06 },
+        ],
+      };
+    }
+    if (endpoint === '/repos/octocat/app/actions/runs?created=2026-12-30&per_page=100') {
+      return {
+        data: {
+          workflow_runs: [{ id: 501, path: '.github/workflows/ci.yml', name: 'CI', event: 'push', conclusion: 'success' }],
+        },
+        nextEndpoint: null,
+      };
+    }
+    if (endpoint === '/repos/octocat/app/actions/runs/501/jobs?per_page=100&filter=all') {
+      return {
+        data: {
+          jobs: [{ name: 'job-1', conclusion: 'success', started_at: '2026-12-30T10:00:00Z', completed_at: '2026-12-30T10:00:30Z' }],
+        },
+        nextEndpoint: '/repos/octocat/app/actions/runs/501/jobs?per_page=100&filter=all&page=2',
+      };
+    }
+    throw new Error(`Should never have called over-budget endpoint: ${endpoint}`);
+  };
+
+  // Limit 5: /user (1), /user/orgs (2), billing (3), runs (4), jobs page 1 (5) -> must stop BEFORE jobs page 2.
+  await assert.rejects(
+    () => collectActionsSpend({ from: '2026-12-30', to: '2026-12-30', hourlyLimit: 5, api }),
+    (err: unknown) => {
+      assert.ok(err instanceof ActionsBudgetError);
+      assert.equal(err.callsUsed, 5);
+      assert.equal(err.hourlyLimit, 5);
+      assert.equal(err.incomplete, true);
+      assert.match(err.message, /incomplete/i);
+      assert.match(err.message, /page=2/);
+      return true;
+    },
+  );
+  assert.equal(seenPaths.length, 5, 'must not issue a 6th request past the 5-call budget');
+  assert.ok(!seenPaths.some((p) => p.includes('page=2')), 'page 2 must not be fetched when budget is exhausted');
+});
+
+test('collectActionsSpend enforces budget guard during discovery and billOnly', async () => {
+  const seenPaths: string[] = [];
+  const api: ApiClient = async (endpoint) => {
+    seenPaths.push(endpoint);
+    if (endpoint === '/user') return { login: 'octocat' };
+    if (endpoint === '/user/orgs?per_page=100') return [{ login: 'acme' }];
+    throw new Error(`Should not have reached billing endpoint: ${endpoint}`);
+  };
+
+  await assert.rejects(
+    () => collectActionsSpend({ from: '2026-12-30', to: '2026-12-30', billOnly: true, hourlyLimit: 2, api }),
+    (err: unknown) => {
+      assert.ok(err instanceof ActionsBudgetError);
+      assert.equal(err.callsUsed, 2);
+      assert.equal(err.hourlyLimit, 2);
+      assert.equal(err.incomplete, true);
+      return true;
+    },
+  );
+  assert.equal(seenPaths.length, 2, 'billOnly must stop at the 2-call limit before billing requests');
+});
+
+test('parseGhIncludeOutput and parseNextLink extract Link rel=next across HTTP header blocks', () => {
+  const raw = [
+    'HTTP/1.1 301 Moved Permanently',
+    'Location: https://api.github.com/repos/acme/app/actions/runs?created=2026-12-30&per_page=100',
+    '',
+    'HTTP/2.0 200 OK',
+    'Content-Type: application/json; charset=utf-8',
+    'Link: <https://api.github.com/repos/acme/app/actions/runs?created=2026-12-30&per_page=100&page=1>; rel="prev", <https://api.github.com/repos/acme/app/actions/runs?created=2026-12-30&per_page=100&page=2>; rel="next", <https://api.github.com/repos/acme/app/actions/runs?created=2026-12-30&per_page=100&page=4>; rel="last"',
+    '',
+    '{"workflow_runs":[{"id":1}]}',
+  ].join('\r\n');
+
+  const parsed = parseGhIncludeOutput(raw);
+  assert.deepEqual(parsed.data, { workflow_runs: [{ id: 1 }] });
+  assert.equal(parsed.nextEndpoint, '/repos/acme/app/actions/runs?created=2026-12-30&per_page=100&page=2');
+  assert.equal(parseNextLink('<https://evil.example/api?page=2>; rel="next"'), null);
 });

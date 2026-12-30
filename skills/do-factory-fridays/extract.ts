@@ -11,10 +11,26 @@ if (!from || !to || !out) throw new Error("usage: extract.ts <from YYYY-MM-DD> <
 if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
   throw new Error("from and to must be YYYY-MM-DD");
 }
-const lo = `${from}T00:00:00`;
-const hi = `${to}T23:59:59.999Z`;
-const inRange = (ts: string) => ts >= lo && ts <= hi;
-const sinceMs = new Date(lo + "Z").getTime() - 86_400_000;
+if (from > to) throw new Error(`from (${from}) must be on or before to (${to})`);
+const loMs = Date.parse(`${from}T00:00:00.000Z`);
+const toDay = new Date(`${to}T00:00:00.000Z`);
+if (
+  !Number.isFinite(loMs) ||
+  !Number.isFinite(toDay.getTime()) ||
+  new Date(loMs).toISOString().slice(0, 10) !== from ||
+  toDay.toISOString().slice(0, 10) !== to
+) {
+  throw new Error("from and to must be valid YYYY-MM-DD dates");
+}
+toDay.setUTCDate(toDay.getUTCDate() + 1);
+const hiExclusiveMs = toDay.getTime();
+const parseInRange = (ts: unknown): string | null => {
+  if (typeof ts !== "string" || !ts) return null;
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms) || ms < loMs || ms >= hiExclusiveMs) return null;
+  return new Date(ms).toISOString();
+};
+const sinceMs = loMs - 86_400_000;
 
 type Usage = { src: string; session: string; ts: string; cwd: string; model: string; side: boolean; in: number; cw: number; cw1h: number; cr: number; out: number; kinds?: string[] };
 type Prompt = { src: string; session: string; ts: string; cwd: string; text: string; meta: Record<string, unknown> };
@@ -84,7 +100,8 @@ async function claude(file: string) {
     }
     if (o.cwd) lastCwd = o.cwd;
     if (o.gitBranch && !sub) branches[session] = o.gitBranch;
-    if (!o.timestamp || !inRange(o.timestamp)) return;
+    const ts = parseInRange(o.timestamp);
+    if (!ts) return;
     const m = o.message;
     if (o.type === "assistant" && m?.usage && m.id) {
       const u = m.usage;
@@ -92,7 +109,7 @@ async function claude(file: string) {
       const kinds = new Set<string>(usage.get(m.id)?.kinds ?? []);
       for (const c of Array.isArray(m.content) ? m.content : [])
         if (c.type === "tool_use") kinds.add(c.name === "Bash" ? bashKind(String(c.input?.command ?? "")) : c.name.startsWith("mcp__") ? c.name.split("__")[1] : c.name);
-      usage.set(m.id, { kinds: [...kinds], src: "claude", session, ts: o.timestamp, cwd: o.cwd ?? lastCwd, model: m.model ?? "?", side: sub || !!o.isSidechain,
+      usage.set(m.id, { kinds: [...kinds], src: "claude", session, ts, cwd: o.cwd ?? lastCwd, model: m.model ?? "?", side: sub || !!o.isSidechain,
         in: u.input_tokens ?? 0, cw: u.cache_creation_input_tokens ?? 0, cw1h: u.cache_creation?.ephemeral_1h_input_tokens ?? 0, cr: u.cache_read_input_tokens ?? 0, out: u.output_tokens ?? 0 });
       for (const c of Array.isArray(m.content) ? m.content : []) {
         if (c.type === "tool_use" && !seenTool.has(c.id)) {
@@ -101,15 +118,15 @@ async function claude(file: string) {
           tools[k] = (tools[k] ?? 0) + 1;
         }
         if (c.type === "tool_use" && c.name === "Skill" && c.input?.skill)
-          skills.push({ session, ts: o.timestamp, skill: String(c.input.skill), how: "tool" });
+          skills.push({ session, ts, skill: String(c.input.skill), how: "tool" });
       }
     } else if (o.type === "user" && m?.role === "user") {
       const text = textOf(m.content);
       if (!text) return;
       const cmd = text.match(/<command-name>\/?([^<]+)<\/command-name>/);
-      if (cmd) skills.push({ session, ts: o.timestamp, skill: cmd[1].trim(), how: "slash" });
+      if (cmd) skills.push({ session, ts, skill: cmd[1].trim(), how: "slash" });
       if (sub || o.isSidechain) return bump("claude-sidechain-user");
-      prompts.set(o.uuid ?? `${file}:${idx}`, { src: "claude", session, ts: o.timestamp, cwd: o.cwd ?? lastCwd, text: text.slice(0, 6000),
+      prompts.set(o.uuid ?? `${file}:${idx}`, { src: "claude", session, ts, cwd: o.cwd ?? lastCwd, text: text.slice(0, 6000),
         meta: { promptSource: o.promptSource, turnOrigin: o.turnOrigin, rowSource: o.rowSource, isMeta: o.isMeta, entrypoint: o.entrypoint, len: text.length } });
     }
   });
@@ -130,16 +147,19 @@ async function codex(file: string) {
       cwd = p.cwd ?? cwd;
       source = `${p.source ?? ""}/${p.thread_source ?? ""}/${p.originator ?? ""}`;
     } else if (o.type === "turn_context") cwd = p.cwd ?? cwd;
-    else if (!o.timestamp || !inRange(o.timestamp)) return;
-    else if (o.type === "token_usage_record" && p.usage) {
-      const u = p.usage;
-      const cached = u.cached_input_tokens ?? 0;
-      usage.set(p.response_id ?? `${file}:${o.ordinal ?? idx}`, { src: "codex", session, ts: o.timestamp, cwd, model: p.model ?? "?", side: /subagent|spawn/i.test(source),
-        in: (u.input_tokens ?? 0) - cached - (u.cache_write_input_tokens ?? 0), cw: u.cache_write_input_tokens ?? 0, cw1h: 0, cr: cached, out: u.output_tokens ?? 0 });
-    } else if (o.type === "response_item" && p.type === "message" && p.role === "user") {
-      const text = textOf(p.content);
-      if (text) prompts.set(p.id ?? `${file}:${o.ordinal ?? idx}`, { src: "codex", session, ts: o.timestamp, cwd, text: text.slice(0, 6000),
-        meta: { source, client_authored: o.metadata?.client_authored, kinds: p.internal_chat_message_metadata_passthrough?.content_item_kinds, len: text.length } });
+    else {
+      const ts = parseInRange(o.timestamp);
+      if (!ts) return;
+      if (o.type === "token_usage_record" && p.usage) {
+        const u = p.usage;
+        const cached = u.cached_input_tokens ?? 0;
+        usage.set(p.response_id ?? `${file}:${o.ordinal ?? idx}`, { src: "codex", session, ts, cwd, model: p.model ?? "?", side: /subagent|spawn/i.test(source),
+          in: (u.input_tokens ?? 0) - cached - (u.cache_write_input_tokens ?? 0), cw: u.cache_write_input_tokens ?? 0, cw1h: 0, cr: cached, out: u.output_tokens ?? 0 });
+      } else if (o.type === "response_item" && p.type === "message" && p.role === "user") {
+        const text = textOf(p.content);
+        if (text) prompts.set(p.id ?? `${file}:${o.ordinal ?? idx}`, { src: "codex", session, ts, cwd, text: text.slice(0, 6000),
+          meta: { source, client_authored: o.metadata?.client_authored, kinds: p.internal_chat_message_metadata_passthrough?.content_item_kinds, len: text.length } });
+      }
     }
   });
 }
@@ -149,6 +169,14 @@ const cFiles = walk(path.join(home, ".claude/projects"));
 const xFiles = walk(path.join(home, ".codex/sessions"));
 for (const f of cFiles) await claude(f);
 for (const f of xFiles) await codex(f);
-fs.writeFileSync(out, JSON.stringify({ from, to, files: { claude: cFiles.length, codex: xFiles.length }, counts,
-  usage: [...usage.values()], prompts: [...prompts.values()], skills, costs: [...costs.values()], tools, titles, branches }));
+const payload = JSON.stringify({ from, to, files: { claude: cFiles.length, codex: xFiles.length }, counts,
+  usage: [...usage.values()], prompts: [...prompts.values()], skills, costs: [...costs.values()], tools, titles, branches });
+const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0);
+const fd = fs.openSync(out, flags, 0o600);
+try {
+  fs.fchmodSync(fd, 0o600);
+  fs.writeFileSync(fd, payload, "utf8");
+} finally {
+  fs.closeSync(fd);
+}
 console.log({ claudeFiles: cFiles.length, codexFiles: xFiles.length, usage: usage.size, prompts: prompts.size, skills: skills.length, costs: costs.size, counts });

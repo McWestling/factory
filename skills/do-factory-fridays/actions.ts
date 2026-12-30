@@ -67,7 +67,12 @@ export type ActionsReport = {
   repos: RepoSpend[];
 };
 
-export type ApiClient = (endpoint: string, options?: { paginate?: boolean }) => Promise<unknown>;
+export type ApiPage = {
+  data: unknown;
+  nextEndpoint?: string | null;
+};
+
+export type ApiClient = (endpoint: string) => Promise<unknown>;
 
 export class ActionsApiError extends Error {
   status: number;
@@ -87,6 +92,24 @@ export class ActionsApiError extends Error {
   }
 }
 
+export class ActionsBudgetError extends Error {
+  callsUsed: number;
+  hourlyLimit: number;
+  endpoint: string;
+  incomplete = true;
+
+  constructor(callsUsed: number, hourlyLimit: number, endpoint: string, detail?: string) {
+    super(
+      detail ??
+        `Hourly API call budget exhausted (${callsUsed}/${hourlyLimit}) before requesting ${endpoint}; coverage is incomplete.`,
+    );
+    this.name = "ActionsBudgetError";
+    this.callsUsed = callsUsed;
+    this.hourlyLimit = hourlyLimit;
+    this.endpoint = endpoint;
+  }
+}
+
 export function detectHttpStatus(stderr: string, stdout: string): number {
   const fromHeader = stderr.match(/HTTP\s+(\d{3})\b/i);
   if (fromHeader) return Number(fromHeader[1]);
@@ -95,18 +118,47 @@ export function detectHttpStatus(stderr: string, stdout: string): number {
   return 0;
 }
 
+export function parseNextLink(linkHeader: string | undefined): string | null {
+  if (!linkHeader) return null;
+  const match = linkHeader.match(/<([^>]+)>[^,]*;\s*rel="?next"?/i);
+  if (!match) return null;
+  try {
+    const url = new URL(match[1], "https://api.github.com");
+    if (url.origin !== "https://api.github.com") return null;
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return null;
+  }
+}
+
+export function parseGhIncludeOutput(raw: string): ApiPage {
+  let rest = raw;
+  let lastHeaders = "";
+  while (/^HTTP\/\d(?:\.\d)?\s+\d{3}\b/i.test(rest)) {
+    const sep = rest.match(/\r?\n\r?\n/);
+    if (!sep || sep.index === undefined) break;
+    lastHeaders = rest.slice(0, sep.index);
+    rest = rest.slice(sep.index + sep[0].length);
+  }
+  const linkMatch = lastHeaders.match(/^link:\s*(.+)$/im);
+  const nextEndpoint = parseNextLink(linkMatch?.[1]);
+  const body = rest.trim();
+  return {
+    data: body ? JSON.parse(body) : null,
+    nextEndpoint,
+  };
+}
+
 export function createGhApiClient(): ApiClient {
-  return async (endpoint, options) => {
-    const args = ["api"];
-    if (options?.paginate) args.push("--paginate", "--slurp");
-    args.push(endpoint);
+  return async (endpoint) => {
+    const args = ["api", "-i", endpoint];
     try {
       const stdout = execFileSync("gh", args, {
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
         stdio: ["ignore", "pipe", "pipe"],
       });
-      return stdout.trim() ? JSON.parse(stdout) : null;
+      return parseGhIncludeOutput(stdout);
     } catch (err: any) {
       const stderr = String(err?.stderr ?? err?.message ?? "").trim();
       const stdout = String(err?.stdout ?? "").trim();
@@ -170,18 +222,35 @@ function workflowLabel(run: WorkflowRun): string {
   return run.name || "unknown";
 }
 
-function flattenPages<T>(raw: unknown, field: string): T[] {
-  if (!raw) return [];
-  const pages = Array.isArray(raw) ? raw : [raw];
-  const out: T[] = [];
-  for (const page of pages) {
-    if (Array.isArray(page)) {
-      out.push(...(page as T[]));
-    } else if (page && typeof page === "object" && Array.isArray((page as Record<string, unknown>)[field])) {
-      out.push(...((page as Record<string, unknown>)[field] as T[]));
-    }
+function isApiPage(value: unknown): value is ApiPage {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) && "data" in (value as Record<string, unknown>));
+}
+
+function setPageParam(endpoint: string, page: number): string {
+  if (/([?&])page=\d+/.test(endpoint)) {
+    return endpoint.replace(/([?&])page=\d+/, `$1page=${page}`);
   }
-  return out;
+  return `${endpoint}${endpoint.includes("?") ? "&" : "?"}page=${page}`;
+}
+
+function extractPageItems<T>(data: unknown, field?: string): T[] {
+  if (!data) return [];
+  if (field && typeof data === "object" && !Array.isArray(data) && Array.isArray((data as Record<string, unknown>)[field])) {
+    return (data as Record<string, unknown>)[field] as T[];
+  }
+  if (Array.isArray(data)) {
+    if (!field) return data as T[];
+    const out: T[] = [];
+    for (const item of data) {
+      if (item && typeof item === "object" && Array.isArray((item as Record<string, unknown>)[field])) {
+        out.push(...((item as Record<string, unknown>)[field] as T[]));
+      } else {
+        out.push(item as T);
+      }
+    }
+    return out;
+  }
+  return [];
 }
 
 export async function collectActionsSpend(options: {
@@ -193,43 +262,76 @@ export async function collectActionsSpend(options: {
 }): Promise<ActionsReport> {
   const { from, to, billOnly = false } = options;
   const hourlyLimit = options.hourlyLimit ?? 4500;
+  if (!Number.isFinite(hourlyLimit) || hourlyLimit <= 0) {
+    throw new Error("hourlyLimit must be a positive number");
+  }
   const rawApi = options.api ?? createGhApiClient();
 
   let callsUsed = 0;
-  const callApi: ApiClient = async (endpoint, opts) => {
-    try {
-      const result = await rawApi(endpoint, opts);
-      const isSlurpedPages =
-        opts?.paginate &&
-        Array.isArray(result) &&
-        result.every((p) => Array.isArray(p) || (p && typeof p === "object" && ("workflow_runs" in p || "jobs" in p)));
-      callsUsed += isSlurpedPages ? Math.max(1, result.length) : 1;
-      return result;
-    } catch (err) {
-      callsUsed++;
-      if (err instanceof ActionsApiError) throw err;
-      throw err;
+  const callSinglePage = async (endpoint: string): Promise<ApiPage> => {
+    if (callsUsed >= hourlyLimit) {
+      throw new ActionsBudgetError(callsUsed, hourlyLimit, endpoint);
     }
+    callsUsed++;
+    const raw = await rawApi(endpoint);
+    if (isApiPage(raw)) {
+      return raw;
+    }
+    return { data: raw };
+  };
+
+  const callJson = async (endpoint: string): Promise<unknown> => (await callSinglePage(endpoint)).data;
+
+  const fetchAllPages = async <T>(baseEndpoint: string, field?: string): Promise<T[]> => {
+    const out: T[] = [];
+    let endpoint: string | null = baseEndpoint;
+    let pageNum = 1;
+
+    while (endpoint) {
+      const page = await callSinglePage(endpoint);
+      const items = extractPageItems<T>(page.data, field);
+      out.push(...items);
+
+      if (page.nextEndpoint !== undefined) {
+        endpoint = page.nextEndpoint;
+      } else {
+        const totalCount =
+          page.data && typeof page.data === "object" && !Array.isArray(page.data) && typeof (page.data as any).total_count === "number"
+            ? Number((page.data as any).total_count)
+            : undefined;
+        const hasMore =
+          totalCount !== undefined ? out.length < totalCount && items.length > 0 : items.length >= 100;
+        if (hasMore) {
+          pageNum++;
+          endpoint = setPageParam(baseEndpoint, pageNum);
+        } else {
+          endpoint = null;
+        }
+      }
+    }
+
+    return out;
   };
 
   const dates = datesInRange(from, to);
   const months = monthsInRange(dates);
 
   // Discover personal account and organizations from gh (never hard-coded).
-  const userObj = (await callApi("/user")) as { login?: string };
+  const userObj = (await callJson("/user")) as { login?: string };
   if (!userObj?.login) throw new Error("Could not discover signed-in GitHub login from /user");
   const personalLogin = userObj.login;
 
-  const rawOrgs = await callApi("/user/orgs?per_page=100", { paginate: true });
-  const orgLogins = (Array.isArray(rawOrgs) ? rawOrgs.flat() : [])
-    .map((o: any) => o?.login)
+  const rawOrgs = await fetchAllPages<{ login?: string }>("/user/orgs?per_page=100");
+  const orgLogins = rawOrgs
+    .map((o) => o?.login)
     .filter((x: unknown): x is string => typeof x === "string" && x.length > 0);
   const accounts = [personalLogin, ...orgLogins];
 
   // Fetch billing usage reports for every discovered account and month in range.
+  // Keep unrounded sums across rows and repos; round only final output amounts.
   const repoTotals = new Map<string, { billedMinutes: number; grossAmount: number; netAmount: number }>();
-  let storageGross = 0;
-  let storageNet = 0;
+  let storageGrossRaw = 0;
+  let storageNetRaw = 0;
 
   const recordItems = (account: string, payload: unknown) => {
     const items: UsageItem[] = Array.isArray((payload as any)?.usageItems) ? (payload as any).usageItems : [];
@@ -248,22 +350,22 @@ export async function collectActionsSpend(options: {
             ? rawRepo
             : `${account}/${rawRepo}`;
         const cur = repoTotals.get(fullRepo) ?? { billedMinutes: 0, grossAmount: 0, netAmount: 0 };
-        cur.billedMinutes = round2(cur.billedMinutes + Number(item.quantity ?? 0));
-        cur.grossAmount = round2(cur.grossAmount + gross);
-        cur.netAmount = round2(cur.netAmount + net);
+        cur.billedMinutes += Number(item.quantity ?? 0);
+        cur.grossAmount += gross;
+        cur.netAmount += net;
         repoTotals.set(fullRepo, cur);
       } else {
-        storageGross = round2(storageGross + gross);
-        storageNet = round2(storageNet + net);
+        storageGrossRaw += gross;
+        storageNetRaw += net;
       }
     }
   };
 
   for (const { year, month } of months) {
-    const personalUsage = await callApi(`/users/${personalLogin}/settings/billing/usage?year=${year}&month=${month}`);
+    const personalUsage = await callJson(`/users/${personalLogin}/settings/billing/usage?year=${year}&month=${month}`);
     recordItems(personalLogin, personalUsage);
     for (const org of orgLogins) {
-      const orgUsage = await callApi(`/organizations/${org}/settings/billing/usage?year=${year}&month=${month}`);
+      const orgUsage = await callJson(`/organizations/${org}/settings/billing/usage?year=${year}&month=${month}`);
       recordItems(org, orgUsage);
     }
   }
@@ -272,11 +374,13 @@ export async function collectActionsSpend(options: {
     .filter(([, v]) => v.billedMinutes > 0)
     .sort((a, b) => b[1].billedMinutes - a[1].billedMinutes || a[0].localeCompare(b[0]));
 
+  const rawMinutesByRepo = new Map<string, number>(sortedRepos.map(([repo, v]) => [repo, v.billedMinutes]));
+
   const repos: RepoSpend[] = sortedRepos.map(([repo, v]) => ({
     repo,
-    billedMinutes: v.billedMinutes,
-    grossAmount: v.grossAmount,
-    netAmount: v.netAmount,
+    billedMinutes: round2(v.billedMinutes),
+    grossAmount: round2(v.grossAmount),
+    netAmount: round2(v.netAmount),
     deleted: false,
     workflows: [],
   }));
@@ -306,9 +410,12 @@ export async function collectActionsSpend(options: {
       let deleted = false;
 
       for (const day of dates) {
-        let rawRuns: unknown;
+        let runs: WorkflowRun[];
         try {
-          rawRuns = await callApi(`/repos/${repoEntry.repo}/actions/runs?created=${day}&per_page=100`, { paginate: true });
+          runs = await fetchAllPages<WorkflowRun>(
+            `/repos/${repoEntry.repo}/actions/runs?created=${day}&per_page=100`,
+            "workflow_runs",
+          );
         } catch (err) {
           if (err instanceof ActionsApiError && err.status === 404) {
             deleted = true;
@@ -316,7 +423,6 @@ export async function collectActionsSpend(options: {
           }
           throw err;
         }
-        const runs = flattenPages<WorkflowRun>(rawRuns, "workflow_runs");
         for (const run of runs) {
           if (seenRunIds.has(run.id)) continue;
           seenRunIds.add(run.id);
@@ -373,10 +479,11 @@ export async function collectActionsSpend(options: {
     }
 
     if (callsUsed + plannedJobCalls > hourlyLimit) {
-      throw new ActionsApiError(
-        403,
+      throw new ActionsBudgetError(
+        callsUsed,
+        hourlyLimit,
         "job-fetch-plan",
-        `Need ${callsUsed + plannedJobCalls} API calls even after bill-minus-the-rest split (limit ${hourlyLimit})`,
+        `Hourly API call budget (${hourlyLimit}) would be exceeded: need ${callsUsed + plannedJobCalls} calls even after bill-minus-the-rest split; coverage is incomplete.`,
       );
     }
 
@@ -389,8 +496,10 @@ export async function collectActionsSpend(options: {
       for (const bucket of buckets.values()) {
         if (bucket.skipJobFetch) continue;
         for (const run of bucket.activeRuns) {
-          const rawJobs = await callApi(`/repos/${repoEntry.repo}/actions/runs/${run.id}/jobs?per_page=100&filter=all`, { paginate: true });
-          const jobs = flattenPages<JobTiming>(rawJobs, "jobs");
+          const jobs = await fetchAllPages<JobTiming>(
+            `/repos/${repoEntry.repo}/actions/runs/${run.id}/jobs?per_page=100&filter=all`,
+            "jobs",
+          );
           for (const job of jobs) {
             const mins = billedMinutesForJob(job);
             bucket.billedMinutes += mins;
@@ -400,9 +509,10 @@ export async function collectActionsSpend(options: {
         fetchedMinutesTotal += bucket.billedMinutes;
       }
 
+      const rawRepoMinutes = rawMinutesByRepo.get(repoEntry.repo) ?? repoEntry.billedMinutes;
       for (const bucket of buckets.values()) {
         if (bucket.skipJobFetch) {
-          bucket.billedMinutes = Math.max(0, round2(repoEntry.billedMinutes - fetchedMinutesTotal));
+          bucket.billedMinutes = Math.max(0, round2(rawRepoMinutes - fetchedMinutesTotal));
         }
       }
 
@@ -427,11 +537,11 @@ export async function collectActionsSpend(options: {
     accounts,
     callsUsed,
     hourlyLimit,
-    totalMinutes: round2(repos.reduce((s, r) => s + r.billedMinutes, 0)),
-    totalGross: round2(repos.reduce((s, r) => s + r.grossAmount, 0)),
-    totalNet: round2(repos.reduce((s, r) => s + r.netAmount, 0)),
-    storageGross,
-    storageNet,
+    totalMinutes: round2(sortedRepos.reduce((s, [, v]) => s + v.billedMinutes, 0)),
+    totalGross: round2(sortedRepos.reduce((s, [, v]) => s + v.grossAmount, 0)),
+    totalNet: round2(sortedRepos.reduce((s, [, v]) => s + v.netAmount, 0)),
+    storageGross: round2(storageGrossRaw),
+    storageNet: round2(storageNetRaw),
     repos,
   };
 }

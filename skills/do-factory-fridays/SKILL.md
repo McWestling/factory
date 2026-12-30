@@ -18,7 +18,7 @@ Probe the tracker once via `GetCurrentUser` before reading or writing Linear.
 2. Find the latest document whose title matches `Factory Fridays: <start> to <end>` (comparing `<end>` dates).
 3. **Window rule:** start on the day after the previous report's `<end>` date and run through today (inclusive, `YYYY-MM-DD`).
 4. **First run:** when no prior `Factory Fridays: <start> to <end>` document exists on the initiative, start at `2026-12-30` (the day after the one-off review ends), or the start date under **Factory Fridays** in the tracker doc if it sets a different one.
-5. If the previous report already ends on today's date, tell the maintainer there are no new days to review and stop.
+5. If the computed `<start>` date is after today (for example, the previous report already ends on or after today, or the configured first window start such as `2026-12-30` is still in the future), tell the maintainer there are no new days to review and stop before collecting any inputs or publishing a report.
 6. Read the previous report document (when present) so step 3 can compare headline numbers against it.
 
 If Linear is unavailable (`GetCurrentUser` fails), fall back to `2026-12-30` (or ask the maintainer for the start date in chat), mark Linear as a missing input, and continue with the remaining inputs.

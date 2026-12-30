@@ -4,7 +4,7 @@ Measure billed GitHub Actions minutes, gross dollars, and net dollars per reposi
 
 ## Discovery and command
 
-Never hard-code personal usernames or organization names. `actions.ts` discovers the signed-in account from `gh api /user` and every organization from `gh api --paginate /user/orgs`, then fetches `/settings/billing/usage` for each account and each calendar month covered by `<start>` through `<end>`.
+Never hard-code personal usernames or organization names. `actions.ts` discovers the signed-in account from `gh api /user` and every organization from `/user/orgs` (paginated under the hourly call budget), then fetches `/settings/billing/usage` for each account and each calendar month covered by `<start>` through `<end>`.
 
 If you run Inputs 2 and 3 together (the default), one command collects both:
 

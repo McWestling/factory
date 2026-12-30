@@ -4,10 +4,11 @@ Read local Claude Code (`~/.claude/projects/`) and Codex (`~/.codex/sessions/`) 
 
 ## Commands
 
-All four scripts sit in this skill folder and run directly with Node (no install). Write the intermediate JSON file outside any repo (for example in `/tmp` via `mktemp`) because it contains prompt text; never commit or upload it.
+All four scripts sit in this skill folder and run directly with Node (no install). Write the intermediate JSON file to the exact private file `mktemp` creates outside any repo (do not append `.json`, which would create a separate world-readable file under default umask) and arrange `EXIT` cleanup so it is deleted even if a run is interrupted; never commit or upload it. `extract.ts` also enforces owner-only (`0600`) permissions on the file it writes.
 
 ```sh
-DATA="$(mktemp -t ff-transcripts-XXXXXX).json"
+DATA="$(mktemp -t ff-transcripts-XXXXXX)"
+trap 'rm -f "$DATA"' EXIT
 node <skill-dir>/extract.ts <start> <end> "$DATA"
 node <skill-dir>/analyze.ts "$DATA" spend
 node <skill-dir>/analyze.ts "$DATA" prompts
@@ -16,7 +17,7 @@ node <skill-dir>/patterns.ts "$DATA"
 node <skill-dir>/patterns.ts "$DATA" unmatched 40
 ```
 
-Use `node <skill-dir>/patterns.ts "$DATA" show '<name prefix>' 20` or `node <skill-dir>/analyze.ts "$DATA" grep '<regex>' ['<skill regex>'] [limit]` to inspect specific clusters when ranking findings. Delete `"$DATA"` when done.
+Use `node <skill-dir>/patterns.ts "$DATA" show '<name prefix>' 20` or `node <skill-dir>/analyze.ts "$DATA" grep '<regex>' ['<skill regex>'] [limit]` to inspect specific clusters when ranking findings. The `EXIT` trap removes `"$DATA"` when the shell exits.
 
 ## Finding new recurring asks
 
