@@ -43,7 +43,7 @@ Fetch the issue, its comments, and the PR linked to it or opened from its branch
 2. The merged PR is linked on the issue.
 3. The acceptance criteria that the merged change meets are checked off. Read the diff to decide; don't tick a criterion you can't confirm.
 4. **Completion comment.** Waits for [the verdict](#6-verdict) so it reflects the final verdict, any open **Needs you** items from steps 3–5, and any **Public page** risk (partial landings post their own comment below instead).
-5. If the issue sits on a map, update the map per [maps.md](../do-refine/maps.md). Set the map to its finished status only when its Destination is reached and no open issues remain; with a closing-out status, that waits for [the verdict](#6-verdict), since this issue is still open until then.
+5. If the issue sits on a map, update the map per [maps.md](../do-refine/maps.md). Set the map to its finished status only when it meets that file's [**Finished** rule](../do-refine/maps.md#project-status); with a closing-out status, that waits for [the verdict](#6-verdict), since this issue is still open until then.
 
 **Partial landing.** If only some criteria landed, never set the done status, whatever the verdict. The issue stays in, or goes back to, the implementing status, with a comment per **Comment shape** saying what remains to act on.
 
@@ -109,7 +109,7 @@ The verdict is ✅ **Good to close** only when nothing is left under **Needs you
 
 **Status.** For a merged PR, when **Issue statuses** has a closing-out status and the landing wasn't [partial](#2-tracker-closeout), set the status before printing the verdict:
 
-- **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if this issue was its last open one.
+- **Good to close:** set the done status, then finish the issue's map per item 5 of [step 2](#2-tracker-closeout) if the map now meets the **Finished** rule.
 - **Not yet:** leave the issue in the closing-out status. If it's in another status that isn't canceled or duplicate, move it there.
 
 **Completion comment.** For a merged PR that wasn't [partial](#2-tracker-closeout), post one completion comment with a dateline per **Comment shape** once the verdict is settled (in both attended and delegated runs): the verdict, any open **Needs you** items, any risk (including the **Public page** line above when it applies) or follow-up the reader must act on, and closing links per **Comment shape** (act-on links in action order, plus at most one context link such as the PR). Omit what landed and empty follow-up lines. Post it even when automation already moved the issue on; it's the record that closeout ran. Skip it only if a completion comment with the same verdict and open items is already there.

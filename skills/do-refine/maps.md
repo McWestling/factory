@@ -44,7 +44,7 @@ Use the statuses under **Project statuses**, by meaning:
 - **Stub:** a map made by triage that nobody has charted yet.
 - **Charted:** Destination named and decisions ticketed. Pick between the doc's charted statuses by their meanings (for example, whether anything is sliced yet).
 - **Started:** set when the first ticket on the map is claimed.
-- **Finished:** the destination is reached and no open issues remain.
+- **Finished:** the destination is reached and no open issues remain. An issue in the triage status per **Issue statuses** is an unreviewed capture, not map work, so it doesn't keep a map open. Leave it in the project, in that status, for `do-triage` to route.
 - **Abandoned:** the effort was dropped.
 
 ## Tickets
