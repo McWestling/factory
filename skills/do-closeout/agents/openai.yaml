@@ -1,5 +1,5 @@
 interface:
   display_name: "Do Closeout"
-  short_description: "Check a thread is good to close and finish the issue's closeout"
+  short_description: "Run the after-merge steps and check a thread is good to close"
 policy:
   allow_implicit_invocation: false

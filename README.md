@@ -47,7 +47,7 @@ People who plan their work in Linear and want coding agents to do more of the bu
 | `do-implement`  | 🛠️ Takes one implementation issue to a verified draft PR                                 |
 | `do-design-review` | Runs a design pass with you on a finished PR branch, and always ends pushed with a Preview and screenshots |
 | `do-review`     | 🔍 Has an independent reviewer check a draft PR and fixes what it finds until it's happy |
-| `do-closeout`   | 🧹 Checks a thread is good to close and finishes the issue's closeout                    |
+| `do-closeout`   | 🧹 Runs the after-merge steps it can, checks a thread is good to close, and lists what only you can do |
 | `do-deep-dive`  | Researches one big question into a long HTML report you can flag and open anywhere       |
 | `do-factory-fridays` | Reviews recent transcripts, Actions spend and Linear friction into one report, and files picked fixes to Triage |
 | `do-repo-setup` | Connects the tracker, writes repo rules, installs dev ports and Verifier, and offers Autopilot |
