@@ -922,6 +922,20 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
 });
 
 test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Needs you unread alert and ask-last question card', () => {
+  const assertCommonAskLast = (skillName: string, askSection: string) => {
+    assert.match(askSection, /ORCA_\*/, `${skillName} Ask last must scope to Orca (ORCA_* env var)`);
+    assert.match(askSection, /never wait before posting/i, `${skillName} Ask last must state the never-wait rule`);
+    assert.match(askSection, /dismissed or never answered/i, `${skillName} Ask last must leave posted state intact when dismissed or unanswered`);
+    assert.match(askSection, /AskUserQuestion/, `${skillName} Ask last must name AskUserQuestion`);
+    assert.match(askSection, /one question per item/i, `${skillName} Ask last must ask one question per numbered item`);
+    assert.match(askSection, /recommended[\s\S]*first/i, `${skillName} Ask last must put the recommended option first`);
+    assert.match(askSection, /"Other"/, `${skillName} Ask last must rely on the tool's own Other option`);
+    assert.match(askSection, /without lettered options[\s\S]*alert only/i, `${skillName} Ask last must give alert-only for items without lettered options`);
+    assert.match(askSection, /no question tool[\s\S]*ends/i, `${skillName} Ask last must alert and end when the agent has no question tool`);
+    assert.match(askSection, /outside Orca/i, `${skillName} Ask last must skip outside Orca`);
+    assert.match(askSection, /orca worktree set --worktree current[^\n]*--read/, `${skillName} act-on-answer must clear the unread dot with --read when nothing is left`);
+  };
+
   // do-implement: default calls stay during the run; blocked stops get unread only (no card); Final check alerts and asks last.
   const implement = read('skills/do-implement/SKILL.md');
   const implDelegated = implement.match(/^## Delegated runs\n([\s\S]*?)\n## 1\./m)?.[1] ?? '';
@@ -943,23 +957,23 @@ test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Ne
   assert.match(item6Text, /nothing under \*\*Needs you\*\*[\s\S]*no dot/i, 'do-implement Final check report must set no dot when nothing is under Needs you');
   assert.match(item6Text, /ignoring failure|ignore a failure/i, 'do-implement Final check unread alert must ignore failure');
   assert.match(item6Text, /outside Orca/i, 'do-implement Final check must preserve behavior outside Orca');
-  assert.match(item6Text, /continue to \*\*Ask last\*\* below/i, 'do-implement Final check item 6 must hand off to Ask last for delegated runs in Orca');
+  assert.match(
+    item6Text,
+    /stop verdict[\s\S]*❌ \*\*Blocked\.\*\*[\s\S]*⚠️ \*\*Not confirmed mergeable\.\*\*[\s\S]*without opening a question card[\s\S]*end after the report/i,
+    'do-implement Final check item 6 must end Blocked and Not confirmed mergeable stop verdicts before Ask last',
+  );
+  assert.match(item6Text, /non-stop report[\s\S]*continue to \*\*Ask last\*\* below/i, 'do-implement Final check item 6 must hand off only non-stop reports to Ask last for delegated runs in Orca');
 
   const implAsk = finalCheck.slice(implAskIdx);
-  assert.match(implAsk, /ORCA_\*/, 'do-implement Ask last must scope to Orca (ORCA_* env var)');
-  assert.match(implAsk, /never wait before posting/i, 'do-implement Ask last must state the never-wait rule');
-  assert.match(implAsk, /dismissed or never answered/i, 'do-implement Ask last must leave posted state intact when dismissed or unanswered');
-  assert.match(implAsk, /AskUserQuestion/, 'do-implement Ask last must name AskUserQuestion');
-  assert.match(implAsk, /one question per item/i, 'do-implement Ask last must ask one question per numbered item');
-  assert.match(implAsk, /recommended[\s\S]*first/i, 'do-implement Ask last must put the recommended option first');
-  assert.match(implAsk, /"Other"/, 'do-implement Ask last must rely on the tool\'s own Other option');
-  assert.match(implAsk, /without lettered options[\s\S]*alert only/i, 'do-implement Ask last must give alert-only for items without lettered options');
-  assert.match(implAsk, /no question tool[\s\S]*ends/i, 'do-implement Ask last must alert and end when the agent has no question tool');
-  assert.match(implAsk, /outside Orca/i, 'do-implement Ask last must skip outside Orca');
+  assertCommonAskLast('do-implement', implAsk);
+  assert.match(
+    implAsk,
+    /non-stop closing report[\s\S]*never a `❌ \*\*Blocked\.\*\*` or `⚠️ \*\*Not confirmed mergeable\.\*\*` stop/i,
+    'do-implement Ask last must exclude Blocked and Not confirmed mergeable stops',
+  );
   assert.match(implAsk, /verify-and-push[\s\S]*final-check|#8-verify-and-push[\s\S]*#final-check/i, 'do-implement act-on-answer must follow verify-and-push and final-check rules');
   assert.match(implAsk, /PR body's \*\*Needs you\*\*/i, 'do-implement act-on-answer must update the PR body Needs you section');
   assert.match(implAsk, /follow-up[\s\S]*issue[\s\S]*\*\*Comment shape\*\*/i, 'do-implement act-on-answer must post a short follow-up on the issue per Comment shape');
-  assert.match(implAsk, /orca worktree set --worktree current[^\n]*--read/, 'do-implement act-on-answer must clear the unread dot with --read when nothing is left');
 
   // do-closeout: no questions before closing report; Verdict alerts with --unread and asks last after completion comment and Orca mark.
   const closeout = read('skills/do-closeout/SKILL.md');
@@ -988,20 +1002,10 @@ test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Ne
   assert.match(closeoutMark, /ignore a failure|ignoring failure/i, 'do-closeout unread alert must ignore failure');
 
   const closeoutAsk = verdict.slice(closeoutAskIdx);
-  assert.match(closeoutAsk, /ORCA_\*/, 'do-closeout Ask last must scope to Orca (ORCA_* env var)');
-  assert.match(verdict, /outside Orca/i, 'do-closeout must preserve existing behavior outside Orca');
-  assert.match(closeoutAsk, /never wait before posting/i, 'do-closeout Ask last must state the never-wait rule');
-  assert.match(closeoutAsk, /dismissed or never answered/i, 'do-closeout Ask last must leave closeout as posted when dismissed or unanswered');
-  assert.match(closeoutAsk, /AskUserQuestion/, 'do-closeout Ask last must name AskUserQuestion');
-  assert.match(closeoutAsk, /one question per item/i, 'do-closeout Ask last must ask one question per numbered item');
-  assert.match(closeoutAsk, /recommended[\s\S]*first/i, 'do-closeout Ask last must put the recommended option first');
-  assert.match(closeoutAsk, /"Other"/, 'do-closeout Ask last must rely on the tool\'s own Other option');
-  assert.match(closeoutAsk, /without lettered options[\s\S]*alert only/i, 'do-closeout Ask last must give alert-only for items without lettered options');
-  assert.match(closeoutAsk, /no question tool[\s\S]*ends/i, 'do-closeout Ask last must alert and end when the agent has no question tool');
+  assertCommonAskLast('do-closeout', closeoutAsk);
   assert.match(closeoutAsk, /approval \*\*Ask first\*\* requires/i, 'do-closeout act-on-answer must treat a yes as the approval Ask first requires');
   assert.match(closeoutAsk, /recheck the verdict/i, 'do-closeout act-on-answer must recheck the verdict');
   assert.match(closeoutAsk, /completion comment[\s\S]*✅/i, 'do-closeout act-on-answer must update the completion comment and ✅ mark if the verdict changed');
-  assert.match(closeoutAsk, /orca worktree set --worktree current[^\n]*--read/, 'do-closeout act-on-answer must clear the unread dot with --read when nothing is left');
 
   // Docs: issue-format.md and GLOSSARY.md cover all three skills and state an open card at the end of an implement run holds the automatic review.
   const issueFormat = read('docs/issue-format.md');
