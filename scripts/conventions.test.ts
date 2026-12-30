@@ -1103,16 +1103,30 @@ test('do-review SKILL.md and reviewer-brief.md keep screenshot findings non-bloc
   assert.ok(briefStep, 'do-review SKILL.md must have ## 2. Brief the reviewer');
   assert.match(briefStep, /git rev-list --first-parent --merges <evidence>\.\.HEAD/, 'do-review step 2 must inspect merges after <evidence>');
   assert.match(briefStep, /git diff --name-only "\$m\^1" "\$m"/, 'do-review step 2 must inspect each merge commit diff via $m^1 $m');
+  assert.match(briefStep, /git diff --name-only "\$m\^2\.\.\.\$m\^1"/, 'do-review step 2 must include pre-merge PR files via $m^2...$m^1');
   assert.match(briefStep, /git diff --name-only origin\/<default>\.\.\.HEAD/, 'do-review step 2 must compare against the PR changed files');
   assert.match(briefStep, /merge-overlap test result/i, 'do-review step 2 must pass the merge-overlap test result in the brief');
 
-  // SKILL.md: step 4 loop stops on screenshot-only findings, resolves on current head, never re-reviews or posts pending on unchanged head for screenshots, and lists unrefreshable screenshots under Needs you.
+  // SKILL.md: step 4 loop checks read-only before terminal refreshes, restates malformed screenshot-only not-happy verdicts within the same round, stops on screenshot-only findings, resolves on current head, never re-reviews or posts pending on unchanged head for screenshots, and lists unrefreshable screenshots under Needs you.
   const loopSection = review.match(/^## 4\. The loop\n([\s\S]*?)\n## 5\. Report$/m)?.[1] ?? '';
   assert.ok(loopSection, 'do-review SKILL.md must have ## 4. The loop');
   assert.match(
     loopSection,
     /loop stops when the reviewer's verdict is `happy`, when a round's only open findings are missing or stale screenshot Evidence findings, or after round 3's verdict/i,
     'do-review loop must stop when only missing or stale screenshot Evidence findings remain open',
+  );
+  const readOnlyPos = loopSection.indexOf('git status --porcelain');
+  const terminalRefreshPos = loopSection.indexOf('resolve it on the current pushed head');
+  assert.ok(readOnlyPos >= 0 && terminalRefreshPos >= 0 && readOnlyPos < terminalRefreshPos, 'do-review loop must run the read-only check before any terminal screenshot refresh');
+  assert.match(
+    loopSection,
+    /without capturing or uploading screenshots[\s\S]*\*\*Needs you\*\*/i,
+    'do-review loop must route a read-only violation to Needs you without capturing or uploading screenshots',
+  );
+  assert.match(
+    loopSection,
+    /returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings when the full check passed, treat it as a malformed verdict and ask the reviewer once within the same round to restate/i,
+    'do-review loop must treat a screenshot-only not-happy verdict with passing checks as malformed and ask once to restate within the same round',
   );
   assert.match(
     loopSection,
@@ -1175,16 +1189,18 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
     run(tmp, 'init', '--bare', '--initial-branch=main', bare);
     run(tmp, 'clone', bare, work);
     write('ui/card.tsx', 'export const card = "v1";\n');
+    write('ui/header.tsx', 'export const header = "v1";\n');
     write('other/file.ts', 'export const other = "v1";\n');
     run(work, 'add', '.');
     run(work, 'commit', '-m', 'Initial');
     run(work, 'push', '-u', 'origin', 'main');
 
-    // PR branch edits ui/card.tsx; Evidence is taken at this commit.
+    // PR branch edits ui/card.tsx and ui/header.tsx; Evidence is taken at this commit.
     run(work, 'checkout', '-b', 'pr-branch');
     write('ui/card.tsx', 'export const card = "pr-v1";\n');
-    run(work, 'add', 'ui/card.tsx');
-    run(work, 'commit', '-m', 'Update card UI');
+    write('ui/header.tsx', 'export const header = "pr-v1";\n');
+    run(work, 'add', 'ui/card.tsx', 'ui/header.tsx');
+    run(work, 'commit', '-m', 'Update card and header UI');
     const evidenceSha = run(work, 'rev-parse', '--short', 'HEAD');
 
     const runOverlap = () => {
@@ -1241,11 +1257,35 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
     });
     if (mergeAttempt.status !== 0) {
       assert.ok(existsSync(join(work, '.git', 'MERGE_HEAD')), `expected merge conflict, got: ${mergeAttempt.stderr}`);
-      write('ui/card.tsx', 'export const card = "pr-v1";\nexport const extra = true;\n');
+      // Resolve conflict by accepting main's version entirely, removing ui/card.tsx from origin/main...HEAD while ui/header.tsx stays changed.
+      write('ui/card.tsx', 'export const card = "v1";\nexport const extra = true;\n');
       run(work, 'add', 'ui/card.tsx');
-      run(work, 'commit', '-m', 'Merge main touching card');
+      run(work, 'commit', '-m', 'Merge main accepting main card');
     }
-    assert.equal(runOverlap(), 'ui/card.tsx', 'merge touching a PR file must report that file');
+    assert.equal(run(work, 'diff', '--name-only', 'origin/main...HEAD'), 'ui/header.tsx', 'ui/card.tsx must be absent from origin/main...HEAD after accepting main');
+    assert.equal(runOverlap(), 'ui/card.tsx', 'merge conflict resolved entirely to main must still report ui/card.tsx');
+
+    // Also confirm a conflict keeping PR edits in a merged file is reported.
+    run(work, 'checkout', 'main');
+    write('ui/header.tsx', 'export const header = "main-v2";\n');
+    run(work, 'add', 'ui/header.tsx');
+    run(work, 'commit', '-m', 'Main touches header');
+    run(work, 'push', 'origin', 'main');
+
+    run(work, 'checkout', 'pr-branch');
+    const headerMerge = spawnSync('git', ['merge', '--no-edit', 'origin/main'], {
+      cwd: work,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: gitEnv,
+    });
+    if (headerMerge.status !== 0) {
+      assert.ok(existsSync(join(work, '.git', 'MERGE_HEAD')), `expected merge conflict, got: ${headerMerge.stderr}`);
+      write('ui/header.tsx', 'export const header = "pr-v1-and-main-v2";\n');
+      run(work, 'add', 'ui/header.tsx');
+      run(work, 'commit', '-m', 'Merge main keeping header edits');
+    }
+    assert.equal(runOverlap(), 'ui/card.tsx\nui/header.tsx', 'subsequent merge touching another PR file must report both files');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

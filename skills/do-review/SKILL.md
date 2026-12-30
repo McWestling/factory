@@ -77,14 +77,19 @@ done
 
 Read the issue and its comments, or the PR body when there is no ticket, the PR's comments for the latest **Evidence** comment (opening with `YYYY-MM-DD — Evidence: screenshots at <short sha>`, which is the handoff from `do-implement`), and the diff against the default branch.
 
-When a latest **Evidence** comment names a commit `<evidence>` that is an ancestor of `HEAD` (`git merge-base --is-ancestor <evidence> HEAD`) and merges of the default branch landed after it (`git rev-list --first-parent --merges <evidence>..HEAD` is non-empty), test whether the merged-in changes touch any file the PR itself changes:
+When a latest **Evidence** comment names a commit `<evidence>` that is an ancestor of `HEAD` (`git merge-base --is-ancestor <evidence> HEAD`) and merges of the default branch landed after it (`git rev-list --first-parent --merges <evidence>..HEAD` is non-empty), test whether the merged-in changes touch any file the PR itself changes (including files the PR changed before a merge and resolved to the default branch's version):
 
 ```sh
 {
   for m in $(git rev-list --first-parent --merges <evidence>..HEAD); do
     git diff --name-only "$m^1" "$m"
   done | sort -u
-  git diff --name-only origin/<default>...HEAD | sort -u
+  {
+    git diff --name-only origin/<default>...HEAD
+    for m in $(git rev-list --first-parent --merges <evidence>..HEAD); do
+      git diff --name-only "$m^2...$m^1"
+    done
+  } | sort -u
 } | sort | uniq -d
 ```
 
@@ -129,13 +134,17 @@ Leave out `--model` or `--effort` when the reviewer has no value for it. Keep th
 
 A **round** is one review by the reviewer. The first review is round 1. The loop stops when the reviewer's verdict is `happy`, when a round's only open findings are missing or stale screenshot Evidence findings, or after round 3's verdict.
 
-After every round, whatever its verdict, **raise each merge-risk rating** the reviewer found too low. Edit the PR body's **Merge Danger** table with a reason specific to this PR, and change its result line to match. This is a fix, not an item for the person, and it doesn't fail the review. Never lower a rating; only the maintainer does.
+After every round, **check that the reviewer stayed read-only first**, before changing the PR body, refreshing screenshots, or continuing the loop: `git status --porcelain` must be empty and `git rev-parse HEAD` must still be the reviewed commit. If the reviewer broke read-only, stop the loop immediately without capturing or uploading screenshots, list what it did under **Needs you**, and go straight to [the report](#5-report) (which posts `failure` on the reviewed commit).
 
-When the loop stops at this round (verdict is `happy`, only screenshot Evidence findings remain open, or round 3 ended) and the reviewer reported a missing or stale screenshot Evidence finding you agree with, **resolve it on the current pushed head** before going to the report: retake the screenshots at `HEAD` and post a new Evidence PR comment as step 5 below describes (or write the off/unavailable line in **Evidence** when screenshots are off, `upload.ts` isn't installed, or there is no ticket). Do not run a re-review round or post `review` as `pending` on the unchanged head for it. List each resolved screenshot finding in the report as fixed, naming the new Evidence comment. If you can't refresh the screenshots, list the finding under **Needs you**, so the `review` status is `failure` per [the review status](#the-review-status).
+If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape, has no verdict line, or returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings when the full check passed, treat it as a malformed verdict and ask the reviewer once within the same round to restate (without starting a new round or posting a new `pending` status); a second miss counts as `not happy` for that round, preserving `failure` for a failed full check, a second miss, or any unresolved **Needs you** item.
+
+After every round where the reviewer stayed read-only, whatever its verdict, **raise each merge-risk rating** the reviewer found too low. Edit the PR body's **Merge Danger** table with a reason specific to this PR, and change its result line to match. This is a fix, not an item for the person, and it doesn't fail the review. Never lower a rating; only the maintainer does.
+
+When the loop stops at this round (verdict is `happy`, only screenshot Evidence findings remain open after the malformed-verdict check above, or round 3 ended) and the reviewer stayed read-only and reported a missing or stale screenshot Evidence finding you agree with, **resolve it on the current pushed head** before going to the report: retake the screenshots at `HEAD` and post a new Evidence PR comment as step 5 below describes (or write the off/unavailable line in **Evidence** when screenshots are off, `upload.ts` isn't installed, or there is no ticket). Do not run a re-review round or post `review` as `pending` on the unchanged head for it. List each resolved screenshot finding in the report as fixed, naming the new Evidence comment. If you can't refresh the screenshots, list the finding under **Needs you**, so the `review` status is `failure` per [the review status](#the-review-status).
 
 After round 1 or 2, when the verdict isn't `happy` and at least one non-screenshot finding remains open:
 
-1. **Triage first.** Check that the reviewer stayed read-only: `git status --porcelain` is empty and `git rev-parse HEAD` is still the reviewed commit. If it did, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status); if not, the loop stops and the report posts it. Then, before changing any code, say which findings you agree with, one line per finding.
+1. **Triage first.** Having already confirmed the reviewer stayed read-only above, post that round's `failure` on the commit it reviewed, per [the review status](#the-review-status). Then, before changing any code, say which findings you agree with, one line per finding.
 2. **Fix** each finding you agree with by the smallest complete change, on the same branch and PR. Add a regression test for each fixed finding where there is a testable seam. Keep the PR a draft. If the fixes make the PR's Summary, Evidence or Merge Danger wrong, update them, raising a rating but never lowering one (and never rewriting the Evidence screenshots pointer line on a refresh).
 3. **Push back** on a `should-fix` or `nit` you won't fix, with a reason. A `blocker` you won't fix is **left to the person**: ask now if someone is in the session, otherwise they go under **Needs you**. Keep fixing the rest either way.
 4. **File** work a finding surfaces that is outside the PR's scope as a new issue in the triage status per **Issue statuses**, as `do-implement`'s Build step files out-of-scope finds. Tell the reviewer it was filed, not fixed.
@@ -143,8 +152,6 @@ After round 1 or 2, when the verdict isn't `happy` and at least one non-screensh
 6. **Ask for a re-review.** Post `review` as `pending` on the new head (or on the same head when a non-screenshot finding was answered without pushing, such as a pushback or a missing `Design review:` line in the PR body; never on an unchanged head for a screenshot-only refresh). Send the reviewer the last reviewed commit, the new head commit (noting when it is unchanged), any merge of the default branch between them along with the merge-overlap test result from [step 2](#2-brief-the-reviewer), any new Evidence comment and any off-state, unavailable-upload, or design-review line from the PR body, and what happened to each open finding: fixed (with the commit and test, or the new Evidence comment), pushed back (with the reason), filed (with the issue) or left to the person. In Orca, run `orca orchestration send --to dispatch:<id> --subject "Re-review PR #<n>" --body "$(cat <path>)"` and end your turn; it reopens a worker that has closed. Outside Orca, continue the same subagent if the host can; otherwise start a new one with the brief and the earlier findings.
 
 After round 3, change nothing more on your own — except raising ratings, resolving a missing or stale screenshot Evidence finding on the current head, the final check's conflict repair, and fixes the person explicitly directs when settling **Needs you** items (which get no fourth review) — and go to the report.
-
-If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape or has no verdict line, ask it once to restate; a second miss counts as `not happy` for that round.
 
 ## 5. Report
 
