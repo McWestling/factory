@@ -24,7 +24,11 @@ Stop, change nothing and say why when any of these is true:
 - **No open PR** for the checked-out branch (`gh pr view`), or the PR the user named has another branch. Never switch branches.
 - **No `impeccable` skill**, or **no browser** to see the screens in.
 
-If the checkout already holds uncommitted edits, ask whether they belong to this pass. If they do, they ship with the first batch; if they don't, stop until the user has moved them.
+Then fetch and compare the checkout with the PR's head, before any edit:
+
+- **Only behind it:** fast-forward to it.
+- **Uncommitted edits or unpushed commits:** ask whether they belong to this pass. If they do, they ship with the first batch and count as its changes, even when the critique finds nothing. If they don't, stop until the user has moved them.
+- **Diverged from it:** stop until the user has settled which side to keep.
 
 ## The remote rule
 
@@ -61,14 +65,14 @@ Skip this step when nothing needs a pick. Treat findings about the same part of 
 4. **Ask.** Put all five in the question itself, lettered a to e, the recommended one first and marked, each with one line on what it changes and its desktop and phone links. When the question tool takes fewer than five choices, keep all five in the question's text, offer as many as fit, and say the rest can be typed. The maintainer can also turn down all five.
 5. **Commit only the pick.** Apply its saved diff and drop the others.
 
-With no answer, or when the uploader is off or missing so there are no links to show, leave the change unbuilt as a held-back choice and carry on to step 4 with the rest.
+With no answer, or when there are no links to show because the uploader is off or missing, or the PR has no ticket (the uploader needs an issue id), leave the change unbuilt as a held-back choice and carry on to step 4 with the rest.
 
 ### 4. Close the loop
 
 Do all of this without being asked:
 
 1. **Commit, preflight and push** per `do-implement`'s [step 8](../do-implement/SKILL.md#8-verify-and-push). When preflight fails, fix the cause and run it again. If it still won't pass, don't push: go to step 6 and lead with it.
-2. **Post a new Evidence comment** per `do-implement`'s [step 9](../do-implement/SKILL.md#9-open-the-draft-pr), with each screen the batch changed on desktop and phone. Don't wait for the Preview first. If screenshots are off, do what that step says and name the gap in the report.
+2. **Post a new Evidence comment** per `do-implement`'s [step 9](../do-implement/SKILL.md#9-open-the-draft-pr), with each screen the batch changed on desktop and phone. Don't wait for the Preview first. If screenshots are off, the uploader is missing or the PR has no ticket, write the one line in **Evidence** saying they weren't taken and why, as that step says, and name the gap in the report.
 3. **Fix the PR body** where the push made it wrong: the Summary, and the Test plan's steps and links.
 4. **Wait for the Preview** of the pushed head, and open its link to confirm it loads. When it failed because no database slot was free, retry it the way the repo's docs say once one opens. Report any other failure, or a slot that never opens, and carry on. Never give an older head's link as this one's.
 
@@ -92,7 +96,7 @@ Report in the session per **Comment shape**:
 - **New findings:** one short bullet each, so the maintainer can choose the next batch. When they don't fit the word cap, put the full list in the issue's detail comment.
 - **Links:** the Preview for the pushed head, then the Evidence comment, then the PR.
 
-Then stop. The maintainer asks for another batch or ends the session. Before you finish, stop the app and any other background command, and check that `git status` is clean and the branch matches its upstream. If either isn't true and preflight didn't fail, go back to step 4.
+Then stop. The maintainer asks for another batch or ends the session. Before you finish, stop the app and any other background command, and check that `git status` is clean and the branch matches its upstream. If this pass left edits or commits unpushed and preflight didn't fail, go back to step 4. If the branch differs for any other reason, such as someone else's push, don't go back: say so in the report.
 
 ## Boundaries
 

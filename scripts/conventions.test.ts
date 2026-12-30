@@ -1323,11 +1323,16 @@ test('do-design-review states the remote rule, closes the loop through do-implem
   const batch = section('Each batch');
   const steps = [...batch.matchAll(/^### \d\. (.+)$/gm)].map((m) => m[1]);
   assert.deepEqual(steps, ['Critique', 'Sort the findings', 'Offer five options', 'Close the loop', 'Re-critique for the score', 'Report']);
-  const step = (name: string) => batch.split(/^### \d\. /m).find((s) => s.startsWith(`${name}\n`)) ?? '';
-  assert.match(step('Offer five options'), /five options/i, 'layout and look changes must get five options');
+  const step = (name: string) => batch.split(/^### \d\. /m).find((s) => s.startsWith(`${name}\n`))?.slice(name.length) ?? '';
+  assert.match(step('Offer five options'), /build five options locally/i, 'layout and look changes must get five built options');
+  assert.match(step('Offer five options'), /put all five in the question/i, 'the question must show all five options');
+  assert.match(step('Offer five options'), /the PR has no ticket/i, 'a PR with no ticket has no upload links, so its options are held back');
   assert.match(step('Offer five options'), /never push/i, 'the options must stay local');
   assert.match(step('Close the loop'), /\(\.\.\/do-implement\/SKILL\.md#8-verify-and-push\)/, 'Close the loop must link do-implement step 8');
   assert.match(step('Close the loop'), /\(\.\.\/do-implement\/SKILL\.md#9-open-the-draft-pr\)/, 'Close the loop must link do-implement step 9');
+  assert.match(step('Close the loop'), /the PR has no ticket/i, 'a PR with no ticket must record the missing screenshots');
+  assert.match(section('Before you start'), /fetch and compare the checkout with the PR's head/i, 'the pass must settle a branch that differs from the PR before editing');
+  assert.match(step('Report'), /if this pass left edits or commits unpushed/i, 'only this pass\'s own leftovers may send the agent back to step 4');
   assert.match(step('Re-critique for the score'), /once, for the score only/i, 'the re-critique must run once, for the score only');
   assert.match(step('Re-critique for the score'), /without fixing them/i, 'the re-critique must not start another round of fixes');
 });
