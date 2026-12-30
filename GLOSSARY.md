@@ -139,7 +139,7 @@ A PR whose four ratings are a two-way door, a small blast radius, no relearning 
 _Avoid_: safe, trivial
 
 **Undo**:
-The rating of whether a revert puts everything back: a two-way door if it does; a one-way door if data no command rebuilds from the repo, sent email or payments, other repos' files or an interface others use stay changed. Seed or demo data in a deployed environment counts as live data.
+The rating of whether a revert puts everything back: a two-way door if it does; a one-way door if rewritten or deleted data, sent email or payments, other repos' files or an interface others use stay changed. Data a command rebuilds from the repo doesn't count, except seed or demo data in a deployed environment.
 _Avoid_: reversibility, door
 
 **Blast radius**:

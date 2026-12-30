@@ -737,14 +737,16 @@ test('Rate merge risk rates the diff, and keeps rebuildable test data apart from
   const undo = rubric.match(/^- \*\*Undo:\*\*[^\n]+/m)?.[0] ?? '';
   assert.doesNotMatch(undo, /test and seed data count the same as live data/i, 'Undo must not treat every test row as live data');
   assert.match(undo, /data a command rebuilds from the repo is `Two-way door`[^.]*local or CI test database/i, 'Undo must rate rebuildable data as a two-way door');
-  assert.match(undo, /seed or demo data in a deployed environment counts the same as live data/i, 'Undo must rate deployed seed data like live data');
+  assert.match(undo, /seed or demo data in a deployed environment counts the same as live data, even when a command can reload it: [^.]*rewrites or deletes it is `One-way door`, and a step that only adds stays `Two-way door`/i, 'Undo must rate deployed seed data like live data');
 
   const steps = rubric.match(/^\*\*Rate from the diff, not the ticket\.\*\*[^\n]*\n\n((?:\d\. [^\n]+\n)+)/m)?.[1] ?? '';
   assert.deepEqual([...steps.matchAll(/^\d\. \*\*([^*]+):\*\*/gm)].map((m) => m[1]), ['Undo', 'Blast radius', 'Relearning']);
+  assert.match(steps, /leave out what the \*\*Undo\*\* rule calls rebuildable, but keep deployed seed or demo data/i, 'step 1 must leave out rebuildable data and keep deployed data');
+  assert.match(steps, /anything people already use that is moved, renamed/i, 'step 3 must not rate new things beside old ones');
 
   const glossary = read('GLOSSARY.md').match(/^\*\*Undo\*\*:\n([^\n]+)/m)?.[1] ?? '';
-  assert.match(glossary, /data no command rebuilds/i, 'GLOSSARY.md Undo must leave out rebuildable data');
-  assert.match(glossary, /deployed/i, 'GLOSSARY.md Undo must count deployed seed data');
+  assert.match(glossary, /data a command rebuilds from the repo doesn't count/i, 'GLOSSARY.md Undo must leave out rebuildable data');
+  assert.match(glossary, /except seed or demo data in a deployed environment/i, 'GLOSSARY.md Undo must count deployed seed data');
 });
 
 test('Comment shape and the six workflow skills put the first action first and cut non-action lines', () => {
