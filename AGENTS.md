@@ -20,7 +20,7 @@ Write scripts in TypeScript by default, run directly with Node (no build step). 
 
 `npm test` is the full check.
 
-Integrate the latest default branch and commit. Before every branch push run `scripts/factory-verifier preflight` on the clean tree. All local checks count regardless of paths. Identical trees reuse passing evidence. Checks with `local = false` are hosted only. Hooks can be bypassed. Autopilot neither receives nor validates local proof. Main advancing can change the merge result.
+Integrate the latest default branch and commit. Before every branch push run `scripts/factory-verifier preflight` on the clean tree. All local checks count regardless of paths. Identical trees reuse passing evidence. A tree that already passed preflight needs no second run. Checks with `local = false` are hosted only. Hooks can be bypassed. Autopilot neither receives nor validates local proof. Main advancing can change the merge result.
 
 Only for a specific unverified push, use `FACTORY_VERIFIER_OVERRIDE="<reason>" git push`. Agents need explicit user authorization for that push. The reason goes in `<git-common-dir>/factory-verifier/overrides.jsonl`. Never persist the override or routinely bypass hooks.
 

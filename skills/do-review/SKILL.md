@@ -1,6 +1,6 @@
 ---
 name: do-review
-description: Review a draft PR with an independent, read-only reviewer agent and work through its findings until it is happy or three rounds pass. Start the reviewer, triage and fix its findings on the same draft PR, have it re-review the fixes and rerun the full check, then post one report on the issue and the PR.
+description: Review a draft PR with an independent, read-only reviewer agent and work through its findings until it is happy or three rounds pass. Start the reviewer, triage and fix its findings on the same draft PR, have it re-review the fixes, then post one report on the issue and the PR.
 disable-model-invocation: true
 ---
 
@@ -105,7 +105,6 @@ Write a brief file in a scratch directory from [reviewer-brief.md](reviewer-brie
 - the latest Evidence PR comment (dateline with commit sha, labels and image URLs) or "(none)", plus any off-state or unavailable-upload line and any `Design review:` or `Design review not run:` line from the PR body;
 - the riskiest places to look;
 - the merge-risk rules: the **Rate merge risk** section of `do-implement`'s [pr-template.md](../do-implement/pr-template.md), copied whole;
-- the repo's full check: `scripts/factory-verifier preflight` where the repo adopts Factory Verifier, otherwise the full check its `AGENTS.md` documents;
 - the commit under review (`git rev-parse HEAD`);
 - the scope: the whole PR, or the changes since the last reviewed commit, with the earlier report, any merge of the default branch, and the merge-overlap test result beside it.
 
@@ -136,7 +135,7 @@ A **round** is one review by the reviewer. The first review is round 1. The loop
 
 After every round, **check that the reviewer stayed read-only first**, before changing the PR body, refreshing screenshots, or continuing the loop: `git status --porcelain` must be empty and `git rev-parse HEAD` must still be the reviewed commit. If the reviewer broke read-only, stop the loop immediately without capturing or uploading screenshots, list what it did under **Needs you**, and go straight to [the report](#5-report) (which posts `failure` on the reviewed commit).
 
-If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape, has no verdict line, or returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings when the full check passed, treat it as a malformed verdict and ask the reviewer once within the same round to restate (without starting a new round or posting a new `pending` status); a second miss counts as `not happy` for that round, preserving `failure` for a failed full check, a second miss, or any unresolved **Needs you** item.
+If a reply doesn't fit [reviewer-brief.md](reviewer-brief.md)'s findings shape, has no verdict line, or returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings, treat it as a malformed verdict and ask the reviewer once within the same round to restate (without starting a new round or posting a new `pending` status); a second miss counts as `not happy` for that round, preserving `failure` for a second miss or any unresolved **Needs you** item.
 
 After every round where the reviewer stayed read-only, whatever its verdict, **raise each merge-risk rating** the reviewer found too low. Edit the PR body's **Merge Danger** table with a reason specific to this PR, and change its result line to match. This is a fix, not an item for the person, and it doesn't fail the review. Never lower a rating; only the maintainer does.
 
@@ -168,7 +167,7 @@ Write the **full report** first to a file (never inline with shell escapes). It 
 
 1. `<severity>` `<file:line>` <the finding in a few words>. <Fixed in `<sha>`, test `<name>` / Fixed in `<sha>`, not re-reviewed / Fixed in Evidence comment <URL> / Pushed back: <reason>; the reviewer <dropped it / kept it> / Filed as <ID> / Left to you / Still open>.
 
-**Checks:** <the full check the reviewer ran on the last reviewed commit, and its result; when the head is past that commit, also your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`, and whether it was behind the default branch; any `review` status that wasn't posted, and why>.
+**Checks:** <when the head is past the last reviewed commit, your own full check on the head; when the review pushed commits, the head commit the final check found `MERGEABLE`, and whether it was behind the default branch; any `review` status that wasn't posted, and why>.
 
 **Follow-ups:** <each filed issue on its own line, or None>.
 
