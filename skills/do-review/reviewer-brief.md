@@ -20,13 +20,11 @@ You are the **reviewer** for pull request <PR URL>, in the checkout you are runn
 - **Help:** <the issue's **Help:** line, or "(missing)" when the issue has none; omit when the repo's `AGENTS.md` has no `## Help` heading>
 - **Evidence:** <the latest Evidence PR comment (dateline with commit sha, labels and image URLs) or "(none)", plus any off-state or unavailable-upload line and any `Design review:` or `Design review not run:` line from the PR body>
 - **Riskiest places to look:** <files, functions or flows>
-- **Full check:** `<the repo's full check or preflight command>`
 - **Merge-risk rules:** <the **Rate merge risk** section of `do-implement`'s pr-template.md, copied whole>
 
 ## Rules
 
-- **Read-only.** Don't edit files, commit, push, upload screenshots, post commit statuses, or comment on GitHub or the issue tracker. You may read anything and run the checks and tests.
-- **Run the full check** on the commit you review, and say whether it passed. A failing check is a finding.
+- **Read-only.** Don't edit files, commit, push, upload screenshots, post commit statuses, or comment on GitHub or the issue tracker. You may read anything and run a single test to confirm a finding, but never the full check or preflight.
 - **Stay in the diff.** Judge what this PR changes and what it breaks. A problem the PR didn't cause is worth one line at most, as a `nit`.
 
 ## A merged default branch
@@ -77,7 +75,7 @@ or
 Verdict: not happy until 1, 3 are fixed
 ```
 
-List only the findings you still need fixed. `happy` means none are left and the full check passed. Nits, merge-risk findings, and missing or stale screenshot Evidence findings never hold up `happy`: still report them, and the fixer acts on merge-risk and screenshot findings either way (a missing `Design review:` or `Design review not run:` line still holds up `happy`).
+List only the findings you still need fixed. `happy` means none are left. Nits, merge-risk findings, and missing or stale screenshot Evidence findings never hold up `happy`: still report them, and the fixer acts on merge-risk and screenshot findings either way (a missing `Design review:` or `Design review not run:` line still holds up `happy`).
 
 When you run as an Orca worker, put the whole report, every finding and the verdict line, in the `worker_done` body, not a summary. Write it to a scratch file outside the repo and pass `--body "$(cat <file>)"`, so the shell doesn't run its backticked spans; a scratch file doesn't break read-only.
 
@@ -89,5 +87,4 @@ When the fixer asks you to look again, it names the last commit you reviewed and
 - if any new PR commit of its own changes what a person sees — or a merge of the default branch touched files the PR itself changes, per the fixer's note — report a stale screenshot Evidence finding when the latest Evidence comment doesn't cover it (unless **Evidence** says screenshots are off or upload is unavailable), without holding up `happy`;
 - weigh each pushback's reason, and either drop the finding or keep it in your verdict;
 - leave out of your verdict a finding the fixer reports as filed or left to the person;
-- rerun the full check on the new head;
 - report only what is still open or newly broken, keeping the old numbers and numbering new findings after them.

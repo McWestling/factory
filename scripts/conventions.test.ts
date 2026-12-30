@@ -104,6 +104,9 @@ test('AGENTS.md keeps the sections the Factory skills read', () => {
   assert.match(agents, /^## Pull requests\n[\s\S]*\*\*Review:\*\*/m, 'do-implement reads the Review rule');
   assert.match(agents, /^## Scripts\n/m, 'do-repo-setup checks the Scripts section against the Tool Stack');
   assert.match(agents, /\bnpm test\b/, 'do-implement runs the full check AGENTS.md names');
+  const pushRule = agents.match(/^Integrate the latest default branch.* A tree that already passed preflight needs no second run\..*$/m)?.[0];
+  assert.ok(pushRule && read('skills/do-repo-setup/SKILL.md').includes(`> ${pushRule}\n`), 'AGENTS.md and the do-repo-setup snippet carry the same push rule');
+  assert.doesNotMatch(read('skills/do-review/reviewer-brief.md'), /\*\*Full check:|\b(re)?run the full check|full check passed/i, 'the push hook and hosted checks gate every head, so the reviewer never runs the full check');
 });
 
 test('Factory skills agree on the ## Help heading and Help brief contract', () => {
@@ -1138,8 +1141,8 @@ test('do-review SKILL.md and reviewer-brief.md keep screenshot findings non-bloc
   );
   assert.match(
     loopSection,
-    /returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings when the full check passed, treat it as a malformed verdict and ask the reviewer once within the same round to restate/i,
-    'do-review loop must treat a screenshot-only not-happy verdict with passing checks as malformed and ask once to restate within the same round',
+    /returns `not happy` holding up `happy` only on missing or stale screenshot Evidence findings, treat it as a malformed verdict and ask the reviewer once within the same round to restate/i,
+    'do-review loop must treat a screenshot-only not-happy verdict as malformed and ask once to restate within the same round',
   );
   assert.match(
     loopSection,
