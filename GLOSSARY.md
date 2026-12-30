@@ -177,6 +177,10 @@ _Avoid_: approval, which GitHub uses for something else
 
 ## Reports
 
+**Research subagent**:
+The agent `do-refine` starts to resolve one `wayfinder:research` ticket in parallel. It can still be running when the session reports.
+_Avoid_: researcher, background agent
+
 **Next move line**:
 The last line of a skill's session report, after the links and in chat only: it opens with `Next move:` and names who acts next on that thread's work, either you, one running or queued agent or automation, or nobody. Rules: **Comment shape** in `docs/issue-tracker.md`.
 _Avoid_: next step, next action, **Next ticket**, which is `do-closeout`'s optional suggestion

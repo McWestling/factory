@@ -1359,7 +1359,7 @@ test('Comment shape and GLOSSARY define the Next move line that ends every sessi
     assert.ok(rule.includes('`👉 **Next move: you.** <first action, or "N items above">`'), `${file} must show the you form`);
     assert.ok(rule.includes('`⏳ **Next move: <actor>.** <what it is doing>; nothing needed from you.`'), `${file} must show the waiting form`);
     assert.ok(rule.includes('`✅ **Next move: nobody.** Close this thread.`'), `${file} must show the nobody form`);
-    assert.match(rule, /exactly one name[\s\S]*`you` whenever anything is under \*\*Needs you\*\*[\s\S]*otherwise[\s\S]*agent or automation[\s\S]*otherwise `nobody`/i, `${file} must state the one-name tie-break in order`);
+    assert.match(rule, /exactly one name\. `you` whenever anything is under \*\*Needs you\*\*; otherwise a running or queued agent or automation, by its glossary name \([^)]*\); otherwise `you` when the work still waits on the reader, such as a PR to merge; otherwise `nobody`\.$/m, `${file} must state the one-name tie-break in order`);
     assert.match(rule, /this thread's work[\s\S]*never makes? it `you`/i, `${file} must scope the line to this thread`);
     const emojis = shape.match(/^- \*\*Emojis:\*\*[^\n]+/m)?.[0] ?? '';
     assert.match(emojis, /⏳ \([^)]*Next move[^)]*only\)/, `${file} must allow ⏳ for the Next move line only`);
@@ -1397,6 +1397,16 @@ test('every skill that spells out its session report ends it on the Next move li
   // It is the only next-action line in a session report.
   assert.doesNotMatch(read('skills/do-review/SKILL.md'), /👉 \*\*Next:\*\*/, 'do-review must drop its **Next:** line');
   assert.doesNotMatch(read('skills/do-implement/SKILL.md'), /next action for the reader/i, 'do-implement must drop its next-action sentence');
+
+  // A running research subagent never hides an open question, and has a glossary name for the line.
+  const refine = between('skills/do-refine/SKILL.md', 'End every session with a short wrap-up report', 'Every next step under');
+  assert.match(refine, /research subagent still running as the agent when \*\*Needs you\*\* is empty/, 'do-refine must name a research subagent only when nothing is under **Needs you**');
+  assert.match(read('GLOSSARY.md'), /^\*\*Research subagent\*\*:$/m, 'GLOSSARY.md must name the research subagent');
+
+  // Automatic reviews are a pool switch the session can't read, so the line never promises one.
+  const implement = between('skills/do-implement/SKILL.md', '6. **Report per Comment shape.**', '\n**Ask last');
+  assert.match(implement, /names Hopper, as `Starts the review if automatic reviews are on`/, 'do-implement must not promise that Hopper starts the review');
+  assert.match(implement, /When you know they're off, or nobody else will pick the PR up, name `you`/, 'do-implement must name you when no automatic review will come');
 
   // Question card: the report points at the card, and the follow-up after an answer restates the line.
   for (const [skill, end] of [['do-implement', '## After the merge'], ['do-review', '## Boundaries'], ['do-closeout', '## 7.']]) {

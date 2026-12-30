@@ -166,13 +166,13 @@ If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays 
 End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
 
 1. **Verdict first:** open with ✅ **Good to close.** or ❌ **Not yet.**
-2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished and waits on the reader. A research subagent still running isn't listed; the **Next move** line names it.
+2. **Needs you** (omit when empty): under `👉 **Needs you:**`, list anything this session started that is unfinished and waits on the reader. A research subagent still running isn't listed, since it needs nothing from the reader.
 3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, opening each bullet with the first action and naming issues by id with no links inside the lines:
    - **Dispatch now:** list unblocked, ready implementation issues on the map to delegate in the tracker, opening with the first issue to delegate and continuing in do-order, with no command or level tag. Compare their **Touches:** lines and note any overlap after the order.
    - **Refine next:** open with the first unclaimed ticket to delegate in the tracker — a frontier decision ticket or an open, unclaimed [slice ticket](maps.md#slice-ticket) — by id, with no fenced paste command. Name any research tickets still running after it.
    - **Waiting on you:** ready HITL tickets and open questions to act on next.
 4. **Links:** close with a bullet list of labeled links, one per line, per **Comment shape**: only the tickets to act on next (`[<ID>: <title>](<URL>)`), in the order of the actions above, plus at most one context link (the map).
-5. **Next move:** end on the **Next move** line per **Comment shape**. **What you can do next** never makes it `you`.
+5. **Next move:** end on the **Next move** line per **Comment shape**, with a research subagent still running as the agent when **Needs you** is empty. **What you can do next** never makes it `you`.
 
 Every next step under **What you can do next** has a ticket to delegate in the tracker; don't emit a fenced `/do-refine` command.
 
