@@ -1,6 +1,6 @@
 # Input 1: Transcripts and token spend
 
-Read local Claude Code (`~/.claude/projects/`) and Codex (`~/.codex/sessions/`) transcripts on **this machine only** for `<start>` through `<end>`. Never read raw `.jsonl` transcript files directly into context.
+Read local Claude Code (`~/.claude/projects/`) and Codex (`~/.codex/sessions/`) transcripts on **this machine only** for `<start>` through `<end>` (inclusive UTC days; `extract.ts` filters timestamps strictly by UTC date). Never read raw `.jsonl` transcript files directly into context.
 
 ## Commands
 
@@ -29,7 +29,8 @@ Use `node <skill-dir>/patterns.ts "$DATA" show '<name prefix>' 20` or `node <ski
 
 ## Interpreting spend
 
-- Claude dollars are API-equivalent estimates from the `RATE` table in `analyze.ts` and `deep.ts`, not a bill. Codex transcripts carry token counts only.
+- **API-equivalent estimates, not billing:** Claude dollars are API-equivalent estimates from the `RATE` table in `analyze.ts` and `deep.ts`, not actual billing or money paid on a subscription plan. Codex transcripts carry token counts only. In the published report, explain this distinction plainly and label Claude dollar figures as API-equivalent estimates (both individual breakdowns and totals, such as "$42 of $58 API-equivalent estimate").
+- **Weigh plan capacity and weekly resets before recommending a switch:** high API-equivalent spend on a pricier model (such as Fable) may be deliberate use of unused subscription capacity ahead of a weekly reset rather than waste, and switching models does not necessarily save the estimated dollar amount. Transcripts do not carry subscription allowance or reset timing; when remaining allowance or weekly reset timing is unknown, state that explicitly in the report instead of assuming the estimated amount could be saved, and weigh that uncertainty before recommending a model switch.
 - Check the `Claude by model` table: if a new model shows `$0` with non-zero tokens, note in the report that its rate is missing from `RATE`.
 - Rank the costliest habits (model choice, review loops, verifier reruns, compactions, cold cache resumes, startup context) with a proposed fix or `Nothing`.
 

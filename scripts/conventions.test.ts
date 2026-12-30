@@ -899,16 +899,37 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
   assert.match(skill, /Write the report \*\*before\*\* asking/i, 'do-factory-fridays must write the report before asking');
   assert.match(skill, /File nothing unticked/i, 'do-factory-fridays must file only ticked findings');
   assert.match(skill, /Missing inputs never stop the run/i, 'do-factory-fridays must carry on when an input is missing');
-  assert.match(skill, /computed `<start>` date is after today[\s\S]*stop before collecting/i, 'do-factory-fridays must stop before collecting when computed start exceeds today');
+  assert.doesNotMatch(skill, /through today/i, 'do-factory-fridays must not run the window through an incomplete current day');
+  assert.match(skill, /last complete UTC day/i, 'do-factory-fridays must end the window on the last complete UTC day');
+  assert.match(skill, /all four inputs/i, 'do-factory-fridays must apply the inclusive UTC window across all four inputs');
+  assert.match(skill, /`<start>`[\s\S]*after `<end>`[\s\S]*stop before collecting/i, 'do-factory-fridays must stop before collecting or publishing when no full UTC day remains');
+  assert.match(skill, /API-equivalent estimates?[\s\S]*actual billing|not actual billing|not money paid/i, 'do-factory-fridays SKILL.md must distinguish API-equivalent estimates from actual billing in the report');
+  assert.match(skill, /unused[\s\S]*capacity|remaining[\s\S]*allowance/i, 'do-factory-fridays SKILL.md must weigh remaining plan allowance or unused capacity before recommending a model switch');
+  assert.match(skill, /weekly reset/i, 'do-factory-fridays SKILL.md must weigh weekly reset timing before recommending a model switch');
+  assert.match(skill, /unknown[\s\S]*saved/i, 'do-factory-fridays SKILL.md must state when allowance or reset timing is unknown instead of assuming savings');
 
   const transcriptsDoc = read('skills/do-factory-fridays/transcripts.md');
   assert.doesNotMatch(transcriptsDoc, /mktemp[^\n]+\)\.json/, 'transcripts.md must use exact mktemp path without appending .json');
   assert.match(transcriptsDoc, /trap 'rm -f "\$DATA"' EXIT/, 'transcripts.md must arrange EXIT cleanup for the temp extraction file');
+  assert.match(transcriptsDoc, /UTC/i, 'transcripts.md must specify UTC days for the window');
+  assert.match(transcriptsDoc, /API-equivalent estimates?[\s\S]*actual billing|not actual billing|not money paid/i, 'transcripts.md must distinguish API-equivalent estimates from actual billing');
+  assert.match(transcriptsDoc, /unused[\s\S]*capacity|remaining[\s\S]*allowance/i, 'transcripts.md must weigh remaining plan allowance or unused capacity before recommending a switch');
+  assert.match(transcriptsDoc, /weekly reset/i, 'transcripts.md must weigh weekly reset timing before recommending a switch');
+  assert.match(transcriptsDoc, /unknown[\s\S]*saved/i, 'transcripts.md must state when allowance or reset timing is unknown instead of assuming savings');
 
   const linearDoc = read('skills/do-factory-fridays/linear-friction.md');
+  assert.match(linearDoc, /"\$on"\s*:\s*"<start>"/, 'linear-friction.md must use $on for a one-day window');
+  assert.match(linearDoc, /"\$within"\s*:\s*\["<start>",\s*"<day-after-end>"\]/, 'linear-friction.md must pass <day-after-end> to half-open $within so <end> is included');
+  assert.match(linearDoc, /half-open/i, 'linear-friction.md must explain that Linear $within is half-open (upper bound excluded)');
   assert.match(linearDoc, /comment's `createdAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict comment signals by createdAt within the window');
   assert.match(linearDoc, /transition's `startedAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict state-transition signals by startedAt within the window');
   assert.match(linearDoc, /earlier `stateHistory` entries[\s\S]*classify/i, 'linear-friction.md must keep earlier stateHistory entries only for classifying in-window transitions');
+  const grepPattern = linearDoc.match(/"pattern"\s*:\s*"([^"]+)"/)?.[1];
+  assert.ok(grepPattern, 'linear-friction.md must declare a grep pattern in the ListIssues query');
+  const grepRe = new RegExp(grepPattern, 'i');
+  assert.match('👉 Merge PR #358', grepRe, 'linear-friction.md grep pattern must match 👉 Merge without a colon');
+  assert.match('👉 Merge: PR #358', grepRe, 'linear-friction.md grep pattern must match 👉 Merge with a colon');
+  assert.match(linearDoc, /with or without (?:a |the )?colon/i, 'linear-friction.md must document matching merge prompts with or without a colon');
 
   const tracker = read('docs/issue-tracker.md');
   assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');
