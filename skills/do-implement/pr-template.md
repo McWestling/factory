@@ -215,9 +215,9 @@ Nothing to do before or after merge.
 
 Every PR body has this section, in both forms. List every step, including the ones closeout runs, so the maintainer sees all that happens around the merge. Keep only the checkbox groups that have steps.
 
-Open each step with who runs it:
+Open each step with who runs it. The label is for the reader; closeout judges the step itself:
 
-- **Closeout runs it:** an **After merge** or **After pulling** step with an exact command and a `Pass:` line, which `do-closeout` runs after the merge. Git actions on the branch or worktree, manual checks, and steps on another machine aren't, even with a command.
+- **Closeout runs it:** an **After merge** or **After pulling** step with an exact command, which `do-closeout` runs after the merge without asking. A command that changes a live service (a production deploy) counts only where the repo's `AGENTS.md` says closeout may run production deploys. Git actions on the branch or worktree, manual checks, and steps on another machine aren't, even with a command.
 - **You run it:** every other step, including every **Before merge** step.
 
 Write each step so the maintainer can do it without working anything out:

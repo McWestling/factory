@@ -1,6 +1,6 @@
 ---
 name: do-closeout
-description: Check that an agent thread is good to close, and finish what's left. Close out the issue after merge, offer to run unticked after-merge and after-pulling steps (or run the checkable ones unattended in a delegated run), report local git state and loose ends, and give a Good to close or Not yet verdict with a next ticket when good to close.
+description: Check that an agent thread is good to close, and finish what's left. Close out the issue after merge, run every unticked after-merge and after-pulling step that has an exact command, report local git state and loose ends, and give a Good to close or Not yet verdict, with a short checklist of what only a person can do and a next ticket when good to close.
 disable-model-invocation: true
 ---
 
@@ -12,16 +12,25 @@ This skill is one of the factory's `do-` skills and expects its siblings to be i
 
 Workspace values live in the **tracker doc**: the file `AGENTS.md` names, or `docs/issue-tracker.md`. A doc in another repo is read from that repo's checkout, found through `orca repo list --json`. Read it once, before you touch the tracker; "per X" cites a heading in it. Reach the tracker only through the doc's **Tracker** access. If that access is unavailable, say so, skip the tracker check and mark it open in the verdict.
 
+## Running steps
+
+This rule covers a merged PR's steps, in attended and delegated runs alike. The merge is the approval: run what it allows without asking.
+
+- **What runs.** Every unticked **After merge** and **After pulling** step in the PR body, and every after-merge item from the repo's `AGENTS.md`, that has an exact command: one that runs as written, with no placeholder to fill in and no secret, sign-in or answer only a person can give. Judge the step itself, not its **Closeout runs it** or **You run it** label. **Before merge** steps never run.
+- **What stays open.** Git actions on the branch or worktree, manual checks, steps on another machine, and any step without an exact command.
+- **Pass condition.** A step with a `Pass:` line passes on that line; a result that doesn't show it isn't a pass. A step without one passes on exit code 0, and the report says it passed on exit code only.
+- **Production deploys.** Run one only when the repo's `AGENTS.md` says closeout may, as in `**Deploys:** Closeout may run production deploys.` Without such a line, leave every deploy step open and say once in the report that closeout deploys are off for this repo. A deploy is a command that changes a live service people or other machines use, as opposed to local setup or upkeep. A doubtful case counts as a deploy.
+- **Main checkout.** Find it with `orca repo list --json`, matching the PR's remote, or without Orca as the first entry of `git worktree list`. Run `git pull --ff-only` there only when all three guards hold: its working tree is clean, it is on the default branch, and it can fast-forward to the remote's default branch (already up to date counts). Then run the **After pulling** steps from it. If any guard fails, the pull and every **After pulling** step stay open: no stash, no branch switch. This fast-forward is the only exception to **Never**.
+- **Where a deploy runs.** Always from the main checkout after that pull, even when it's listed under **After merge**, so it ships the merged code. Pull before the first deploy step; if a guard fails, the deploy stays open too.
+- **Order and failure.** Run the `AGENTS.md` items, then the **After merge** steps, then the **After pulling** steps, each in checklist order. Pass over a step that stays open, and leave open any later step that needs its result. Stop at the first step that fails, with no retry; that step and every later one stay open. Tick each passed step in the PR body per the [checklist procedure](#pr-after-merge-checklist).
+
 ## Delegated runs
 
-A run is **delegated** when its prompt says `Delegated run`. Nobody is in the session, so these rules replace the asking wherever a step names this section. A run without that line follows every step as written, including every **Ask first** rule.
+A run is **delegated** when its prompt says `Delegated run`. Nobody is in the session, so these rules replace the asking wherever a step names this section. A run without that line is **attended** and follows every step as written, including every **Ask first** rule.
 
-- **No questions during the run.** Never ask before the closing report. Each item below either runs or stays open; only after everything is posted in [the verdict](#6-verdict) may a delegated run in Orca alert and ask lettered **Needs you** choices with a question card.
-- **What runs.** Every unticked **After merge** and **After pulling** step in the PR body, and every after-merge item from the repo's `AGENTS.md`, that has an exact command and a clear pass condition, such as a step's `Pass:` line. The merge counts as approval. These stay open for the maintainer: git actions on the branch or worktree, manual checks, steps on another machine, and steps with no clear pass condition.
-- **After pulling.** Find the main checkout with `orca repo list --json`, matching the PR's remote. Run `git pull --ff-only` there only when all three guards hold: its working tree is clean, it is on the default branch, and it can fast-forward to the remote's default branch. Then run the **After pulling** steps from it. If any guard fails, the pull and every **After pulling** step stay open: no stash, no branch switch. This fast-forward is the only exception to **Never**, and only in delegated runs.
-- **Order and failure.** Run the `AGENTS.md` items, then the **After merge** steps, then the **After pulling** steps, each in checklist order. Stop at the first step that fails its pass condition; that step and every later one stay open. Tick each passed step in the PR body per the [checklist procedure](#pr-after-merge-checklist).
+- **No questions during the run.** Never ask before the closing report. Each step either runs or stays open per [Running steps](#running-steps), and every other item stays open; only after everything is posted in [the verdict](#6-verdict) may a delegated run in Orca alert and ask lettered **Needs you** choices with a question card.
 - **Thread loose ends.** Skip [step 4](#4-thread-loose-ends): a fresh agent has no thread history.
-- **Report.** Post the completion comment per **Comment shape** after the steps have run, and list every open step under **Needs you** in it (using numbered choices with lettered options per **Comment shape** when the maintainer can choose whether to run or dismiss an actionable step). Give the usual [verdict](#6-verdict) in the session; in Orca, alert with the unread dot when items remain under **Needs you** and ask lettered choices last, per [the verdict](#6-verdict).
+- **Report.** Post the completion comment per **Comment shape** after the steps have run, and list every open step under **Needs you** in it, per the [checklist](#6-verdict). Give the usual [verdict](#6-verdict) in the session; in Orca, alert with the unread dot when items remain under **Needs you** and ask lettered choices last, per [the verdict](#6-verdict).
 
 ## 1. Find the issue
 
@@ -70,32 +79,32 @@ Check the tracker before listing a follow-up: one already filed isn't loose.
 
 ## 5. Doc closeout
 
-Do whatever the repo's `AGENTS.md` (and the docs it links) asks for after a merge. If it asks for nothing, say so.
+Do whatever the repo's `AGENTS.md` (and the docs it links) asks for after a merge: an item with an exact command per [Running steps](#running-steps), any other per **Ask first** below. If it asks for nothing, say so.
 
 ### PR after-merge checklist
 
 Read the merged PR's current body with `gh pr view <n> --json body`. Under **What you need to do**, find the **After merge** and **After pulling** checklists, each stopping at the next group or section. A missing section or checklist adds nothing. Ticked boxes (`- [x]` or `- [X]`) count as done; leave them out of **Needs you** and don't rerun them.
 
-List unticked steps and ask whether to run the runnable commands now. A delegated run doesn't ask; it runs the steps [Delegated runs](#delegated-runs) allows, using the procedure below. After the user approves a step:
+Leave out a step an earlier completion comment on the issue names as dismissed. Then, for each unticked step [Running steps](#running-steps) allows, in order:
 
-1. Check the command and its effects against **Never** below. If it would touch git, branches or worktrees, report it for the maintainer instead of running it. Other approved after-merge commands may run; they aren't git actions on the thread's branch. An **After pulling** step runs only from a checkout of the default branch that already includes the merge. If the only such checkout needs a pull first, leave the pull and the step for the maintainer, unless a delegated run's guards allow the pull, per [Delegated runs](#delegated-runs).
-2. Run the command, compare its result with the step's `Pass:` line, and report pass or fail. If the expected result is missing or unclear, ask before treating it as passed; a delegated run leaves the step open instead. Manual checks and steps on another machine stay for the maintainer.
-3. When a step passes, re-read the PR body, find that same step in the fresh body, and tick only its box. Save the fresh body to a file and use `gh pr edit <n> --body-file <path>`, preserving every other edit. If the step changed or can't be matched confidently, ask rather than overwriting it; a delegated run leaves it unticked and reports it as unrecorded. If saving fails, report that its completion is still unrecorded.
+1. Check the command and its effects against **Never** below. If it would touch git, branches or worktrees, report it for the maintainer instead of running it. Other after-merge commands may run; they aren't git actions on the thread's branch. An **After pulling** step runs only from the main checkout, once it includes the merge.
+2. Run the command and judge its result by the step's pass condition. On a fail, keep the last line of the error for the report, and stop.
+3. When a step passes, re-read the PR body, find that same step in the fresh body, and tick only its box. Save the fresh body to a file and use `gh pr edit <n> --body-file <path>`, preserving every other edit. If the step changed or can't be matched confidently, leave it unticked and report it as unrecorded. If saving fails, report that its completion is still unrecorded.
 
-A failed, unrun (including declined), non-runnable or unrecorded step stays under **Needs you** and makes the verdict **Not yet**. If the user explicitly dismisses a step as no longer needed, it isn't open; declining to run it now alone isn't dismissal.
+A failed, unrun, non-runnable or unrecorded step stays under **Needs you** and makes the verdict **Not yet**. If the user explicitly dismisses a step as no longer needed, it isn't open; putting it off isn't dismissal.
 
 ## What you may change
 
-- **Fix by yourself:** tracker closeout items only, from [step 2](#2-tracker-closeout) and the verdict's **Status** and **Completion comment**.
-- **Ask first:** list the loose ends, doc closeout items and unticked PR after-merge steps, ask about each item with AskUserQuestion where the client has it, otherwise in chat, and do each one only after the user says yes to it. For PR steps, run, verify and record completion per the checklist procedure above. File a follow-up as a new issue in the triage status per **Issue statuses**, linked to this issue as related.
-- **Never:** touch git, branches or worktrees. No commits, pushes, stash drops, branch deletes or worktree removal; report them and let the user act. Setting Orca's display name or read/unread state in [the verdict](#6-verdict) isn't a git, branch or worktree change.
-- **Delegated runs:** nobody is asked before the closing report. Do what [Delegated runs](#delegated-runs) allows and leave the rest open; in Orca, only after everything is posted in [the verdict](#6-verdict) may the run alert and ask lettered **Needs you** choices, and act on an approved answer per **Ask first**. Its guarded `git pull --ff-only` on the main checkout is the only exception to **Never**.
+- **Do by yourself:** tracker closeout items, from [step 2](#2-tracker-closeout) and the verdict's **Status** and **Completion comment**, and the steps [Running steps](#running-steps) allows, ticking each one that passes.
+- **Ask first:** list the loose ends and the doc closeout items with no exact command, ask about each item with AskUserQuestion where the client has it, otherwise in chat, and do each one only after the user says yes to it. File a follow-up as a new issue in the triage status per **Issue statuses**, linked to this issue as related.
+- **Never:** touch git, branches or worktrees. No commits, pushes, stash drops, branch deletes or worktree removal; report them and let the user act. The guarded `git pull --ff-only` on the main checkout, per [Running steps](#running-steps), is the only exception. Setting Orca's display name or read/unread state in [the verdict](#6-verdict) isn't a git, branch or worktree change.
+- **Delegated runs:** nobody is asked before the closing report. Run what [Running steps](#running-steps) allows and leave the rest open; in Orca, only after everything is posted in [the verdict](#6-verdict) may the run alert and ask lettered **Needs you** choices, and act on an approved answer per **Ask first**.
 
 ## 6. Verdict
 
 Before giving the verdict, ask about any remaining items you can act on per **Ask first**; a delegated run skips these questions before the closing report, per [Delegated runs](#delegated-runs). After each approved action, recheck what is still open and ask the next questions until nothing actionable remains or the user declines or defers it. Then give the verdict below.
 
-Send the closing verdict per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links (act-on links in action order, plus at most one context link such as the PR), then the **Next move** line. Outside Orca (no `ORCA_*` variable set), or when someone is in the session, end after the verdict; for a delegated run in Orca, continue to **Ask last** below.
+Send the closing verdict per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links (act-on links in action order, plus at most one context link such as the PR), then the **Next move** line. A delegated run in Orca, and any attended run with an open checklist step, continue to **Ask last** below; every other run ends after the verdict.
 
 ✅ **Good to close.** (or ❌ **Not yet.**)
 
@@ -106,6 +115,8 @@ Send the closing verdict per **Comment shape**, as plain Markdown (never fenced)
 - [<Label>](<URL>)
 
 ✅ **Next move: nobody.** Close this thread. (or the `you` or waiting form, per **Comment shape**; a suggested next ticket never makes it `you`)
+
+**Checklist.** Every step still open goes under **Needs you**, in the order the reader does them, each with its command to paste when it has one. When a step failed, it leads, with its command and the last line of its error; the later steps follow, marked as not run. These commands don't count toward the word cap. For passed steps, add only one line before the closing link list when any had no `Pass:` line, here and in the completion comment: `⚠️ **Exit code only:** <steps> passed on exit code only.`
 
 **Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line just before the closing link list: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. Include the same line in the completion comment.
 
@@ -126,12 +137,22 @@ b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree cu
 
 In a delegated run in Orca (any `ORCA_*` environment variable set), when the closing report lists anything under **Needs you**, also mark the workspace unread in this step (`orca worktree set --worktree current --unread --json >/dev/null 2>&1 || true`, ignoring failure); nothing under **Needs you** sets no dot.
 
+**Step card.** Both kinds of **Ask last** ask about a checklist step only a person can finish with one question, naming the step and offering:
+
+- **Done:** they did it or saw it pass. Tick its box in the PR body per the [checklist procedure](#pr-after-merge-checklist).
+- **Dismiss:** it's no longer needed. Drop it from **Needs you**, leave its box unticked, and name it as dismissed in the updated completion comment, so a later closeout skips it.
+- **Later:** it stays open.
+
+Ask about the step that failed and the steps left for a person, not about runnable steps that only wait on one of them. Once the step they wait on is done or dismissed, run them per [Running steps](#running-steps).
+
 **Ask last (delegated runs in Orca):** when any `ORCA_*` environment variable is set and the closing report lists anything under **Needs you**, only after everything else is done and posted (the tracker updates, the completion comment, the **Orca mark** with `--unread`, and the closing verdict):
 
 - **Never wait before posting.** Nothing in the tracker updates, completion comment, workspace mark, or closing verdict depends on the card being answered. A card that is dismissed or never answered leaves the closeout exactly as posted, including the report's **Next move** line.
 - **Point at the card.** When a card will follow, the closing report ends on `👉 **Next move: you.** Answer the card below.`
-- **Ask lettered choices.** Following `do-review`'s [Ask last](../do-review/SKILL.md#5-report) rule, ask each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
-- **Act on the answer.** Treat a yes as the approval **Ask first** requires (still honoring **Never** for git, branch, and worktree actions), run and verify the step per the [checklist procedure](#pr-after-merge-checklist) (or file or dismiss as chosen), then recheck the verdict. If the verdict or open **Needs you** items changed, update the issue's **Status** (and map when applicable), update the completion comment (or post an updated one per **Comment shape**), and set the ✅ **Orca mark** if the verdict became **Good to close** and the landing wasn't partial. Clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure). Finally, say in the session what was chosen and what is still left, in a short follow-up that ends on a fresh **Next move** line.
+- **Ask lettered choices.** Following `do-review`'s [Ask last](../do-review/SKILL.md#5-report) rule, ask each checklist step with its **Step card**, and each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Other items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
+- **Act on the answer.** Treat a yes as the approval **Ask first** requires (still honoring **Never** for git, branch, and worktree actions), act on a **Step card** as it says (or file or dismiss as chosen), then recheck the verdict. If the verdict or open **Needs you** items changed, update the issue's **Status** (and map when applicable), update the completion comment (or post an updated one per **Comment shape**), and set the ✅ **Orca mark** if the verdict became **Good to close** and the landing wasn't partial. Clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure). Finally, say in the session what was chosen and what is still left, in a short follow-up that ends on a fresh **Next move** line.
+
+**Ask last (attended runs):** when a checklist step is still open after the closing verdict, and everything else is posted as above, ask each one with its **Step card** straight away, in Orca or not; in an agent with no question tool, ask in chat. The rules above for never waiting, pointing at the card and acting on the answer apply here too.
 
 ## 7. Suggested next ticket
 
