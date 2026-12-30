@@ -24,8 +24,12 @@ jobs:
   plan:
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      checks: ${{ steps.plan.outputs.checks }}
+      checks: ${{ steps.unproven.outputs.checks || steps.plan.outputs.checks }}
       after: ${{ steps.merge.outputs.after }}
       before: ${{ steps.merge.outputs.before }}
     steps:
@@ -68,6 +72,41 @@ jobs:
           plan = json.loads(result.stdout)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("checks=" + json.dumps(plan["checks"], separators=(",", ":")) + "\n")
+      # A squash merge of an up-to-date PR lands the exact tree its checks passed on.
+      # Skip those checks; without that proof, or if this step fails, run every check.
+      - id: unproven
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/github-script@v8
+        env:
+          AFTER: ${{ steps.merge.outputs.after }}
+          CHECKS: ${{ steps.plan.outputs.checks }}
+        with:
+          script: |
+            const checks = JSON.parse(process.env.CHECKS);
+            const commit_sha = process.env.AFTER || context.sha;
+            const tree = async sha => (await github.rest.git.getCommit({ ...context.repo, commit_sha: sha })).data.tree.sha;
+            try {
+              const prs = (await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit,
+                { ...context.repo, commit_sha, per_page: 100 })).filter(pr => pr.merged_at);
+              if (!prs.length) return;
+              const merged = await tree(commit_sha);
+              // Every merged PR GitHub lists, and every run of a check on its head, must agree.
+              let proven = checks;
+              for (const { head } of prs) {
+                if (await tree(head.sha) !== merged) return;
+                const runs = (await github.paginate(github.rest.checks.listForRef,
+                  { ...context.repo, ref: head.sha, per_page: 100 })).filter(run => run.app?.slug === 'github-actions');
+                proven = proven.filter(name => {
+                  const named = runs.filter(run => run.name === name);
+                  return named.length > 0 && named.every(run => run.conclusion === 'success');
+                });
+              }
+              core.setOutput('checks', JSON.stringify(checks.filter(name => !proven.includes(name))));
+            } catch {
+              // A failed lookup proves nothing, so every check runs.
+            }
 
   checks:
     needs: plan
