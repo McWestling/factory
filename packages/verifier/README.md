@@ -142,14 +142,16 @@ A main run skips a check only when all of these hold for the commit it verifies
 
 - GitHub lists a merged PR for the commit.
 - The commit's tree is identical to the PR head's tree.
-- A GitHub Actions check run with that check's name concluded `success` on the PR head.
+- This workflow's PR run on that head has a job with the check's name that concluded
+  `success`. A same-named job in another workflow doesn't count.
 
 Every other check runs, including one the PR never triggered, so a missing
 trigger still gets reported. If anything is in doubt, the check runs: no merged
-PR, several merged PRs or several runs of the check that disagree, or a failed
-GitHub lookup. The `plan` job reads this live from GitHub with `checks: read` and
-`pull-requests: read`, and stores nothing. When every check is skipped, the
-`verifier` gate passes and nothing is reported.
+PR, several merged PRs or several attempts at the check that disagree (a failure
+that passed on a rerun counts), or a failed GitHub lookup. The `plan` job reads
+this live from GitHub with `actions: read` and `pull-requests: read`, and stores
+nothing. When every check is skipped, the `verifier` gate passes and nothing is
+reported.
 
 ## Main-run reporting
 
