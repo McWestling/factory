@@ -175,6 +175,12 @@ _Avoid_: issue, which is a tracker ticket; comment
 The reviewer's last line each round: `happy`, or `not happy until N, M are fixed`. `do-review` posts each round's result as the `review` commit status on the commit it reviewed: `success` only for a `happy` Verdict with nothing left to the person under **Needs you**, otherwise `failure`.
 _Avoid_: approval, which GitHub uses for something else
 
+## Reports
+
+**Next move line**:
+The last line of a skill's session report, after the links and in chat only: it opens with `Next move:` and names who acts next on that thread's work, either you, one running or queued agent or automation, or nobody. Rules: **Comment shape** in `docs/issue-tracker.md`.
+_Avoid_: next step, next action, **Next ticket**, which is `do-closeout`'s optional suggestion
+
 ## Setup
 
 **Home repo**:

@@ -166,12 +166,13 @@ If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays 
 End every session with a short wrap-up report per **Comment shape**, as plain Markdown (never fenced), keeping links out of prose:
 
 1. **Verdict first:** open with ✅ **Good to close.** or ❌ **Not yet.**
-2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished, and who acts on it.
+2. **Needs you** (omit on **Good to close**): under `👉 **Needs you:**`, list anything this session started that is unfinished and waits on the reader. A research subagent still running isn't listed; the **Next move** line names it.
 3. **What you can do next:** under `👉 **What you can do next:**`, keep only the bullets that apply, opening each bullet with the first action and naming issues by id with no links inside the lines:
    - **Dispatch now:** list unblocked, ready implementation issues on the map to delegate in the tracker, opening with the first issue to delegate and continuing in do-order, with no command or level tag. Compare their **Touches:** lines and note any overlap after the order.
    - **Refine next:** open with the first unclaimed ticket to delegate in the tracker — a frontier decision ticket or an open, unclaimed [slice ticket](maps.md#slice-ticket) — by id, with no fenced paste command. Name any research tickets still running after it.
    - **Waiting on you:** ready HITL tickets and open questions to act on next.
 4. **Links:** close with a bullet list of labeled links, one per line, per **Comment shape**: only the tickets to act on next (`[<ID>: <title>](<URL>)`), in the order of the actions above, plus at most one context link (the map).
+5. **Next move:** end on the **Next move** line per **Comment shape**. **What you can do next** never makes it `you`.
 
 Every next step under **What you can do next** has a ticket to delegate in the tracker; don't emit a fenced `/do-refine` command.
 
@@ -183,7 +184,7 @@ The verdict is ✅ **Good to close** only when nothing this session started is u
 - A tracker change failed or wasn't saved.
 - The session left uncommitted or unpushed work in a checkout, such as a prototype.
 
-Open tickets this session didn't claim, and **Waiting on you** items for later sessions, don't count: they belong to later sessions and are already under **What you can do next**. When an item under **Needs you** finishes later in the same thread, give the verdict again. A refine thread doesn't need `do-closeout` to find out; this verdict is the answer.
+Open tickets this session didn't claim, and **Waiting on you** items for later sessions, don't count: they belong to later sessions and are already under **What you can do next**. When an unfinished item finishes later in the same thread, give the verdict and the **Next move** line again. A refine thread doesn't need `do-closeout` to find out; this verdict is the answer.
 
 **Orca mark.** On **Good to close**, when any `ORCA_*` environment variable is set, mark the workspace ✅ in Orca's sidebar. Run it from this thread's checkout, and only when its branch is the one the session started on; otherwise skip it. Do it after every other step, just before you print the report, so nothing renames the workspace after it and the report stays the session's last message. Ignore a failure: it never changes the verdict or reaches **Needs you**. A **Not yet** verdict leaves the name alone.
 

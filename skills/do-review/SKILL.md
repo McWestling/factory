@@ -196,7 +196,7 @@ m=👎  # 👍 when the last verdict is happy
 b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree current --display-name "$m ${b##*/}" --json >/dev/null 2>&1 || true
 ```
 
-Send a short session report per **Comment shape** (omit lists of what was fixed and passing checks; close with act-on links in action order plus at most one context link), then end the session unless **Ask last** applies below:
+Send a short session report per **Comment shape** (omit lists of what was fixed and passing checks; close with act-on links in action order plus at most one context link; end on the **Next move** line), then end the session unless **Ask last** applies below:
 
 ```markdown
 <👍 or 👎> **Review: <verdict><, N left to you when items remain>.**
@@ -204,19 +204,20 @@ Send a short session report per **Comment shape** (omit lists of what was fixed 
 👉 **Needs you:**
 - **<Lead>:** <action first, or numbered choices with lettered options per Comment shape; omit when none>
 
-👉 **Next:** <next action on PR #<n>, such as merging once ready; omit when Needs you already gives the action>
-
 ❌ **Checks:** <failed, skipped or still-running check; omit when checks pass>
 
 - [PR #<n>](<PR URL>)
 - [Full report](<PR comment URL>)
+
+<👉, ⏳ or ✅> **Next move: <you, an agent or automation, or nobody>.** <per Comment shape, such as "Merge PR #<n>.">
 ```
 
 **Ask last (in Orca, when nobody is in the session):** when any `ORCA_*` environment variable is set and items remain under **Needs you**, only after every report above, the `review` commit status and the 👍/👎 mark (with `--unread`) are posted:
 
-- **Never wait before posting.** Nothing in the reports, statuses or tracker comments depends on the card being answered. A card that is dismissed or never answered leaves the review exactly as posted.
+- **Never wait before posting.** Nothing in the reports, statuses or tracker comments depends on the card being answered. A card that is dismissed or never answered leaves the review exactly as posted, including the report's **Next move** line.
+- **Point at the card.** When a card will follow, the closing report ends on `👉 **Next move: you.** Answer the card below.`
 - **Ask lettered choices.** Ask each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
-- **Act on the answer.** Treat an answer as the attended path does: explicitly directed fixes still apply after round 3 (overriding the loop's no-further-changes rule for maintainer-answered items), go through [the loop](#4-the-loop)'s verify-and-push rule, and get one more re-review only if the three-round cap allows (no fourth review; run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head if commits were pushed). Then post a short follow-up comment on the issue (when there is a ticket) and the PR per **Comment shape** saying what was chosen and what is still left. Per [the review status](#the-review-status), always post the final `review` commit status on a new re-reviewed commit linked to the PR follow-up comment even if the pass/fail result did not change; when no new round ran, recompute the last reviewed commit's `review` status from the remaining items, link the PR follow-up comment, and leave any unreviewed head past it unmarked. Update the 👍/👎 mark if the verdict changed, and clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure).
+- **Act on the answer.** Treat an answer as the attended path does: explicitly directed fixes still apply after round 3 (overriding the loop's no-further-changes rule for maintainer-answered items), go through [the loop](#4-the-loop)'s verify-and-push rule, and get one more re-review only if the three-round cap allows (no fourth review; run `do-implement`'s [final check](../do-implement/SKILL.md#final-check) on the head if commits were pushed). Then post a short follow-up comment on the issue (when there is a ticket) and the PR per **Comment shape** saying what was chosen and what is still left. Per [the review status](#the-review-status), always post the final `review` commit status on a new re-reviewed commit linked to the PR follow-up comment even if the pass/fail result did not change; when no new round ran, recompute the last reviewed commit's `review` status from the remaining items, link the PR follow-up comment, and leave any unreviewed head past it unmarked. Update the 👍/👎 mark if the verdict changed, and clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure). Finally, say in the session what was chosen and what is still left, in a short follow-up that ends on a fresh **Next move** line.
 
 ## Boundaries
 

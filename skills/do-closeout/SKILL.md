@@ -95,7 +95,7 @@ A failed, unrun (including declined), non-runnable or unrecorded step stays unde
 
 Before giving the verdict, ask about any remaining items you can act on per **Ask first**; a delegated run skips these questions before the closing report, per [Delegated runs](#delegated-runs). After each approved action, recheck what is still open and ask the next questions until nothing actionable remains or the user declines or defers it. Then give the verdict below.
 
-Send the closing verdict per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links (act-on links in action order, plus at most one context link such as the PR). Outside Orca (no `ORCA_*` variable set), or when someone is in the session, end after the verdict; for a delegated run in Orca, continue to **Ask last** below.
+Send the closing verdict per **Comment shape**, as plain Markdown (never fenced): status emoji and bold verdict first, then `👉 **Needs you:**` (omit when nothing is open), then the [suggested next ticket](#7-suggested-next-ticket) on **Good to close**, and a closing bullet list of labeled links (act-on links in action order, plus at most one context link such as the PR), then the **Next move** line. Outside Orca (no `ORCA_*` variable set), or when someone is in the session, end after the verdict; for a delegated run in Orca, continue to **Ask last** below.
 
 ✅ **Good to close.** (or ❌ **Not yet.**)
 
@@ -103,7 +103,11 @@ Send the closing verdict per **Comment shape**, as plain Markdown (never fenced)
 
 - **<Lead>:** <action the reader takes>
 
-**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line after the lists: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. Include the same line in the completion comment.
+- [<Label>](<URL>)
+
+✅ **Next move: nobody.** Close this thread. (or the `you` or waiting form, per **Comment shape**; a suggested next ticket never makes it `you`)
+
+**Public page.** When the merged PR changed anything under `docs/public-page/` (`gh pr view <n> --json files`), add one line just before the closing link list: `⚠️ **Public page:** out of date until it is republished.` It doesn't change the verdict, and you change nothing for it. Include the same line in the completion comment.
 
 The verdict is ✅ **Good to close** only when nothing is left under **Needs you**. Anything open (an unmerged PR, uncommitted or unpushed work, a loose end the user wants kept) makes it ❌ **Not yet**. Always write the emoji in front of the bold lead, so the verdict is easy to spot. A loose end the user dismisses isn't open.
 
@@ -124,9 +128,10 @@ In a delegated run in Orca (any `ORCA_*` environment variable set), when the clo
 
 **Ask last (delegated runs in Orca):** when any `ORCA_*` environment variable is set and the closing report lists anything under **Needs you**, only after everything else is done and posted (the tracker updates, the completion comment, the **Orca mark** with `--unread`, and the closing verdict):
 
-- **Never wait before posting.** Nothing in the tracker updates, completion comment, workspace mark, or closing verdict depends on the card being answered. A card that is dismissed or never answered leaves the closeout exactly as posted.
+- **Never wait before posting.** Nothing in the tracker updates, completion comment, workspace mark, or closing verdict depends on the card being answered. A card that is dismissed or never answered leaves the closeout exactly as posted, including the report's **Next move** line.
+- **Point at the card.** When a card will follow, the closing report ends on `👉 **Next move: you.** Answer the card below.`
 - **Ask lettered choices.** Following `do-review`'s [Ask last](../do-review/SKILL.md#5-report) rule, ask each numbered **Needs you** item that has lettered options with the agent's question tool (`AskUserQuestion` in Claude Code), one question per item, with the same options and the recommended option first. The tool's own "Other" covers free text. Items without lettered options get the alert only. An agent with no question tool alerts and ends as today. Outside Orca, skip this step and end as today.
-- **Act on the answer.** Treat a yes as the approval **Ask first** requires (still honoring **Never** for git, branch, and worktree actions), run and verify the step per the [checklist procedure](#pr-after-merge-checklist) (or file or dismiss as chosen), then recheck the verdict. If the verdict or open **Needs you** items changed, update the issue's **Status** (and map when applicable), update the completion comment (or post an updated one per **Comment shape**), and set the ✅ **Orca mark** if the verdict became **Good to close** and the landing wasn't partial. Clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure).
+- **Act on the answer.** Treat a yes as the approval **Ask first** requires (still honoring **Never** for git, branch, and worktree actions), run and verify the step per the [checklist procedure](#pr-after-merge-checklist) (or file or dismiss as chosen), then recheck the verdict. If the verdict or open **Needs you** items changed, update the issue's **Status** (and map when applicable), update the completion comment (or post an updated one per **Comment shape**), and set the ✅ **Orca mark** if the verdict became **Good to close** and the landing wasn't partial. Clear the unread dot when nothing is left (`orca worktree set --worktree current --read --json >/dev/null 2>&1 || true`, ignoring failure). Finally, say in the session what was chosen and what is still left, in a short follow-up that ends on a fresh **Next move** line.
 
 ## 7. Suggested next ticket
 

@@ -76,6 +76,7 @@ End the session per **Comment shape** (no table, no inline links):
 2. **Needs you** (omit when none): under `👉 **Needs you:**`, list any items filed as they stood with unresolved ❓ or anything else the user must check now, action first.
 3. **For triage:** under `👉 **For triage:**`, open with the next action (triage the queue) and list any clusters that overlap or might merge as short bold-led bullets, without acting on them. Omit clusters when none.
 4. **Links:** close with a bullet list of labeled links, one per line, per **Comment shape**: only what the reader will open next (such as items under **Needs you** as `[<ID>: <title>](<URL>)`), in action order, plus at most one context link (such as the Triage view or an updated duplicate).
+5. **Next move:** end on the **Next move** line per **Comment shape**. **For triage** is optional follow-on work, so it never makes it `you`.
 
 ## Boundaries
 

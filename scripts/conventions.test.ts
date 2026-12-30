@@ -1348,3 +1348,69 @@ test('do-design-review states the remote rule, closes the loop through do-implem
   assert.match(step('Re-critique for the score'), /once, for the score only/i, 'the re-critique must run once, for the score only');
   assert.match(step('Re-critique for the score'), /without fixing them/i, 'the re-critique must not start another round of fixes');
 });
+
+test('Comment shape and GLOSSARY define the Next move line that ends every session report', () => {
+  for (const file of ['docs/issue-tracker.md', 'skills/do-repo-setup/tracker-template.md']) {
+    const shape = read(file).match(/^## Comment shape\n([\s\S]*?)\n## /m)?.[1] ?? '';
+    const rule = shape.match(/^- \*\*Next move:\*\*[^\n]+(?:\n  - [^\n]+)*/m)?.[0] ?? '';
+    assert.ok(rule, `${file} Comment shape must define **Next move:**`);
+    assert.match(rule, /after the closing link list/i, `${file} must put the line after the links`);
+    assert.match(rule, /in chat only/i, `${file} must keep the line out of comments and PR bodies`);
+    assert.ok(rule.includes('`👉 **Next move: you.** <first action, or "N items above">`'), `${file} must show the you form`);
+    assert.ok(rule.includes('`⏳ **Next move: <actor>.** <what it is doing>; nothing needed from you.`'), `${file} must show the waiting form`);
+    assert.ok(rule.includes('`✅ **Next move: nobody.** Close this thread.`'), `${file} must show the nobody form`);
+    assert.match(rule, /exactly one name[\s\S]*`you` whenever anything is under \*\*Needs you\*\*[\s\S]*otherwise[\s\S]*agent or automation[\s\S]*otherwise `nobody`/i, `${file} must state the one-name tie-break in order`);
+    assert.match(rule, /this thread's work[\s\S]*never makes? it `you`/i, `${file} must scope the line to this thread`);
+    const emojis = shape.match(/^- \*\*Emojis:\*\*[^\n]+/m)?.[0] ?? '';
+    assert.match(emojis, /⏳ \([^)]*Next move[^)]*only\)/, `${file} must allow ⏳ for the Next move line only`);
+  }
+  assert.match(read('GLOSSARY.md'), /^\*\*Next move line\*\*:\n[^\n]+\n_Avoid_:/m, 'GLOSSARY.md must define the Next move line');
+});
+
+test('every skill that spells out its session report ends it on the Next move line, and no comment or PR body carries it', () => {
+  const between = (file: string, start: string, end: string) => {
+    const text = read(file);
+    const from = text.indexOf(start);
+    const to = text.indexOf(end, from + start.length);
+    assert.ok(from >= 0 && to > from, `${file} must have ${start} before ${end}`);
+    return text.slice(from, to);
+  };
+  // The stretch of each skill that shapes the session report, and the links it must follow.
+  const reports: [string, string, string, string][] = [
+    ['do-implement', '6. **Report per Comment shape.**', '\n**Ask last', 'Close with a bullet list of labeled links'],
+    ['do-review', 'Send a short session report', '\n**Ask last', '- [Full report](<PR comment URL>)'],
+    ['do-closeout', 'Send the closing verdict', '**Status.**', '- [<Label>](<URL>)'],
+    ['do-refine', 'End every session with a short wrap-up report', 'Every next step under', '**Links:**'],
+    ['do-triage', '## 5. Wrap up', '## 6.', '**Links:**'],
+    ['do-post-its', '### 6. Report', '## Boundaries', '**Links:**'],
+    ['do-factory-fridays', '5. End with a short report', '## Boundaries', 'close with the labeled link list'],
+    ['do-design-review', '### 6. Report', 'Then stop.', '**Links:**'],
+  ];
+  for (const [skill, start, end, links] of reports) {
+    const report = between(`skills/${skill}/SKILL.md`, start, end);
+    const linksIdx = report.indexOf(links);
+    assert.ok(linksIdx >= 0, `${skill} session report must close with links`);
+    assert.match(report.slice(linksIdx), /\*\*Next move/, `${skill} session report must end on the Next move line, after the links`);
+    assert.match(report, /\*\*Comment shape\*\*|per Comment shape/, `${skill} must cite Comment shape for the line`);
+  }
+
+  // It is the only next-action line in a session report.
+  assert.doesNotMatch(read('skills/do-review/SKILL.md'), /👉 \*\*Next:\*\*/, 'do-review must drop its **Next:** line');
+  assert.doesNotMatch(read('skills/do-implement/SKILL.md'), /next action for the reader/i, 'do-implement must drop its next-action sentence');
+
+  // Question card: the report points at the card, and the follow-up after an answer restates the line.
+  for (const [skill, end] of [['do-implement', '## After the merge'], ['do-review', '## Boundaries'], ['do-closeout', '## 7.']]) {
+    const ask = between(`skills/${skill}/SKILL.md`, '\n**Ask last', end);
+    assert.ok(ask.includes('`👉 **Next move: you.** Answer the card below.`'), `${skill} Ask last must point the report at the card`);
+    assert.match(ask, /dismissed or never answered[^\n]*\*\*Next move\*\* line/i, `${skill} must leave the first line standing when the card goes unanswered`);
+    assert.match(ask, /\*\*Act on the answer\.\*\*[^\n]*session[^\n]*fresh \*\*Next move\*\* line/i, `${skill} follow-up must end on a fresh Next move line`);
+  }
+
+  // Chat only: PR bodies and Linear comments keep closing on their links.
+  for (const file of ['skills/do-implement/pr-template.md', 'skills/do-refine/brief-template.md', 'skills/do-refine/maps.md']) {
+    assert.doesNotMatch(read(file), /Next move/, `${file} must not carry the Next move line`);
+  }
+  for (const [skill, start] of [['do-implement', '- Post the **PR opened**'], ['do-review', '3. **Short issue comment:**'], ['do-closeout', '**Completion comment.** For a merged PR'], ['do-triage', 'On every routed issue, post one']]) {
+    assert.doesNotMatch(between(`skills/${skill}/SKILL.md`, start, '\n'), /Next move/, `${skill} comments must not carry the Next move line`);
+  }
+});

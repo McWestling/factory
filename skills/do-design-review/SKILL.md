@@ -95,6 +95,7 @@ Report in the session per **Comment shape**:
 - **Risks:** a failed or missing Preview, missing screenshots, and any check that failed or is still running.
 - **New findings:** one short bullet each, so the maintainer can choose the next batch. When they don't fit the word cap, put the full list in the issue's detail comment.
 - **Links:** the Preview for the pushed head, then the Evidence comment, then the PR.
+- **Next move:** end on the **Next move** line. New findings and another batch are optional, so they never make it `you`.
 
 Then stop. The maintainer asks for another batch or ends the session. Before you finish, stop the app and any other background command, and check that `git status` is clean and the branch matches its upstream. If this pass left edits or commits unpushed and preflight didn't fail, go back to step 4. If the branch differs for any other reason, such as someone else's push, don't go back: say so in the report.
 
