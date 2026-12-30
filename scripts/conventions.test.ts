@@ -1425,3 +1425,16 @@ test('every skill that spells out its session report ends it on the Next move li
     assert.doesNotMatch(between(`skills/${skill}/SKILL.md`, start, '\n'), /Next move/, `${skill} comments must not carry the Next move line`);
   }
 });
+
+test('do-implement and do-review keep Merge Danger correct through later PR body updates', () => {
+  const step = read('skills/do-implement/SKILL.md').match(/^4\. Once the PR is open[^\n]*/m)?.[0] ?? '';
+  assert.match(step, /live body[^\n]*`gh pr view <number> --json body -q \.body > <path>`[^\n]*never from a file saved earlier/, 'do-implement step 8 must start each body update from the live PR body');
+  assert.match(step, /rate the whole diff again per \*\*Rate merge risk\*\*[^\n]*raise any rating[^\n]*only the maintainer lowers one/i, 'do-implement step 8 must re-rate the whole diff after a later push');
+
+  const loop = read('skills/do-review/SKILL.md').split(/^## 4\. The loop$/m)[1]?.split(/^## /m)[0] ?? '';
+  const raise = loop.split('\n').find((line) => line.includes('**raise each merge-risk rating**')) ?? '';
+  assert.match(raise, /correct a reason or result line that no longer matches the diff, keeping its rating/, 'do-review must correct a wrong reason without changing its rating');
+  assert.match(raise, /every PR body update[^\n]*live body[^\n]*\(\.\.\/do-implement\/SKILL\.md#8-verify-and-push\)/, 'do-review body updates must follow do-implement step 8\'s live-body rule');
+  assert.doesNotMatch(loop, /--json body/, 'do-review must cite the live-body rule, not copy it');
+  assert.match(loop, /^After round 3[^\n]*correcting Merge Danger reasons/m, 'do-review must still allow the reason fix after round 3');
+});
