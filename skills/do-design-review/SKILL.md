@@ -47,6 +47,8 @@ Work the six steps in order. A later batch in the same session starts at step 2,
 
 Run the app per `AGENTS.md`, signed in. Run one `impeccable` critique of the branch's changed screens, on desktop and phone, in critique's delegated no-questions mode: this skill asks the questions. Judge the screens against the reference the repo's design record (`DESIGN.md`, `PRODUCT.md`) names, or against the record itself when it names none. Keep the score, the screens and the sizes for step 5.
 
+After this critique, and again after step 5's re-critique, drop every detector finding whose rule is listed in `detector.ignoreRules` in the repo's `.impeccable/config.json`, before sorting, fixing, scoring or reporting: the browser overlay doesn't read that list. Dropped findings are never fixed, filed in Triage, listed as new or counted in the `Design review:` line.
+
 ### 2. Sort the findings
 
 - **Plain defect** (contrast, tap targets, focus, missing states): fix it directly, without asking.
