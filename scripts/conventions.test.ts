@@ -1405,8 +1405,8 @@ test('every skill that spells out its session report ends it on the Next move li
 
   // Automatic reviews are a pool switch the session can't read, so the line never promises one.
   const implement = between('skills/do-implement/SKILL.md', '6. **Report per Comment shape.**', '\n**Ask last');
-  assert.match(implement, /names Hopper, as `Starts the review if automatic reviews are on`/, 'do-implement must not promise that Hopper starts the review');
-  assert.match(implement, /When you know they're off, or nobody else will pick the PR up, name `you`/, 'do-implement must name you when no automatic review will come');
+  assert.match(implement, /names Hopper only when the repo's review rule in `AGENTS\.md` says Hopper reviews its drafts\./, 'do-implement must name Hopper only for a confirmed automatic review');
+  assert.match(implement, /Without that rule you can't tell, so name `you`: `Check whether a review is queued/, 'do-implement must name you when it cannot tell whether a review will start');
 
   // Question card: the report points at the card, and the follow-up after an answer restates the line.
   for (const [skill, end] of [['do-implement', '## After the merge'], ['do-review', '## Boundaries'], ['do-closeout', '## 7.']]) {
