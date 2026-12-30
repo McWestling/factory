@@ -1441,6 +1441,9 @@ test('do-closeout runs every step with an exact command in both kinds of run, an
   assert.match(rule, /not its \*\*Closeout runs it\*\* or \*\*You run it\*\* label/, 'the label never decides');
   assert.match(rule, /\*\*Before merge\*\* steps never run/, 'before-merge steps never run');
   assert.match(rule, /without (?:one|a `Pass:` line) passes on exit code 0[^\n]*exit code only/i, 'no Pass: line means exit code 0, and the report says so');
+  assert.match(rule, /\*\*Edited after the merge\.\*\*[^\n]*userContentEdits[^\n]*anyone but the signed-in account[^\n]*stays open/, 'a PR body someone else edited after the merge is not approved');
+  assert.match(rule, /\*\*Steps with no box\.\*\*[^\n]*\*\*Repo steps:\*\*[^\n]*later closeout skips/, 'AGENTS.md items are recorded in the completion comment');
+  assert.match(rule, /git pull --ff-only <remote> <default branch>[^\n]*merge-base --is-ancestor <merge commit> HEAD/, 'the pull names its target and the checkout must hold the merge');
   assert.match(rule, /git pull --ff-only[^\n]*clean[^\n]*default branch[^\n]*fast-forward[^\n]*no stash, no branch switch/i, 'the guarded pull applies to both kinds of run');
   assert.match(rule, /\*\*Production deploys\.\*\*[^\n]*only when the repo's `AGENTS\.md`[^\n]*doubtful case counts as a deploy/i, 'deploys need the repo switch');
   assert.match(rule, /Stop at the first step that fails[^\n]*no retry/i, 'the first failure stops the run');
@@ -1451,12 +1454,14 @@ test('do-closeout runs every step with an exact command in both kinds of run, an
   assert.match(verdict, /\*\*Ask last \(attended runs\):\*\*/, 'an attended run asks about by-hand checks after the report');
   for (const option of ['Done', 'Dismiss', 'Later']) assert.match(verdict, new RegExp(`- \\*\\*${option}:\\*\\*`), `the step card offers ${option}`);
   assert.match(verdict, /- \*\*Done:\*\*[^\n]*tick/i, 'Done ticks the PR box');
+  assert.match(verdict, /no failed step before them is still open[^\n]*never counts as a guard passing/, 'a dismissal never releases a guarded or later step');
 
   const template = read('skills/do-implement/pr-template.md');
   const label = template.match(/^- \*\*Closeout runs it:\*\*.*$/m)?.[0] ?? '';
   assert.match(label, /exact command/, 'pr-template.md: an exact command earns the label');
   assert.doesNotMatch(label, /and a `Pass:` line/, 'pr-template.md: a Pass: line does not decide the label');
   assert.match(label, /deploy[^\n]*`AGENTS\.md`/i, 'pr-template.md: a deploy step carries the label only where the repo allows it');
+  assert.match(template, /^- \*\*New shell:\*\*[^\n]*Never rehearse a command that changes a live service/m, 'pr-template.md: a deploy is never rehearsed before the merge');
   assert.match(template, /^- \*\*Something to paste:\*\*[^\n]*`Pass:` line/m, 'pr-template.md: every pasteable step still has a Pass: line');
 
   // Setup writes the same line closeout reads and this repo carries.
