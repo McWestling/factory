@@ -543,15 +543,10 @@ test('Verifier main-run reporting skips manual cancellations but reports timed-o
     { name: 'external', app: { slug: 'other-app' }, details_url: `${runPrefix}job/7`, conclusion: 'failure' },
     { name: 'unplanned', app: { slug: 'github-actions' }, details_url: `${runPrefix}job/8`, conclusion: 'cancelled' },
   ];
+  assert.match(reportBlock, /^          PLANNED: \$\{\{ needs\.plan\.outputs\.checks \}\}$/m);
   const outputs: Record<string, string> = {};
-  const fakeRequire = (id: string) => {
-    assert.equal(id, 'node:child_process');
-    return {
-      execFileSync: () => JSON.stringify({ checks: ['unit', 'lint', 'e2e', 'passing', 'other-run', 'external'] }),
-    };
-  };
-  const fn = vm.runInNewContext(`(async (github, context, core, require) => {\n${collectorScript}\n})`, { Set, JSON });
-  await fn(
+  const fn = vm.runInNewContext(`(async (github, context, core, process) => {\n${collectorScript}\n})`, { Set, JSON });
+  const collect = (planned: string) => fn(
     {
       rest: { checks: { listForRef: 'listForRef' } },
       paginate: async () => checkRuns,
@@ -565,9 +560,116 @@ test('Verifier main-run reporting skips manual cancellations but reports timed-o
     {
       setOutput: (k: string, v: string) => { outputs[k] = v; },
     },
-    fakeRequire,
+    { env: { PLANNED: planned } },
   );
+  await collect('["unit","lint","e2e","passing","other-run","external"]');
   assert.equal(outputs.checks, 'unit,lint,e2e', 'collector must include timed-out (cancelled), failed, and timed_out checks from this run');
+  await collect('["lint"]');
+  assert.equal(outputs.checks, 'lint', 'collector must ignore a failure an earlier attempt left on a check this attempt skipped');
+  for (const planned of ['[]', '']) {
+    await collect(planned);
+    assert.equal(outputs.checks, '', 'collector must report nothing when no check was planned');
+  }
+});
+
+// Runs the plan job's real skip script against a fake GitHub. `prs` maps a PR head SHA to its tree and jobs.
+// `attempt: 'earlier'` is a job a rerun replaced, which GitHub lists only on request.
+type FakeCheck = { name: string; conclusion: string | null; workflow?: string; event?: string; attempt?: 'earlier'; step?: string };
+type FakePr = { tree: string; checks: FakeCheck[]; merged?: boolean };
+async function planOnMain(opts: { prs: Record<string, FakePr>; planned?: string[]; after?: string; failing?: string }) {
+  const packaged = read('packages/verifier/factory-verifier.yml');
+  const planBlock = packaged.split(/^  plan:\n/m)[1].split(/^  \w+:/m)[0];
+  const script = planBlock.match(/script:\s*\|\n((?: {12}.*\n?)+)/)?.[1].replace(/^ {12}/gm, '');
+  assert.ok(script, 'plan job must contain the skip script');
+  const planned = opts.planned ?? ['unit', 'e2e'];
+  const verified = opts.after || 'pushed';
+  const call = (name: string, result: (args: any) => unknown) => async (args: any) => {
+    if (opts.failing === name) throw new Error(`${name} failed`);
+    return { data: result(args) };
+  };
+  const rest = {
+    repos: {
+      listPullRequestsAssociatedWithCommit: call('pulls', ({ commit_sha }) => commit_sha !== verified ? [] :
+        Object.entries(opts.prs).map(([sha, pr]) => ({ head: { sha }, merged_at: pr.merged === false ? null : '2026-12-30T00:00:00Z' }))),
+    },
+    git: {
+      getCommit: call('commits', ({ commit_sha }) => ({ tree: { sha: commit_sha === verified ? 'tree' : opts.prs[commit_sha].tree } })),
+    },
+    actions: {
+      listWorkflowRuns: call('runs', ({ workflow_id, event, head_sha }) => [{ id: { workflow_id, event, head_sha } }]),
+      listJobsForWorkflowRun: call('jobs', ({ run_id, filter }) => opts.prs[run_id.head_sha].checks.filter((check) =>
+        (check.workflow ?? 'factory-verifier.yml') === run_id.workflow_id && (check.event ?? 'pull_request') === run_id.event &&
+        (filter === 'all' || !check.attempt)).map(({ step, ...job }) => ({ ...job, steps: [{ name: step ?? 'Run check' }] }))),
+    },
+  };
+  const outputs: Record<string, string> = {};
+  const fn = vm.runInNewContext(`(async (github, context, core, process) => {\n${script}\n})`, { Set, JSON });
+  await fn(
+    { rest, paginate: async (method: (args: any) => Promise<{ data: unknown }>, args: any) => (await method(args)).data },
+    { repo: { owner: 'example', repo: 'repo' }, sha: opts.after ? 'main-tip' : 'pushed' },
+    { setOutput: (k: string, v: string) => { outputs[k] = v; } },
+    { env: { AFTER: opts.after ?? '', CHECKS: JSON.stringify(planned) } },
+  );
+  // The job output falls back to the full plan when the step sets nothing.
+  return JSON.parse(outputs.checks || JSON.stringify(planned));
+}
+const passed = (name: string) => ({ name, conclusion: 'success' });
+
+test('A main run skips checks its merged PR passed on the same tree, and still runs untriggered ones', async () => {
+  assert.deepEqual(await planOnMain({ prs: { head: { tree: 'tree', checks: [passed('unit')] } } }), ['e2e']);
+});
+
+test('A main run with every check proven plans an empty matrix, which the verifier gate passes', async () => {
+  assert.deepEqual(await planOnMain({ prs: { head: { tree: 'tree', checks: [passed('unit'), passed('e2e')] } } }), []);
+  const gate = read('packages/verifier/factory-verifier.yml').match(/PASSED: \$\{\{ (.+) \}\}/)?.[1] ?? '';
+  const needs = { plan: { result: 'success', outputs: { checks: '[]' } }, checks: { result: 'skipped' } };
+  assert.equal(vm.runInNewContext(gate, { needs }), true);
+});
+
+test("A main run does not take Verifier's own plan or verifier job as proof of a check with that name", async () => {
+  const own = [{ ...passed('plan'), step: 'Set up job' }, { ...passed('verifier'), step: 'Require successful checks' }];
+  assert.deepEqual(await planOnMain({ planned: ['plan', 'verifier', 'unit'], prs: { head: { tree: 'tree', checks: [...own, passed('unit')] } } }), ['plan', 'verifier']);
+  const checksJob = read('packages/verifier/factory-verifier.yml').split(/^  checks:\n/m)[1].split(/^  \w+:/m)[0];
+  assert.match(checksJob, /^      - name: Run check$/m, 'the skip rule finds matrix jobs by this step name');
+});
+
+test('A dispatched main run applies the skip rule to its after commit, not the tip of main', async () => {
+  assert.deepEqual(await planOnMain({ after: 'squash', prs: { head: { tree: 'tree', checks: [passed('unit')] } } }), ['e2e']);
+});
+
+test('A main run without proof runs every check and never fails planning', async () => {
+  const all = ['unit', 'e2e'];
+  const proven = { tree: 'tree', checks: [passed('unit'), passed('e2e')] };
+  const cases: Record<string, Parameters<typeof planOnMain>[0]> = {
+    'no PR': { prs: {} },
+    'only an unmerged PR': { prs: { head: { ...proven, merged: false } } },
+    'a differing tree': { prs: { head: { ...proven, tree: 'other' } } },
+    'two merged PRs, one with a differing tree': { prs: { head: proven, second: { ...proven, tree: 'other' } } },
+    'two merged PRs, one without the checks': { prs: { head: proven, second: { ...proven, checks: [] } } },
+    'failed pull request lookup': { prs: { head: proven }, failing: 'pulls' },
+    'failed commit lookup': { prs: { head: proven }, failing: 'commits' },
+    'failed run lookup': { prs: { head: proven }, failing: 'runs' },
+    'failed job lookup': { prs: { head: proven }, failing: 'jobs' },
+    'passed only in another workflow': { prs: { head: { tree: 'tree', checks: all.map((name) => ({ ...passed(name), workflow: 'ci.yml' })) } } },
+    'passed only in a dispatched run': { prs: { head: { tree: 'tree', checks: all.map((name) => ({ ...passed(name), event: 'workflow_dispatch' })) } } },
+    'failed, then passed on a rerun': { prs: { head: { tree: 'tree', checks: [...proven.checks, ...all.map((name) => ({ name, conclusion: 'failure', attempt: 'earlier' as const }))] } } },
+    'passed and failed runs of the same check': { prs: { head: { tree: 'tree', checks: [...proven.checks, ...all.map((name) => ({ name, conclusion: 'failure' }))] } } },
+  };
+  for (const conclusion of ['failure', 'cancelled', 'timed_out', 'skipped', 'neutral', null])
+    cases[`concluded ${conclusion}`] = { prs: { head: { tree: 'tree', checks: all.map((name) => ({ name, conclusion })) } } };
+  for (const [name, opts] of Object.entries(cases)) assert.deepEqual(await planOnMain(opts), all, name);
+});
+
+test('The skip lookups stay read-only, run only on main, and cannot fail or stall the plan job', () => {
+  const planBlock = read('packages/verifier/factory-verifier.yml').split(/^  plan:\n/m)[1].split(/^  \w+:/m)[0];
+  assert.deepEqual([...(planBlock.match(/^    permissions:\n((?: {6}.+\n)+)/m)?.[1] ?? '').matchAll(/^ {6}(.+)$/gm)].map((m) => m[1]),
+    ['actions: read', 'contents: read', 'pull-requests: read']);
+  assert.match(planBlock, /^      checks: \$\{\{ steps\.unproven\.outputs\.checks \|\| steps\.plan\.outputs\.checks \}\}$/m);
+  const step = planBlock.split(/^      - /m).find((block) => block.startsWith('id: unproven')) ?? '';
+  assert.match(step, /^        if: github\.event_name != 'pull_request'$/m);
+  assert.match(step, /^        continue-on-error: true$/m);
+  assert.ok(Number(step.match(/^        timeout-minutes: (\d+)$/m)?.[1]) < Number(planBlock.match(/^    timeout-minutes: (\d+)$/m)?.[1]));
+  assert.match(step, /^          AFTER: \$\{\{ steps\.merge\.outputs\.after \}\}$/m);
 });
 
 test('do-refine SKILL.md and maps.md agree on slice tickets and Refine next delegation', () => {

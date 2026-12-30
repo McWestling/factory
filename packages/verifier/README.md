@@ -118,12 +118,13 @@ its own installed copy.
 Give the consuming repo's default branch a ruleset that requires the `verifier`
 check, without requiring branches to be up to date. Checks run against the merge
 commit as of their run, so a PR can pass and still break main once another PR
-merges first; the full run on each push to main catches that and files a Bug.
+merges first; the run on each push to main catches that and files a Bug.
 
 PRs into main, including drafts, run triggered checks against GitHub's merge
 commit, after planning runs the [Impeccable](#impeccable) check when the repo has
-its config. Pushes to main run every check. After a token merge, Autopilot dispatches
-the same full run on main with the squash commit as `after`. Its parent supplies
+its config. Pushes to main run every check the merged PR hasn't already
+[proven](#checks-main-skips). After a token merge, Autopilot dispatches
+the same run on main with the squash commit as `after`. Its parent supplies
 the failure report's `before` commit. Each matrix job uses the check's name, and
 the final `verifier` gate fails if planning or any check fails or is cancelled.
 An empty plan passes. New PR runs cancel older runs for that PR; main runs never
@@ -134,6 +135,24 @@ Matrix jobs run on `ubuntu-latest`. The seconds-long jobs around them, and all
 of Autopilot's, run on GitHub's cheaper 1-vCPU `ubuntu-slim`, since every job
 bills at least a whole minute.
 
+### Checks main skips
+
+A main run skips a check only when all of these hold for the commit it verifies
+(the pushed commit, or `after` on a dispatched run):
+
+- GitHub lists a merged PR for the commit.
+- The commit's tree is identical to the PR head's tree.
+- This workflow's PR run on that head has a job with the check's name that concluded
+  `success`. A same-named job in another workflow, or this workflow's own `plan` or
+  `verifier` job, doesn't count.
+
+Every other check runs, including one the PR never triggered, so a missing
+trigger still gets reported. If anything is in doubt, the check runs: no merged
+PR, several merged PRs or several attempts at the check that disagree (a failure
+that passed on a rerun counts), or a failed GitHub lookup. The `plan` job reads
+this live from GitHub with `actions: read` and `pull-requests: read`, and stores
+nothing. When every check is skipped, the `verifier` gate passes and nothing is
+reported.
 
 ## Main-run reporting
 
