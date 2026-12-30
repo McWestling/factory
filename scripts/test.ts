@@ -29,6 +29,7 @@ const suites: [string, string[], string?][] = [
   ['do-repo-setup check-skills', ['node', '--test', 'skills/do-repo-setup/check-skills.test.ts']],
   ['do-repo-setup impeccable', ['node', '--test', 'skills/do-repo-setup/impeccable.test.ts', 'skills/do-repo-setup/impeccable-hooks.test.ts']],
   ['do-repo-setup dev-port', ['sh', 'skills/do-repo-setup/dev-port.test.sh']],
+  ['do-factory-fridays', ['node', '--test', 'skills/do-factory-fridays/transcripts.test.ts', 'skills/do-factory-fridays/actions.test.ts']],
   ['conventions', ['node', '--test', 'scripts/conventions.test.ts']],
   ['launchd install', ['sh', 'packages/hopper/runner/launchd/install.test.sh'], mac ? undefined : 'needs macOS'],
   ['menu bar status', ['sh', 'packages/hopper/menubar/check.sh'], mac && has('swiftc') ? undefined : 'needs macOS and swiftc'],

@@ -884,6 +884,43 @@ test('do-review, issue-format, and GLOSSARY agree on the Orca Needs you unread a
   assert.match(delegatedEntry, /holds Hopper's next launch/i, 'GLOSSARY.md Delegated run must note an open card holds Hopper\'s next launch');
 });
 
+test('do-factory-fridays skill, tracker doc, README, and public page agree on the Factory Fridays contract', () => {
+  const skill = read('skills/do-factory-fridays/SKILL.md');
+  const meta = frontmatter(skill);
+  assert.equal(meta.name, 'do-factory-fridays');
+  assert.match(skill, /^disable-model-invocation:\s*true$/m, 'do-factory-fridays must disable model invocation');
+  assert.match(skill, /2026-12-30/, 'do-factory-fridays must state the 2026-12-30 first window start');
+  assert.match(skill, /Factory Fridays: <start> to <end>/, 'do-factory-fridays must name the report document title pattern');
+  assert.match(skill, /\*\*Factory Fridays\*\*/, 'do-factory-fridays must read the reports initiative from the tracker doc');
+  for (const inputFile of ['transcripts.md', 'actions-bill.md', 'actions-split.md', 'linear-friction.md']) {
+    assert.ok(files.includes(`skills/do-factory-fridays/${inputFile}`), `skills/do-factory-fridays/${inputFile} must exist`);
+    assert.ok(skill.includes(`(${inputFile})`), `do-factory-fridays SKILL.md must link ${inputFile}`);
+  }
+  assert.match(skill, /Write the report \*\*before\*\* asking/i, 'do-factory-fridays must write the report before asking');
+  assert.match(skill, /File nothing unticked/i, 'do-factory-fridays must file only ticked findings');
+  assert.match(skill, /Missing inputs never stop the run/i, 'do-factory-fridays must carry on when an input is missing');
+  assert.match(skill, /computed `<start>` date is after today[\s\S]*stop before collecting/i, 'do-factory-fridays must stop before collecting when computed start exceeds today');
+
+  const transcriptsDoc = read('skills/do-factory-fridays/transcripts.md');
+  assert.doesNotMatch(transcriptsDoc, /mktemp[^\n]+\)\.json/, 'transcripts.md must use exact mktemp path without appending .json');
+  assert.match(transcriptsDoc, /trap 'rm -f "\$DATA"' EXIT/, 'transcripts.md must arrange EXIT cleanup for the temp extraction file');
+
+  const linearDoc = read('skills/do-factory-fridays/linear-friction.md');
+  assert.match(linearDoc, /comment's `createdAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict comment signals by createdAt within the window');
+  assert.match(linearDoc, /transition's `startedAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict state-transition signals by startedAt within the window');
+  assert.match(linearDoc, /earlier `stateHistory` entries[\s\S]*classify/i, 'linear-friction.md must keep earlier stateHistory entries only for classifying in-window transitions');
+
+  const tracker = read('docs/issue-tracker.md');
+  assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');
+
+  const readme = read('README.md');
+  assert.match(readme, /^\|\s*`do-factory-fridays`\s*\|/m, 'README.md Skills table must include do-factory-fridays');
+  assert.match(readme, /`do-factory-fridays` runs/m, 'README.md must note where do-factory-fridays runs');
+
+  const publicPage = read('docs/public-page/README.md');
+  assert.match(publicPage, /do-factory-fridays/, 'docs/public-page/README.md must name do-factory-fridays');
+});
+
 test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Needs you unread alert and ask-last question card', () => {
   // do-implement: default calls stay during the run; blocked stops get unread only (no card); Final check alerts and asks last.
   const implement = read('skills/do-implement/SKILL.md');
