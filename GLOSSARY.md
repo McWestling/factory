@@ -155,6 +155,10 @@ _Avoid_: manual steps
 
 ## Review
 
+**Design pass**:
+One `do-design-review` session on a finished PR branch, before `do-review`: the maintainer picks from five options for each layout or look change, and each batch is pushed without asking, with a Preview link and an Evidence comment. It is optional and never starts by itself. `do-implement`'s one-round design review is separate: one critique and one batch of fixes, never re-critiqued.
+_Avoid_: design review, which is `do-implement`'s
+
 **Reviewer**:
 The independent, read-only agent `do-review` starts to check a draft PR: an Orca orchestration worker in Orca, otherwise the host's subagent. It may run checks but never edits, commits, pushes, posts statuses or comments.
 _Avoid_: review agent, auditor

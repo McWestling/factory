@@ -1306,3 +1306,28 @@ test('do-review mechanical merge-overlap command detects only merges that touch 
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('do-design-review states the remote rule, closes the loop through do-implement, offers five options, and re-critiques for the score only', () => {
+  const skill = read('skills/do-design-review/SKILL.md');
+  assert.match(skill, /^disable-model-invocation:\s*true$/m, 'do-design-review must disable model invocation');
+  assert.match(read('skills/do-design-review/agents/openai.yaml'), /allow_implicit_invocation:\s*false/, 'do-design-review must forbid implicit invocation');
+  assert.doesNotMatch(skill, /```mermaid/, 'do-design-review ships as prose, with no diagram');
+
+  const section = (heading: string) => skill.match(new RegExp(`^## ${heading}\\n([\\s\\S]*?)(?=\\n## |$(?![\\s\\S]))`, 'm'))?.[1] ?? '';
+  const remote = section('The remote rule');
+  assert.match(remote, /only through a pushed Preview and an Evidence comment/i, 'the remote rule must say how the maintainer sees a change');
+  assert.match(remote, /never ends? with unpushed edits or an offer to push/i, 'the remote rule must forbid unpushed edits and offers to push');
+  assert.match(remote, /calling this skill is the authorization to push/i, 'the remote rule must say that calling the skill authorizes the push');
+  assert.match(remote, /only a failed preflight or a held-back choice/i, 'the remote rule must name the only two things that stop a push');
+
+  const batch = section('Each batch');
+  const steps = [...batch.matchAll(/^### \d\. (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(steps, ['Critique', 'Sort the findings', 'Offer five options', 'Close the loop', 'Re-critique for the score', 'Report']);
+  const step = (name: string) => batch.split(/^### \d\. /m).find((s) => s.startsWith(`${name}\n`)) ?? '';
+  assert.match(step('Offer five options'), /five options/i, 'layout and look changes must get five options');
+  assert.match(step('Offer five options'), /never push/i, 'the options must stay local');
+  assert.match(step('Close the loop'), /\(\.\.\/do-implement\/SKILL\.md#8-verify-and-push\)/, 'Close the loop must link do-implement step 8');
+  assert.match(step('Close the loop'), /\(\.\.\/do-implement\/SKILL\.md#9-open-the-draft-pr\)/, 'Close the loop must link do-implement step 9');
+  assert.match(step('Re-critique for the score'), /once, for the score only/i, 'the re-critique must run once, for the score only');
+  assert.match(step('Re-critique for the score'), /without fixing them/i, 'the re-critique must not start another round of fixes');
+});

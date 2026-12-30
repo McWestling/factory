@@ -1,0 +1,5 @@
+interface:
+  display_name: "Do Design Review"
+  short_description: "Run a design pass with you on a finished PR branch, always pushed"
+policy:
+  allow_implicit_invocation: false
