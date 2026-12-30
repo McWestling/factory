@@ -159,7 +159,7 @@ When the session starts from an unclaimed [slice ticket](maps.md#slice-ticket) �
 
 ### Wrap up
 
-When the destination is reached and no open issues remain, set the map to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
+When the map meets the **Finished** rule in [maps.md](maps.md#project-status), set it to its finished status. Open implementation issues keep a map open until their closeout finishes; closing those out belongs to whoever merges, not to this skill.
 
 If this session claimed a [slice ticket](maps.md#slice-ticket) whose work stays unsliced, settle that claim first: release it unchanged (ready status, no assignee) when no implementation issues were written, or — when only part was sliced — narrow it to the remaining work and release it (ready status, no assignee), or close it for what was sliced and create a ready, unassigned successor. Then, if any remaining settled build work is unsliced and isn't covered by an open, unclaimed slice ticket or another session's claimed slice ticket, create a ready, unassigned [slice ticket](maps.md#slice-ticket) (or update an open, unclaimed one on the map to include it) so every next step the wrap-up names has an unclaimed ticket to delegate.
 
