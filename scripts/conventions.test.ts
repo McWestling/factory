@@ -732,6 +732,21 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(howChecked, /reviews its own screens with Impeccable[\s\S]*fixes what it finds[\s\S]*before opening the pull request/i, 'public page must describe the agent reviewing its own screens with Impeccable under How the work gets checked');
 });
 
+test('Rate merge risk rates the diff, and keeps rebuildable test data apart from deployed data', () => {
+  const rubric = read('skills/do-implement/pr-template.md').match(/^## Rate merge risk\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const undo = rubric.match(/^- \*\*Undo:\*\*[^\n]+/m)?.[0] ?? '';
+  assert.doesNotMatch(undo, /test and seed data count the same as live data/i, 'Undo must not treat every test row as live data');
+  assert.match(undo, /data a command rebuilds from the repo is `Two-way door`[^.]*local or CI test database/i, 'Undo must rate rebuildable data as a two-way door');
+  assert.match(undo, /seed or demo data in a deployed environment counts the same as live data/i, 'Undo must rate deployed seed data like live data');
+
+  const steps = rubric.match(/^\*\*Rate from the diff, not the ticket\.\*\*[^\n]*\n\n((?:\d\. [^\n]+\n)+)/m)?.[1] ?? '';
+  assert.deepEqual([...steps.matchAll(/^\d\. \*\*([^*]+):\*\*/gm)].map((m) => m[1]), ['Undo', 'Blast radius', 'Relearning']);
+
+  const glossary = read('GLOSSARY.md').match(/^\*\*Undo\*\*:\n([^\n]+)/m)?.[1] ?? '';
+  assert.match(glossary, /data no command rebuilds/i, 'GLOSSARY.md Undo must leave out rebuildable data');
+  assert.match(glossary, /deployed/i, 'GLOSSARY.md Undo must count deployed seed data');
+});
+
 test('Comment shape and the six workflow skills put the first action first and cut non-action lines', () => {
   const commentShape = (text: string) => text.match(/^## Comment shape\n([\s\S]*?)\n## /m)?.[1] ?? '';
   const trackerShape = commentShape(read('docs/issue-tracker.md'));

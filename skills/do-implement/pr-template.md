@@ -58,10 +58,16 @@ Every PR body has a `## Merge Danger` section: one result line, then a table rat
 | Only you | ✅ Nothing | No step needs you |
 ```
 
-- **Undo:** `One-way door` when reverting the PR leaves something changed. That means data deleted or rewritten, email or payments sent, files written in other repos, or an interface others already use. It includes the effects of the PR's own merge steps. A migration that only adds is `Two-way door`. Test and seed data count the same as live data.
+- **Undo:** `One-way door` when reverting the PR leaves something changed. That means data deleted or rewritten, email or payments sent, files written in other repos, or an interface others already use. It includes the effects of the PR's own merge steps. A migration that only adds is `Two-way door`. Data a command rebuilds from the repo is `Two-way door`, such as a local or CI test database, the rows a test writes there, or seed data that setup reloads. Seed or demo data in a deployed environment counts the same as live data: a merge or deploy step that rewrites or deletes it is `One-way door`, and a step that only adds stays `Two-way door`.
 - **Blast radius:** `Small` when the worst case is one feature misbehaving while people carry on. `Medium` when it could break a critical flow: sign-in, permissions, payments, secrets, other people's data, or the product's main job. `Wide` when it could break the whole product or several repos.
 - **Relearning:** `None` when everything people already use stays where it was and works as it did. New things beside it, bug fixes that make something work as expected, and polish are `None`. `Some` when something people use is moved, renamed, removed or works differently. The reason says who is affected and what to tell them. "People" includes the maintainer using Factory's own commands and skills.
 - **Only you:** `Nothing`, or `Steps` with the reason listing the steps only the maintainer can do, such as creating an API key. A step an agent or closeout can run, such as pulling `main` and running setup, isn't one.
+
+**Rate from the diff, not the ticket.** Rate what this PR's diff does, not the feature the ticket names. Whether you write the ratings or review them, take these steps before sending:
+
+1. **Undo:** list what merging and deploying this PR leaves behind: data rewritten or deleted (other than what the **Undo** rule calls rebuildable), email or data sent outside, files in other repos, and tickets or names an agent sets. Any of these is `One-way door`.
+2. **Blast radius:** list the shared code the diff touches (components, hooks, guards, triggers, workflows). Rate by everything that uses it, not only the feature in the ticket.
+3. **Relearning:** look for anything moved, renamed, put in a menu or given a new default. Any of these is `Some`.
 
 The rules:
 
