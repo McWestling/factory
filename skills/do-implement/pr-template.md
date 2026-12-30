@@ -221,9 +221,9 @@ Nothing to do before or after merge.
 
 Every PR body has this section, in both forms. List every step, including the ones closeout runs, so the maintainer sees all that happens around the merge. Keep only the checkbox groups that have steps.
 
-Open each step with who runs it:
+Open each step with who runs it. The label is for the reader; closeout judges the step itself:
 
-- **Closeout runs it:** an **After merge** or **After pulling** step with an exact command and a `Pass:` line, which `do-closeout` runs after the merge. Git actions on the branch or worktree, manual checks, and steps on another machine aren't, even with a command.
+- **Closeout runs it:** an **After merge** or **After pulling** step with an exact command, which `do-closeout` runs after the merge without asking. A command that changes a live service (a production deploy) counts only where the repo's `AGENTS.md` says closeout may run production deploys. Git actions on the branch or worktree, manual checks, and steps on another machine aren't, even with a command.
 - **You run it:** every other step, including every **Before merge** step.
 
 Write each step so the maintainer can do it without working anything out:
@@ -232,4 +232,4 @@ Write each step so the maintainer can do it without working anything out:
 - **Existing state:** point the step at an issue, branch or file that already exists. Never ask the maintainer to make a scratch one.
 - **Refresh first:** when the PR changes installed skills or a locally installed service, the first **After pulling** step is the repo's upkeep or reinstall command from its README, if it has one, with its pass line.
 - **Setup:** when the PR changes what a checkout needs (dependencies, generated files, local tools), an **After pulling** step runs `scripts/setup`, never the install commands it holds.
-- **New shell:** every **After pulling** command must work in a new shell at the repo root, with nothing left over from your session: no exported variables, no `cd`, no activated toolchain. Before writing the step, run it that way (for example `env -i HOME="$HOME" "$SHELL" -lc '<command>'` from the repo root: a clean login shell) and fix the step or `scripts/setup` until it passes.
+- **New shell:** every **After pulling** command must work in a new shell at the repo root, with nothing left over from your session: no exported variables, no `cd`, no activated toolchain. Before writing the step, run it that way (for example `env -i HOME="$HOME" "$SHELL" -lc '<command>'` from the repo root: a clean login shell) and fix the step or `scripts/setup` until it passes. Never rehearse a command that changes a live service (a production deploy) or can't be undone: use its dry run if it has one, otherwise check only that the command exists, and say in **Evidence** that it wasn't run.
