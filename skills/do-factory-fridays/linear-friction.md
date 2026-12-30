@@ -35,7 +35,7 @@ Page `ListIssues` over the `All` view, 50 issues per page (`skip`: 0, 50, 100, .
         "createdAt": true,
         "body": {
           "grep": {
-            "pattern": "Back to Triage|Review: |Needs you|follow-up|cancel|👉 Merge:?|Tell managers",
+            "pattern": "Back to Triage|Review: |Needs you|follow-up|cancel|👉 Merge(:|\\s|$)|Tell managers",
             "context": 12
           }
         }
@@ -50,6 +50,7 @@ Notes on the query:
 - **`$on` (one day) or `$within` (multi-day) bounds `updatedAt`** to select candidate issues that changed during the UTC window. Because an issue updated in the window still returns older comments and `stateHistory` entries, **restrict every reported hit to the window**:
   - Only count a comment-based signal when that comment's `createdAt` falls within `<start>` through `<end>` (inclusive UTC days, `<start>T00:00:00Z` through `<end>T23:59:59.999Z`). Ignore out-of-window comments even on issues updated in the window.
   - Only count a state-transition signal when that transition's `startedAt` falls within `<start>` through `<end>` (inclusive UTC days). Keep earlier `stateHistory` entries strictly as prior context to classify an in-window transition (for example, confirming an in-window `Triage` entry is not the issue's first status, or that an in-window `🛠️ Implementing` entry is a repeat).
+- **Coverage limit:** because `updatedAt` records only an issue's latest edit, an issue with an in-window event that is edited again after `<end>` before collection has a later `updatedAt` and is missed by the bounded query.
 - Remember timestamps in Linear data are UTC while comment datelines are local time, so day-boundary events can shift by one day.
 - **`context: 12`** captures full **Needs you** lists without truncating after one or two items. If a matched comment still appears cut off, fetch that issue's full comment body with `RetrieveEntities`.
 - **`👉 Merge` (with or without a colon) and `Tell managers`** sit outside **Needs you** headings and are matched explicitly.
@@ -70,7 +71,7 @@ Count each signal only when the triggering comment's `createdAt` or the triggeri
 4. **Redo:** an in-window `stateHistory` transition into the implementing status (`🛠️ Implementing` or `In Progress`) when the issue had already entered it earlier, or an in-window transition leaving a started status for `Todo`, `Backlog`, or `Triage`.
 5. **Canceled after dispatch:** an in-window transition into `Canceled` or `Duplicate` after any earlier started status.
 6. **Follow-up:** an in-window comment line naming a follow-up.
-7. **👉 Merge:** an in-window comment line matching `"👉 Merge"` with or without a colon (such as `👉 Merge: PR #123` or `👉 Merge PR #123`) outside **Needs you** — count each matching in-window prompt once and ignore out-of-window examples.
+7. **👉 Merge:** an in-window comment line matching `"👉 Merge"` with or without a colon, followed by a colon, whitespace, or end of line (such as `👉 Merge: PR #123` or `👉 Merge PR #123`, not `👉 Merged` or `👉 Mergeable`) outside **Needs you** — count each matching in-window prompt once and ignore out-of-window examples.
 8. **Tell managers:** an in-window comment line matching `"Tell managers"` or Relearning notices outside **Needs you**.
 
 Aggregate all subagent hits, rank patterns by count with example issue ids, note any one-offs worth knowing, and give each pattern a proposed fix (`Skill edit`, `New skill`, or `Nothing`).

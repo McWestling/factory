@@ -924,12 +924,18 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
   assert.match(linearDoc, /comment's `createdAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict comment signals by createdAt within the window');
   assert.match(linearDoc, /transition's `startedAt` falls within `<start>` through `<end>`/i, 'linear-friction.md must restrict state-transition signals by startedAt within the window');
   assert.match(linearDoc, /earlier `stateHistory` entries[\s\S]*classify/i, 'linear-friction.md must keep earlier stateHistory entries only for classifying in-window transitions');
-  const grepPattern = linearDoc.match(/"pattern"\s*:\s*"([^"]+)"/)?.[1];
-  assert.ok(grepPattern, 'linear-friction.md must declare a grep pattern in the ListIssues query');
+  const grepPatternLiteral = linearDoc.match(/"pattern"\s*:\s*("(?:[^"\\]|\\.)*")/)?.[1];
+  assert.ok(grepPatternLiteral, 'linear-friction.md must declare a valid JSON grep pattern in the ListIssues query');
+  const grepPattern = JSON.parse(grepPatternLiteral) as string;
   const grepRe = new RegExp(grepPattern, 'i');
   assert.match('👉 Merge PR #358', grepRe, 'linear-friction.md grep pattern must match 👉 Merge without a colon');
   assert.match('👉 Merge: PR #358', grepRe, 'linear-friction.md grep pattern must match 👉 Merge with a colon');
+  assert.match('👉 Merge', grepRe, 'linear-friction.md grep pattern must match 👉 Merge at end of line');
+  assert.doesNotMatch('👉 Merged PR #358', grepRe, 'linear-friction.md grep pattern must not match 👉 Merged');
+  assert.doesNotMatch('👉 Mergeable', grepRe, 'linear-friction.md grep pattern must not match 👉 Mergeable');
   assert.match(linearDoc, /with or without (?:a |the )?colon/i, 'linear-friction.md must document matching merge prompts with or without a colon');
+  assert.match(linearDoc, /followed by a colon, whitespace, or end of line/i, 'linear-friction.md Signal 7 must require a delimiter after 👉 Merge');
+  assert.match(linearDoc, /Coverage limit[\s\S]*updatedAt[\s\S]*after `<end>`/i, 'linear-friction.md must document the updatedAt coverage limit for issues edited after <end>');
 
   const tracker = read('docs/issue-tracker.md');
   assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');
