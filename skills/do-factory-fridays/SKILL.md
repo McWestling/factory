@@ -16,16 +16,18 @@ Probe the tracker once via `GetCurrentUser` before reading or writing Linear.
 
 1. Look up the initiative named under **Factory Fridays** in the tracker doc and list its non-trashed documents.
 2. Find the latest document whose title matches `Factory Fridays: <start> to <end>` (comparing `<end>` dates).
-3. **Window rule:** start on the day after the previous report's `<end>` date and run through today (inclusive, `YYYY-MM-DD`).
-4. **First run:** when no prior `Factory Fridays: <start> to <end>` document exists on the initiative, start at `2026-12-30` (the day after the one-off review ends), or the start date under **Factory Fridays** in the tracker doc if it sets a different one.
-5. If the computed `<start>` date is after today (for example, the previous report already ends on or after today, or the configured first window start such as `2026-12-30` is still in the future), tell the maintainer there are no new days to review and stop before collecting any inputs or publishing a report.
+3. **Window rule:** compute one inclusive UTC-day window `<start>` through `<end>` (`YYYY-MM-DD`) and apply it to all four inputs:
+   - **`<start>`:** the day after the previous report's `<end>` date.
+   - **`<end>`:** the last complete UTC day (yesterday in UTC — the UTC date before the current UTC date, so an in-progress UTC day is never cut short).
+4. **First run:** when no prior `Factory Fridays: <start> to <end>` document exists on the initiative, `<start>` is `2026-12-30` (the day after the one-off review ends), or the start date under **Factory Fridays** in the tracker doc if it sets a different one.
+5. **No full day remaining:** if `<start>` is after `<end>` (for example, the previous report already ends on or after the last complete UTC day, or a configured start such as `2026-12-31` on `2026-12-31` UTC leaves no complete UTC day), tell the maintainer there are no new complete UTC days to review and stop before collecting any inputs or publishing a report.
 6. Read the previous report document (when present) so step 3 can compare headline numbers against it.
 
-If Linear is unavailable (`GetCurrentUser` fails), fall back to `2026-12-30` (or ask the maintainer for the start date in chat), mark Linear as a missing input, and continue with the remaining inputs.
+If Linear is unavailable (`GetCurrentUser` fails), fall back to `2026-12-30` (or ask the maintainer for the start date in chat), apply the same `<end>` rule (last complete UTC day; stop before collecting or publishing if `<start>` is after `<end>`), mark Linear as a missing input, and continue with the remaining inputs.
 
 ## 2. Collect all four inputs
 
-Run all four inputs on every run. Each input's commands, queries, and pitfalls live in its own file beside this `SKILL.md`:
+Run all four inputs on every run using the same inclusive UTC-day window (`<start>` through `<end>`). Each input's commands, queries, and pitfalls live in its own file beside this `SKILL.md`:
 
 1. **Transcripts and token spend:** [transcripts.md](transcripts.md)
 2. **GitHub Actions bill per repo:** [actions-bill.md](actions-bill.md)
@@ -44,9 +46,11 @@ Write the report **before** asking the maintainer which findings to file. (If Li
 
 Include these sections in order:
 
-1. **Headline numbers vs. previous report:** a few lines comparing Claude API-equivalent spend, GitHub Actions net and gross spend (and minutes), top repeated prompts, and Linear friction counts against the previous report. Note when a run is the first baseline with no prior report to compare against.
+1. **Headline numbers vs. previous report:** a few lines comparing Claude API-equivalent spend (explicitly labeled as an API-equivalent estimate, not actual billing), GitHub Actions net and gross spend (and minutes), top repeated prompts, and Linear friction counts against the previous report. Note when a run is the first baseline with no prior report to compare against.
 2. **Missing inputs** (only when any input failed): name each missing input and why it could not be read.
 3. **Agent transcripts:** short version, ranked repeated prompts (including newly named asks from unmatched prompts), token spend breakdown, and ranked costliest habits — each finding with counts and a proposed fix or `Nothing`.
+   - **Explain Claude usage estimates:** state plainly in the published report that Claude dollar figures are API-equivalent estimates from token usage, not actual billing or money paid on a subscription, and label Claude dollar figures as API-equivalent estimates (both individual habits and totals, such as "$42 of $58 API-equivalent estimate").
+   - **Weigh plan capacity before recommending a model switch:** consider the subscription's remaining allowance (unused plan capacity) and weekly reset timing before proposing a switch to a cheaper model — using unused capacity ahead of a weekly reset is not wasted spend. When remaining allowance or reset timing is unknown, state that explicitly instead of assuming the estimated amount could be saved, and weigh that uncertainty before recommending a switch.
 4. **GitHub Actions spend:** short version, spend per repo, workflows ranked by cost, proposed simplifications (or `Nothing`), and confidence notes (including any `[bill minus rest]` workflow or 404 deleted repo).
 5. **Linear work:** what was read, headline numbers, ranked friction patterns with counts, example issue ids, and a proposed fix or `Nothing`, plus notable one-offs.
 
