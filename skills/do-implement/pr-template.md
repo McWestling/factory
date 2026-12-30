@@ -26,7 +26,7 @@ Every PR body a factory skill writes follows this template, unless the repo has 
 - **Length:** a PR body is at most 200 words above `## What you need to do`, **Needs you**, **Questions along the way**, any Mermaid block, and **Links** included. In a repo's own template, count only the words you write. Check it before opening the PR, and after any body rewrite: `sed '/^## What you need to do/,$d' <body file> | wc -w`. Over 200 words, cut in this order until it fits:
   1. **Evidence:** extra check results, case-by-case outcomes, and mutation checks.
   2. **Summary:** secondary bullets, edge cases, and **Why** reasoning a reviewer doesn't need to judge the change.
-  3. **Questions along the way:** reasoning, down to the question and the choice.
+  3. **Questions along the way:** reasoning, down to the question and the choice, plus a brief why for each applied design-review choice.
   4. **Merge Danger:** detail in a reason past the main failure.
 
   Never cut the opening verdict line, **Needs you**, the **Merge Danger** result line and **Relearning** reason, the **Place it** sentence, **Before** and **After** behavior, the Evidence screenshots line (pointer or off-state), the Evidence design review line (`Design review:` or `Design review not run:`), the line on what wasn't verified, the **Links** section (when present, including the issue link and any `Related to` lines), or any **What you need to do** step. A body still over 200 words after these cuts goes out as it is.
@@ -148,7 +148,7 @@ Full-form skeleton (use `⚠️` on the verdict line for a one-way door or a wid
 
 ## Questions along the way
 
-- **<Lead>:** <question, choice, and brief reason, only when default calls were made with nobody in the session.>
+- **<Lead>:** <question, choice, and brief reason, only for default calls made with nobody in the session, or a design-review choice applied with or without someone in the session.>
 
 ## Evidence
 
