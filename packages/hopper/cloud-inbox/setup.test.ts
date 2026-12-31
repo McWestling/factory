@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { handleSettings } from './routes.ts';
-import { setup, credentials, githubToken, poolSettings, viewer, workos, type SetupIO } from './setup.ts';
+import { setup, credentials, githubToken, poolSettings, signOutAll, viewer, workos, type SetupIO } from './setup.ts';
 
 test('setup resumes an interrupted registration and reruns without changing credentials or redeploying', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
@@ -226,20 +226,22 @@ test('a viewer secret is printed once, uploaded only as its hash, and leaves oth
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('workos stores the API key and Client ID together as Worker secrets, read hidden and never saved', async () => {
+test('workos stores the API key, Client ID, owner ids and a random session secret together, never saved; a rerun keeps what Enter skips', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
   const file = join(dir, 'setup.local.json');
   const answers: Record<string, string> = { accountId: 'account-example', name: 'factory-cloud-inbox',
     machine: 'example-machine', orgId: 'org-example', clientId: 'client-example', clientSecret: 'secret', webhookSecret: 'webhook', githubOwner: '',
-    workosApiKey: ' sk_test_example ', workosClientId: 'client_example' };
+    workosApiKey: ' sk_test_example ', workosClientId: 'client_example', workosOwnerIds: ' user_01ABC, user_02DEF user_01ABC' };
+  let remote = '[]';
   const hidden: string[] = [];
   const uploads: string[] = [];
+  const said: string[] = [];
   const io: SetupIO = {
-    async ask(key, _label, secret) { if (secret) hidden.push(key); return answers[key]!; }, say() {}, async open() {},
+    async ask(key, _label, secret) { if (secret) hidden.push(key); return answers[key]!; }, say(message) { said.push(message); }, async open() {},
     async command(args, input) {
       if (args.includes('deploy')) return 'https://factory-cloud-inbox.example.workers.dev';
-      if (args.includes('bulk')) uploads.push(input!);
-      return args.includes('list') ? '[]' : '';
+      if (args.includes('bulk') || args.includes('put')) uploads.push(args.includes('put') ? JSON.stringify({ [args[2]!]: input }) : input!);
+      return args.includes('list') ? remote : '';
     },
   };
   try {
@@ -250,12 +252,40 @@ test('workos stores the API key and Client ID together as Worker secrets, read h
     hidden.length = 0;
     await workos(file, io);
     assert.deepEqual(hidden, ['workosApiKey', 'workosClientId']);
-    assert.deepEqual(uploads.map((upload) => JSON.parse(upload)), [{ WORKOS_API_KEY: 'sk_test_example', WORKOS_CLIENT_ID: 'client_example' }]);
-    assert.doesNotMatch(await readFile(file, 'utf8'), /sk_test_example|client_example/);
-    for (const [key, value] of [['workosApiKey', ''], ['workosClientId', ''], ['workosApiKey', 'client_example'], ['workosClientId', 'sk_test_example']]) {
-      await assert.rejects(workos(file, { ...io, async ask(k) { return k === key ? value! : answers[k]!; } }), /WorkOS/);
+    const { SESSION_SECRET: first, ...rest } = JSON.parse(uploads[0]!);
+    assert.deepEqual(rest, { WORKOS_API_KEY: 'sk_test_example', WORKOS_CLIENT_ID: 'client_example', WORKOS_OWNER_IDS: '["user_01ABC","user_02DEF"]' });
+    assert.match(first, /^[0-9a-f]{64}$/);
+    assert.ok(!said.join('\n').includes(first));
+    const checkpoint = await readFile(file, 'utf8');
+    assert.doesNotMatch(checkpoint, /sk_test_example|client_example/);
+    assert.ok(!checkpoint.includes(first));
+    for (const [key, value] of [['workosApiKey', ''], ['workosClientId', ''], ['workosOwnerIds', ' '], ['workosApiKey', 'client_example'],
+      ['workosClientId', 'sk_test_example'], ['workosOwnerIds', 'owner@example.com'], ['workosOwnerIds', 'user_01ABC sk_test_example']]) {
+      await assert.rejects(workos(file, { ...io, async ask(k) { return k === key ? value! : answers[k]!; } }),
+        (error: Error) => /WorkOS/.test(error.message) && !/sk_test_example/.test(error.message));
     }
     assert.equal(uploads.length, 1);
+
+    // An install from before owner ids has only the first two: Enter keeps them, and the rest is added.
+    remote = '[{"name":"WORKOS_API_KEY"},{"name":"WORKOS_CLIENT_ID"}]';
+    await workos(file, { ...io, async ask(k) { return k === 'workosOwnerIds' ? 'user_01ABC' : ''; } });
+    assert.deepEqual(Object.keys(JSON.parse(uploads.at(-1)!)).sort(), ['SESSION_SECRET', 'WORKOS_OWNER_IDS']);
+    // Changing the list alone signs nobody else out.
+    remote = '[{"name":"WORKOS_API_KEY"},{"name":"WORKOS_CLIENT_ID"},{"name":"WORKOS_OWNER_IDS"},{"name":"SESSION_SECRET"}]';
+    await workos(file, { ...io, async ask(k) { return k === 'workosOwnerIds' ? 'user_02DEF' : ''; } });
+    assert.deepEqual(JSON.parse(uploads.at(-1)!), { WORKOS_OWNER_IDS: '["user_02DEF"]' });
+
+    const count = uploads.length;
+    await workos(file, { ...io, async ask() { return ''; } });
+    assert.equal(uploads.length, count, 'Enter for everything uploads nothing');
+
+    // Signing everyone out replaces only the session secret, and asks for nothing.
+    await signOutAll(file, { ...io, async ask() { throw new Error('sign-out-all must not prompt'); } });
+    const { SESSION_SECRET: second, ...others } = JSON.parse(uploads.at(-1)!);
+    assert.deepEqual(others, {});
+    assert.match(second, /^[0-9a-f]{64}$/);
+    assert.notEqual(second, first);
+    assert.ok(!said.join('\n').includes(second) && !(await readFile(file, 'utf8')).includes(second));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
