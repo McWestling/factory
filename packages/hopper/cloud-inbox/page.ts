@@ -156,11 +156,19 @@ const prLink = (url?: string) => {
   return `<a href="${escape(url)}">${escape(`${owner}/${repo}#${number}`)}</a>`;
 };
 
+const hasBlockingResult = (reading: NonNullable<OverviewPullRequest['reading']>) =>
+  reading.autopilot?.state === 'failure' || reading.autopilot?.state === 'error' || reading.autopilot?.state === 'pending'
+  || reading.verifier === 'failure' || reading.verifier === 'pending'
+  || reading.reviewState === 'failure' || reading.reviewState === 'error' || reading.reviewState === 'pending';
+
 const isReadyToMerge = (reading: NonNullable<OverviewPullRequest['reading']>) =>
-  !reading.draft || (reading.autopilot?.state === 'success' && reading.autopilot.description === 'ready to merge');
+  !reading.draft && !hasBlockingResult(reading);
 
 const readingAge = (reading: NonNullable<OverviewPullRequest['reading']>) =>
   reading.ageMs >= STALE_READING_MS ? ` (reading ${formatAge(reading.ageMs)} old)` : '';
+
+const jobReadingNotice = (pr?: OverviewPullRequest) =>
+  !pr ? '' : !pr.reading ? ' (no PR reading yet)' : readingAge(pr.reading);
 
 function needsYouStep(reading: NonNullable<OverviewPullRequest['reading']>): string {
   const ready = isReadyToMerge(reading);
@@ -176,7 +184,7 @@ function waitingStep(reading?: OverviewPullRequest['reading']): string {
   if (!reading) return 'No PR reading yet';
   const { autopilot, verifier, reviewed, reviewState } = reading;
   let base: string;
-  if (autopilot?.state === 'failure') {
+  if (autopilot?.state === 'failure' || autopilot?.state === 'error') {
     const detail = autopilot.description?.startsWith('needs fix: ') ? autopilot.description.slice('needs fix: '.length) : '';
     base = detail ? `Waiting for a fix (${detail})` : 'Waiting for a fix';
   } else if (verifier === 'failure') {
@@ -210,6 +218,10 @@ function renderOverview(overview: Overview): string {
     if (pr) seenPrs.add(pr);
     return true;
   };
+  const openPrByUrl = new Map<string, OverviewPullRequest>();
+  for (const pr of overview.openPullRequests) {
+    if (!openPrByUrl.has(pr.url)) openPrByUrl.set(pr.url, pr);
+  }
 
   const needsYou: string[] = [];
   for (const pr of overview.openPullRequests) {
@@ -222,8 +234,9 @@ function renderOverview(overview: Overview): string {
   for (const job of overview.claimed) {
     if (!take(job.issueId, job.pullRequest)) continue;
     const kind = KIND_LABELS[job.kind];
+    const notice = jobReadingNotice(job.pullRequest ? openPrByUrl.get(job.pullRequest) : undefined);
     running.push(renderRow(issueLink(job.issueId, overview.issues), prLink(job.pullRequest),
-      `${kind} · Running on ${job.machine}`));
+      `${kind} · Running on ${job.machine}${notice}`));
   }
 
   const upNext: string[] = [];
@@ -233,7 +246,8 @@ function renderOverview(overview: Overview): string {
     const next = job.held
       ? `Held: ${job.held}`
       : job.machine ? `Waiting for ${job.machine} to claim` : 'Waiting for a machine to claim';
-    upNext.push(renderRow(issueLink(job.issueId, overview.issues), prLink(job.pullRequest), `${kind} · ${next}`));
+    const notice = jobReadingNotice(job.pullRequest ? openPrByUrl.get(job.pullRequest) : undefined);
+    upNext.push(renderRow(issueLink(job.issueId, overview.issues), prLink(job.pullRequest), `${kind} · ${next}${notice}`));
   }
 
   const waiting: string[] = [];

@@ -163,8 +163,9 @@ function harness(settings: PoolSettings | null = SETTINGS, githubToken: string |
   };
 
   const auth = new AppAuth(storage, config.app, ORG, fetchFn, () => clock.now);
-  const queue = new JobQueue(sql, auth, () => {}, fetchFn, () => clock.now, githubToken);
+  let queue = new JobQueue(sql, auth, () => {}, fetchFn, () => clock.now, githubToken);
   if (settings) void queue.saveSettings(settings);
+  const restart = () => { queue = new JobQueue(sql, auth, () => {}, fetchFn, () => clock.now, githubToken); };
 
   const send = (payload: Record<string, any>) => {
     const body = JSON.stringify({ ...payload, webhookTimestamp: clock.now });
@@ -209,7 +210,7 @@ function harness(settings: PoolSettings | null = SETTINGS, githubToken: string |
   const page = (cfg: Config = config, headers: Record<string, string> = { Authorization: OWNER }) =>
     handlePage(new Request(`${ORIGIN}/`, { headers }), cfg, queue, undefined, clock.now);
 
-  return { clock, world, queue, created, runner, claim, openPr, page };
+  return { clock, world, get queue() { return queue; }, restart, created, runner, claim, openPr, page };
 }
 
 /** Pulls one group's `<section>` markup from the rendered owner page. */
@@ -504,4 +505,99 @@ test('expired lease shows back in Up next without mutating state, and Linear out
   const degraded = await (await h.page()).text();
   assert.match(degraded, /Couldn't load issue details from Linear\./);
   assert.match(groupHtml(degraded, 'Up next'), /<code>issue-1<\/code>/);
+});
+
+test('non-draft PRs with blocking results and drafts with ready-to-merge status do not claim ready to merge', async () => {
+  const h = harness({ ...SETTINGS, reviews: false, fixes: false });
+  // Issue 1: non-draft PR where Autopilot posted conflict failure before redrafting -> Waiting, not Needs you.
+  await h.openPr('session-1', 'issue-1', {
+    url: 'https://github.com/owner/repo/pull/61', repo: 'owner/repo', branch: 'abc-1', sha: '1'.repeat(40),
+    draft: false, state: 'open', merged: false,
+    run: { status: 'completed', conclusion: 'success' }, reviewState: 'success',
+    autopilot: { state: 'failure', description: 'needs fix: conflicts with main' },
+  });
+  // Issue 2: manually promoted non-draft PR with failed verifier and no Autopilot status -> Waiting, not Needs you.
+  await h.openPr('session-2', 'issue-2', {
+    url: 'https://github.com/owner/repo/pull/62', repo: 'owner/repo', branch: 'abc-2', sha: '2'.repeat(40),
+    draft: false, state: 'open', merged: false,
+    run: { status: 'completed', conclusion: 'failure' },
+  });
+  // Issue 3: draft PR where Autopilot already posted ready to merge before promotion completes -> Waiting, not Needs you.
+  await h.openPr('session-3', 'issue-3', {
+    url: 'https://github.com/owner/repo/pull/63', repo: 'owner/repo', branch: 'abc-3', sha: '3'.repeat(40),
+    draft: true, state: 'open', merged: false,
+    run: { status: 'completed', conclusion: 'success' }, reviewState: 'success',
+    autopilot: { state: 'success', description: 'ready to merge' },
+  });
+  // Issue 4: non-draft PR with explicit Needs you AND a blocking verifier failure -> stays in Needs you without merge instruction.
+  await h.openPr('session-4', 'issue-4', {
+    url: 'https://github.com/owner/repo/pull/64', repo: 'owner/repo', branch: 'abc-4', sha: '4'.repeat(40),
+    draft: false, state: 'open', merged: false, body: '👉 **Needs you:**\n- confirm migration',
+    run: { status: 'completed', conclusion: 'failure' },
+  });
+
+  const html = await (await h.page()).text();
+  const needsYou = groupHtml(html, 'Needs you');
+  assert.match(needsYou, /ABC-4.*owner\/repo#64.*Needs your decision on the PR/);
+  assert.doesNotMatch(needsYou, /Ready for you to merge/);
+  assert.doesNotMatch(needsYou, /ABC-1|ABC-2|ABC-3/);
+
+  const waiting = groupHtml(html, 'Waiting');
+  assert.match(waiting, /ABC-1.*owner\/repo#61.*Waiting for a fix \(conflicts with main\)/);
+  assert.match(waiting, /ABC-2.*owner\/repo#62.*Waiting for a fix \(checks failed\)/);
+  assert.match(waiting, /ABC-3.*owner\/repo#63.*Waiting for checks/);
+  assert.doesNotMatch(waiting, /ABC-4/);
+});
+
+test('winning job rows keep stale or missing open-PR reading notices without duplicating rows or marking merged closeouts unread', async () => {
+  const h = harness({ ...SETTINGS, closeouts: false, reviews: true, reviewer: 'Opus', fixes: true });
+  // Issue 1: open PR queues a review job, then reviews is turned off so it stays held in Up next.
+  await h.openPr('session-1', 'issue-1', {
+    url: 'https://github.com/owner/repo/pull/71', repo: 'owner/repo', branch: 'abc-1', sha: '1'.repeat(40),
+    draft: true, state: 'open', merged: false, run: { status: 'completed', conclusion: 'success' },
+  });
+  // Issue 2: open PR queues a fix job and is claimed into Running.
+  await h.openPr('session-2', 'issue-2', {
+    url: 'https://github.com/owner/repo/pull/72', repo: 'owner/repo', branch: 'abc-2', sha: '2'.repeat(40),
+    draft: true, state: 'open', merged: false, run: { status: 'completed', conclusion: 'failure' },
+    autopilot: { state: 'failure', description: 'needs fix: verifier' },
+  });
+  assert.ok(await h.claim('fix'));
+  // Issue 3: merged PR queues a held closeout job (not an open PR).
+  await h.openPr('session-3', 'issue-3', {
+    url: 'https://github.com/owner/repo/pull/73', repo: 'owner/repo', branch: 'abc-3', sha: '3'.repeat(40),
+    draft: false, state: 'open', merged: false, run: { status: 'completed', conclusion: 'success' },
+  });
+  await h.queue.webhook({ action: 'merged', issueId: 'issue-3', url: 'https://github.com/owner/repo/pull/73', repo: 'owner/repo', branch: 'abc-3' });
+  await h.queue.deliver();
+  await h.queue.saveSettings({ ...SETTINGS, closeouts: false, reviews: false, fixes: true });
+
+  // Advance 2 hours so the open PR readings become stale while the fix stays claimed or wait — renew within 5m lease vs 2h:
+  // First check 2h age on the held review (fix lease expires after 10m and returns to Up next with 2h age too).
+  h.clock.now += 2 * 60 * 60_000;
+  const staleHtml = await (await h.page()).text();
+  const staleUpNext = groupHtml(staleHtml, 'Up next');
+  assert.match(staleUpNext, /ABC-1.*owner\/repo#71.*Review · Held: Reviews is off \(reading 2h old\)/);
+  assert.match(staleUpNext, /ABC-2.*owner\/repo#72.*Fix · Waiting for example-machine to claim \(reading 2h old\)/);
+  assert.match(staleUpNext, /ABC-3.*owner\/repo#73.*Closeout · Held: Closeouts is off<\/li>/);
+  assert.doesNotMatch(groupHtml(staleHtml, 'Waiting'), /ABC-1|ABC-2|ABC-3/);
+
+  // Reclaim the fix so it is in Running, then verify stale age appears on Running too.
+  assert.ok(await h.claim('fix'));
+  const runningStaleHtml = await (await h.page()).text();
+  assert.match(groupHtml(runningStaleHtml, 'Running'), /ABC-2.*owner\/repo#72.*Fix · Running on example-machine \(reading 2h old\)/);
+  assert.doesNotMatch(groupHtml(runningStaleHtml, 'Waiting'), /ABC-1|ABC-2|ABC-3/);
+
+  // Simulate a Durable Object restart that clears in-memory #heads readings.
+  h.restart();
+  const restartedHtml = await (await h.page()).text();
+  assert.match(groupHtml(restartedHtml, 'Running'), /ABC-2.*owner\/repo#72.*Fix · Running on example-machine \(no PR reading yet\)/);
+  const restartedUpNext = groupHtml(restartedHtml, 'Up next');
+  assert.match(restartedUpNext, /ABC-1.*owner\/repo#71.*Review · Held: Reviews is off \(no PR reading yet\)/);
+  assert.match(restartedUpNext, /ABC-3.*owner\/repo#73.*Closeout · Held: Closeouts is off<\/li>/);
+  assert.doesNotMatch(groupHtml(restartedHtml, 'Waiting'), /ABC-1|ABC-2|ABC-3/);
+  // Each PR URL appears only once on the page.
+  for (const num of [71, 72, 73]) {
+    assert.equal(restartedHtml.match(new RegExp(`owner/repo#${num}`, 'g'))?.length, 1);
+  }
 });
