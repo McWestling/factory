@@ -747,7 +747,10 @@ test('the settings routes refuse anyone without the owner password', async () =>
   assert.deepEqual(await (await settingsRoute('GET')).json(), SETTINGS);
 });
 
-const WORKOS = { ...config, workos: { apiKey: 'sk_example', clientId: 'client_example' } };
+const WORKOS_ON = { apiKey: 'sk_example', clientId: 'client_example', owners: ['user_example'], sessionSecret: 's'.repeat(32) };
+const WORKOS: Config = { ...config, workos: WORKOS_ON };
+const WORKOS_ENV = { WORKOS_API_KEY: WORKOS_ON.apiKey, WORKOS_CLIENT_ID: WORKOS_ON.clientId,
+  WORKOS_OWNER_IDS: JSON.stringify(WORKOS_ON.owners), SESSION_SECRET: WORKOS_ON.sessionSecret };
 const ORIGIN = 'https://cloud-inbox.example';
 const cookiesOf = (res: Response) => Object.fromEntries(res.headers.getSetCookie().map((c) => [c.split('=')[0]!, c]));
 const cookieValue = (setCookie: string) => setCookie.slice(setCookie.indexOf('=') + 1).split(';')[0]!;
@@ -795,7 +798,7 @@ test('sign-in redirects to AuthKit with a signed state, and the callback sets a 
   assert.match(await res.text(), /url=\/hopper\//);
   assert.deepEqual(workos.at(-1), { url: 'https://api.workos.com/user_management/authenticate',
     body: { client_id: 'client_example', client_secret: 'sk_example', grant_type: 'authorization_code', code: 'code-example' } });
-  assert.match(session!, /HttpOnly; Secure; SameSite=Strict; Path=\/hopper\/; Max-Age=604800/);
+  assert.match(session!, /HttpOnly; Secure; SameSite=Strict; Path=\/hopper\/; Max-Age=86400/);
   assert.ok(!session!.includes('owner@example.com') && !session!.includes('sk_example'));
 
   const read = await settings(cookie);
@@ -841,8 +844,9 @@ test('a bad or missing state, a failed exchange, and a tampered or expired sessi
   for (const bad of [`${name}=${forged}.${mac}`, `${name}=${payload}.${mac.slice(0, -2)}AA`, `${name}=${state}`]) {
     assert.equal((await settings(bad)).status, 401, bad);
   }
-  assert.equal((await settings(cookie, clock.now + 8 * 86_400_000)).status, 401);
-  assert.equal((await settings(cookie, clock.now + 6 * 86_400_000)).status, 200);
+  assert.equal((await settings(cookie, clock.now + 86_400_000)).status, 401);
+  assert.doesNotMatch(await (await page('/', { cookie, now: clock.now + 86_400_000 })).text(), /do-implement/);
+  assert.equal((await settings(cookie, clock.now + 86_399_000)).status, 200);
 });
 
 test('a session cookie counts only while WorkOS is on, and a machine or viewer secret never passes as owner', async () => {
@@ -855,6 +859,44 @@ test('a session cookie counts only while WorkOS is on, and a machine or viewer s
     const res = await handleSettings(new Request(`${ORIGIN}/settings`, { headers: { Authorization: authorization } }), WORKOS, on.inbox());
     assert.equal(res.status, 401);
     assert.doesNotMatch(await (await on.page('/', { authorization })).text(), /do-implement/);
+  }
+});
+
+test('a WorkOS user who is not a listed owner gets no session, and is told the id to list', async () => {
+  const { signIn } = signInHarness({ ...config, workos: { ...WORKOS_ON, owners: ['user_other'] } });
+  const { res, session } = await signIn();
+  assert.equal(res.status, 403);
+  assert.equal(session, undefined);
+  assert.match(await res.text(), /user_example/);
+});
+
+test('removing an owner id, or changing the session secret, ends a session already open; the owner password does not', async () => {
+  const { cookie } = await signInHarness().signIn();
+  for (const [workos, status] of [
+    [WORKOS_ON, 200],
+    [{ ...WORKOS_ON, owners: ['user_other'] }, 401],
+    [{ ...WORKOS_ON, sessionSecret: 't'.repeat(32) }, 401],
+  ] as const) {
+    const h = signInHarness({ ...config, adminSecret: 'n'.repeat(32), workos: { ...workos, owners: [...workos.owners] } });
+    assert.equal((await h.settings(cookie)).status, status);
+    assert.equal(/do-implement/.test(await (await h.page('/', { cookie })).text()), status === 200);
+  }
+});
+
+test('WorkOS on with no owner list or no session secret lets nobody in, and says what to run', async () => {
+  const { cookie } = await signInHarness().signIn();
+  for (const missing of [{ owners: [] }, { sessionSecret: undefined }]) {
+    const h = signInHarness({ ...config, workos: { ...WORKOS_ON, ...missing } });
+    assert.equal((await h.settings(cookie)).status, 401);
+    const home = await (await h.page('/', { cookie })).text();
+    assert.match(home, /npm run inbox -- workos/);
+    assert.doesNotMatch(home, /do-implement|auth\/signin/);
+    for (const path of ['/auth/signin', '/auth/callback?code=code-example&state=x']) {
+      const res = await h.page(path);
+      assert.equal(res.status, 403, path);
+      assert.deepEqual(res.headers.getSetCookie(), []);
+    }
+    assert.equal(h.workos.length, 0);
   }
 });
 
@@ -884,6 +926,22 @@ test('the page offers sign-in when WorkOS is on, and asks for the owner password
   const ownerHtml = await owner.text();
   assert.match(ownerHtml, /do-implement/);
   assert.doesNotMatch(ownerHtml, /signout/);
+});
+
+test('while WorkOS is on, the page and its forms refuse the owner password, and nothing asks a browser for it', async () => {
+  const { page } = signInHarness();
+  assert.doesNotMatch(await (await page('/', { authorization: OWNER })).text(), /do-implement/);
+  const { section, saved, modelsForm } = sectionHarness();
+  const form = await modelsForm({ name1: 'Luna', agent1: 'codex', model1: 'gpt-6-luna' });
+  assert.doesNotMatch(await (await section('models', { cfg: WORKOS })).text(), /claude-opus/);
+  await section('models', { method: 'POST', form, cfg: WORKOS });
+  assert.deepEqual(await saved(), SETTINGS);
+  const h = setup();
+  const anonymous = await handleSettings(new Request(`${ORIGIN}/settings`), WORKOS, h.inbox());
+  assert.deepEqual([anonymous.status, anonymous.headers.get('WWW-Authenticate')], [401, null]);
+  const { request } = await worker(h, WORKOS_ENV);
+  const install = await request('GET', '/install', { auth: '' });
+  assert.deepEqual([install.status, install.headers.get('WWW-Authenticate')], [401, null]);
 });
 
 test('the page shows the saved settings with values escaped, and says when none are saved', async () => {
@@ -2335,7 +2393,7 @@ for (const launch of [{ repo: 'owner/repo' }, { repo: 'https://example.com/repo'
 
 
 /** The real Worker over a harness's storage. Only the Cloudflare runtime base class is replaced. */
-async function worker(h: Harness) {
+async function worker(h: Harness, extra: Record<string, string> = {}) {
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === 'cloudflare:workers') return {
@@ -2352,13 +2410,13 @@ async function worker(h: Harness) {
   const names = new Set<string>();
   const env = { LINEAR_ORG_ID: config.orgId, ADMIN_SECRET: config.adminSecret, LINEAR_CLIENT_ID: config.app.clientId,
     LINEAR_CLIENT_SECRET: config.app.clientSecret, LINEAR_WEBHOOK_SECRET: config.app.webhookSecret,
-    MACHINES: JSON.stringify(config.machines), VIEWERS: JSON.stringify(config.viewers),
+    MACHINES: JSON.stringify(config.machines), VIEWERS: JSON.stringify(config.viewers), ...extra,
     MACHINE: { idFromName: (name: string) => { names.add(name); return name; }, get: () => inbox } };
   const inbox = new module.Machine({ storage: { ...h.storage, sql: h.sql, setAlarm: async () => {} } }, env);
   const owner = `Basic ${btoa(`owner:${config.adminSecret}`)}`;
-  const request = (method: string, path: string, { body, auth = `Bearer ${BEARER}` }: { body?: unknown; auth?: string } = {}) =>
+  const request = (method: string, path: string, { body, auth = `Bearer ${BEARER}`, headers = {} }: { body?: unknown; auth?: string; headers?: Record<string, string> } = {}) =>
     module.default.fetch(new Request(`https://cloud-inbox.example/hopper${path}`, { method, redirect: 'manual',
-      headers: { Authorization: auth }, body: body === undefined ? undefined : JSON.stringify(body) }), env) as Promise<Response>;
+      headers: { Authorization: auth, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }), env) as Promise<Response>;
   return { request, owner, names };
 }
 
@@ -2380,6 +2438,56 @@ test('the Worker saves and serves pool settings through the Durable Object to th
   assert.equal((await request('PUT', '/settings', { body: SETTINGS, auth: owner })).status, 204);
   assert.deepEqual(await (await request('GET', '/settings', { auth: owner })).json(), SETTINGS);
   assert.equal((await request('POST', '/jobs/claim?kinds=delegation', { body: {} })).status, 204);
+});
+
+test('every owner route that changes something refuses a foreign Origin, and still answers a setup command, which sends none', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const logged = t.mock.method(console, 'log', () => {});
+  const h = setup();
+  const { request, owner } = await worker(h, WORKOS_ENV);
+  const before = structuredClone(h.data);
+  for (const [method, path, body] of [
+    ['PUT', '/settings', { ...SETTINGS, skill: 'do-other' }], ['POST', '/settings/repo', undefined],
+    ['POST', '/disconnect', undefined], ['POST', '/auth/signout', undefined], ['GET', '/install', undefined],
+  ] as const) {
+    for (const origin of ['https://evil.example', 'http://cloud-inbox.example', 'null']) {
+      const res = await request(method, path, { body, auth: owner, headers: { Origin: origin } });
+      assert.equal(res.status, 403, `${method} ${path} from ${origin}`);
+      assert.deepEqual(res.headers.getSetCookie(), []);
+    }
+  }
+  assert.deepEqual(h.data, before);
+  assert.deepEqual(await (await request('GET', '/settings', { auth: owner })).json(), SETTINGS);
+  assert.ok(logged.mock.calls.every((call) => !String(call.arguments[0]).includes('evil.example')));
+
+  assert.equal((await request('PUT', '/settings', { body: { ...SETTINGS, skill: 'do-other' }, auth: owner })).status, 204);
+  assert.equal((await request('GET', '/install', { auth: owner })).status, 302);
+  // Linear is down here, so a disconnect that got past the check can't confirm the revocation.
+  assert.equal((await request('POST', '/disconnect', { auth: owner })).status, 502);
+  assert.equal((await request('POST', '/auth/signout', { auth: '', headers: { Origin: ORIGIN } })).status, 303);
+});
+
+test('no secret appears in a log line, page, refusal or Runner answer', async (t) => {
+  const seen: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { seen.push(line); });
+  const read = async (res: Response) => { seen.push(await res.text(), JSON.stringify([...res.headers])); };
+  for (const workos of [WORKOS_ON, { ...WORKOS_ON, owners: ['user_other'] }]) {
+    const { page, signIn } = signInHarness({ ...config, workos });
+    const { res, cookie } = await signIn();
+    await read(res);
+    for (const path of ['/', '/auth/signin', '/auth/callback?code=x&state=x']) await read(await page(path, { cookie, authorization: OWNER }));
+  }
+  const { request, owner } = await worker(setup(), WORKOS_ENV);
+  await read(await request('POST', '/disconnect', { auth: owner, headers: { Origin: 'https://evil.example' } }));
+  await read(await request('GET', '/settings', { auth: owner }));
+  await read(await request('POST', '/jobs/claim?kinds=delegation', { body: {} }));
+  await read(await request('GET', '/pool'));
+  const { request: broken } = await worker(setup(), { ...WORKOS_ENV, WORKOS_OWNER_IDS: WORKOS_ON.sessionSecret });
+  await read(await broken('GET', '/'));
+  assert.ok(seen.some((line) => line.includes('not-owner')) && seen.some((line) => line.includes('WORKOS_OWNER_IDS')));
+  for (const secret of [config.adminSecret, config.app.clientSecret, WEBHOOK_SECRET, BEARER, WORKOS_ON.apiKey, WORKOS_ON.sessionSecret]) {
+    assert.ok(!seen.join('\n').includes(secret));
+  }
 });
 
 test('the Worker keeps claim snapshots in the Durable Object and serves the pool to a viewer', async () => {

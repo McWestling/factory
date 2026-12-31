@@ -50,7 +50,8 @@ Also requiring the deployed Inbox and checkpoint: `npm run inbox -- update`
 deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- credentials` corrects the original app's credentials;
 `npm run inbox -- github-token` sets or replaces the [GitHub token](#secrets);
-`npm run inbox -- workos` turns on [WorkOS sign-in](#sign-in-with-workos) for the owner page;
+`npm run inbox -- workos` turns on [WorkOS sign-in](#sign-in-with-workos) for the owner page and sets who its owners are;
+`npm run inbox -- sign-out-all` ends every owner session;
 `npm run inbox -- disconnect` blocks token use and verifies revocation at Linear;
 `npm run inbox -- reconnect` starts browser approval again;
 `npm run inbox -- viewer <name>` issues a read-only [viewer secret](#pool-status);
@@ -85,6 +86,9 @@ only, never secrets or payload bodies.
 - `VIEWERS` (optional): JSON map of viewer name to the SHA-256 hex of its secret.
 - `WORKOS_API_KEY`, `WORKOS_CLIENT_ID` (optional, together): [WorkOS sign-in](#sign-in-with-workos).
   One without the other is a configuration error naming the missing one.
+- `WORKOS_OWNER_IDS` (with WorkOS): JSON array of the WorkOS user ids that are owners.
+- `SESSION_SECRET` (with WorkOS): signs owner sessions, at least 32 characters. Without it or
+  `WORKOS_OWNER_IDS`, WorkOS sign-in lets nobody in.
 
 Invalid configuration returns 503 without deleting jobs or installation state.
 Only Cloud Inbox stores and refreshes Linear access and refresh tokens.
@@ -114,26 +118,49 @@ owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns i
 The owner page at `/hopper/` shows the saved pool settings, with an Edit link on each
 section that has a form (see [Edit settings on the page](#edit-settings-on-the-page)). Without
 WorkOS it asks for the owner password. With WorkOS, it offers a sign-in through
-WorkOS AuthKit, and anyone who finishes that sign-in is an owner: WorkOS decides who,
-so keep self sign-up off and invite each person. Cloud Inbox keeps no list of people.
+WorkOS AuthKit that lets in only the WorkOS user ids you list as owners, and the page
+and its forms refuse the owner password. The setup commands keep using the password.
 
 1. In the WorkOS dashboard, create an environment for Cloud Inbox, separate from any
    product's, and turn on **AuthKit**.
-2. Turn **self sign-up off**, then invite each owner under **Users**.
+2. Turn **self sign-up off**, then invite each owner under **Users**. Copy each owner's
+   user id (`user_…`) from there.
 3. In the application's **Redirects**, add `https://<your-host>/hopper/auth/callback`
    as a redirect URI and `https://<your-host>/hopper/` as the sign-out URI, for each
    host that routes to the Worker (the `workers.dev` address and any custom domain). If
    WorkOS asks for a sign-in endpoint, use `https://<your-host>/hopper/auth/signin`.
 4. Copy the API key (`sk_…`) and Client ID (`client_…`), then run
-   `npm run inbox -- workos` and paste them; it reads both with hidden input and stores
-   them as Worker secrets, never in the checkpoint.
+   `npm run inbox -- workos`. Paste both, which it reads with hidden input, then type the
+   owners' user ids separated by spaces. It stores them as Worker secrets, never in the
+   checkpoint, along with a random `SESSION_SECRET` it makes the first time.
 5. Open `https://<your-host>/hopper/` and sign in.
 
-A sign-in sets an owner session: a cookie signed with a key derived from
-`ADMIN_SECRET`, holding only the WorkOS user id and an expiry 7 days out. It works on
-every owner route, but only while WorkOS is on. Signing out clears it on that browser;
-there is no way to end one person's session elsewhere, so rotate `ADMIN_SECRET` to sign
-everyone out. The `settings` commands keep using the owner password either way.
+A sign-in sets an owner session: a cookie signed with `SESSION_SECRET`, holding only the
+WorkOS user id and an expiry 24 hours out. It works on every owner route, but only while
+WorkOS is on and the id is on the list, which every request checks.
+
+- **Add or remove an owner:** rerun `npm run inbox -- workos`, press Enter to keep the API
+  key and Client ID, and type the whole new list. Removing an id ends that person's sessions.
+- **Sign everyone out:** `npm run inbox -- sign-out-all` replaces `SESSION_SECRET`. The owner
+  password stays the same. Signing out on the page clears only that browser.
+
+### Upgrade an install that already uses WorkOS
+
+Older versions let in anyone who finished the WorkOS sign-in. Go in this order, so there is
+no time when nobody can sign in:
+
+1. Copy each owner's user id from **Users** in the WorkOS dashboard.
+2. With the new code checked out, run `npm run inbox -- workos`, press Enter to keep the API
+   key and Client ID, and type the ids. The running version ignores the new secrets.
+3. Run `npm run inbox -- update`.
+4. Sign in again: the update ends every older session.
+
+### Get back in
+
+If you run `update` first or list the wrong id, the page lets nobody in and
+refuses the password too. Webhooks, Runners and the setup commands keep working. Run
+`npm run inbox -- workos` again with the right ids; it goes through your Cloudflare login, not
+the page. A refused sign-in shows the WorkOS user id it was for, so you can copy it from there.
 
 ## Edit settings on the page
 
@@ -145,7 +172,8 @@ Every save bumps a settings version, and each form carries the version it loaded
 after anyone else's, `settings import` included, is refused as stale until you reload.
 `settings import` sends no version, so it always replaces. Form posts must come from Cloud
 Inbox's own origin (the `Origin` header), since a browser resends the owner password on a
-post from another site.
+post from another site. Every other owner route that changes something refuses a foreign
+`Origin` too, but accepts none at all, since the setup commands send none.
 
 **Who can delegate** names each allowed Linear user id by name and email, read from Linear
 with the app's token each time the page loads, and its form is a checkbox per active
@@ -164,7 +192,9 @@ and a judge from the models whose agent is `claude`, or No judge.
 ## Routes
 
 All routes are under `/hopper`. Owner routes require the Basic password or, with
-[WorkOS](#sign-in-with-workos) on, an owner session; Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
+[WorkOS](#sign-in-with-workos) on, an owner session. With WorkOS on, the page and its forms (`/` and
+`/settings/<section>`) take only the session. Owner routes that change something, and `/install`,
+answer 403 to an `Origin` that isn't Cloud Inbox's own. Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
 accepts a viewer secret.
 
 | Method and path | Purpose |
@@ -172,8 +202,8 @@ accepts a viewer secret.
 | `GET /` | The owner page: the pool settings by section, with Edit links. Otherwise a sign-in link with WorkOS on, or a password prompt. |
 | `GET /settings/<section>` | Owner's form for one section (`models`, `who`, `repo`), carrying the settings version it loaded; 404 for any other; 503 for `who` when Linear can't list the workspace's users. |
 | `POST /settings/<section>` | Owner saves that section's form into the current settings. 403 unless `Origin` is Cloud Inbox's own; 400 with the form and the validator's message; 409 when the settings changed since the form loaded; 503 for `who`, changing nothing, when Linear can't list the users; 303 to `/` when saved. |
-| `GET /auth/signin` | With WorkOS on, starts AuthKit sign-in with a signed state that lasts 10 minutes. |
-| `GET /auth/callback` | Checks the state, exchanges the code with WorkOS and sets the owner session. |
+| `GET /auth/signin` | With WorkOS on, starts AuthKit sign-in with a signed state that lasts 10 minutes; 403 while no owner is listed. |
+| `GET /auth/callback` | Checks the state, exchanges the code with WorkOS and sets the owner session; 403 for a user who isn't a listed owner. |
 | `POST /auth/signout` | Clears the owner session and returns to the page. |
 | `GET /install` | Owner starts Linear OAuth with PKCE and single-use state. |
 | `GET /callback` | Validates state, workspace and exact scopes; stores tokens. |

@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
 import type { FailureReason, JobKind, Outcome, UpdateType } from '../contract.ts';
 import type { LaunchEvidence } from '../job.ts';
 import type { PoolSettings } from '../settings.ts';
-import { AppAuth, isOwner, readConfig, type InstallResult } from './auth.ts';
+import { AppAuth, isOwner, passwordPrompt, readConfig, type InstallResult } from './auth.ts';
 import { handlePage, handleSectionPage } from './page.ts';
 import { JobQueue, type AgentEvent, type DelegatedEvent, type MergeEvent, type Snapshot } from './queue.ts';
 import { BASE_PATH, handleRunner, handleSettings, handleWebhook, log, text, underBasePath, type Inbox } from './routes.ts';
@@ -26,6 +26,10 @@ interface Env {
   /** Optional, together: WorkOS AuthKit sign-in for the owner page. */
   WORKOS_API_KEY?: string;
   WORKOS_CLIENT_ID?: string;
+  /** JSON array of the WorkOS user ids that are owners. Without it WorkOS sign-in lets nobody in. */
+  WORKOS_OWNER_IDS?: string;
+  /** Signs owner sessions. Without it WorkOS sign-in lets nobody in. */
+  SESSION_SECRET?: string;
 }
 
 /**
@@ -74,6 +78,14 @@ export default {
     };
     if (url.pathname === '/webhook' && request.method === 'POST') return handleWebhook(request, config, inbox);
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
+
+    // Only owner routes follow. A browser resends a saved owner password on a request from another
+    // site, so refuse a foreign `Origin` on each that changes something; setup commands send none.
+    const origin = request.headers.get('Origin');
+    if (origin !== null && origin !== url.origin && (request.method !== 'GET' || route === 'install')) {
+      log({ event: 'owner', outcome: 'foreign-origin' });
+      return text(403, 'Forbidden');
+    }
     if (route === 'settings') return rest.length ? handleSectionPage(request, config, inbox) : handleSettings(request, config, inbox);
     if (url.pathname === '/' || route === 'auth') return handlePage(request, config, inbox);
 
@@ -98,7 +110,7 @@ export default {
       const location = await stub.startInstall(redirectUri, await isOwner(request, config));
       if (!location) {
         log({ event: 'install', outcome: 'unauthorized' });
-        return text(401, 'Installation requires the admin secret.', { 'WWW-Authenticate': 'Basic realm="cloud-inbox"' });
+        return text(401, 'Installation requires the admin secret.', passwordPrompt(config));
       }
       return Response.redirect(location, 302);
     }

@@ -4,7 +4,7 @@
 import { CONTRACT_VERSION, JOB_KINDS, REFUSAL_STATUS, type FailureReason, type JobKind, type Refusal, type RefusalBody, type UpdateType } from '../contract.ts';
 import { isLaunchEvidence } from '../job.ts';
 import { parseSettings } from '../settings.ts';
-import { hex, isOwner, sha256, timingSafeEqual, type Config } from './auth.ts';
+import { hex, isOwner, passwordPrompt, sha256, timingSafeEqual, type Config } from './auth.ts';
 import { MAX_UPDATE_CHARS, type AgentEvent, type DelegatedEvent, type JobQueue, type MergeEvent, type Snapshot } from './queue.ts';
 
 const TIMESTAMP_WINDOW_MS = 60_000;
@@ -357,7 +357,7 @@ async function answerRunner(request: Request, config: Config, inbox: Inbox): Pro
 export async function handleSettings(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'saveSettings'>, now = Date.now()) {
   if (!await isOwner(request, config, now)) {
     log({ event: 'settings', outcome: 'unauthorized' });
-    return text(401, 'Owner authentication required.', { 'WWW-Authenticate': 'Basic' });
+    return text(401, 'Owner authentication required.', passwordPrompt(config));
   }
   if (request.method === 'GET') {
     const settings = await inbox.settings();

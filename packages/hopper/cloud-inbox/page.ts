@@ -1,6 +1,6 @@
-// Cloud Inbox's owner page at /hopper/, its section forms, and its optional WorkOS AuthKit sign-in. Anyone
-// who finishes an AuthKit sign-in is an owner: WorkOS decides who, with self sign-up off.
-// Without WorkOS the page asks for the owner password. Uses only fetch and WebCrypto.
+// Cloud Inbox's owner page at /hopper/, its section forms, and its optional WorkOS AuthKit sign-in, which lets in
+// only the WorkOS user ids listed as owners. Without WorkOS the page asks for the owner password.
+// Uses only fetch and WebCrypto.
 
 import { LEVELS } from '../parse-issue.ts';
 import { parseSettings, SettingsError, type PoolSettings } from '../settings.ts';
@@ -12,7 +12,8 @@ const AUTHORIZE_URL = 'https://api.workos.com/user_management/authorize';
 const AUTHENTICATE_URL = 'https://api.workos.com/user_management/authenticate';
 const STATE_COOKIE = '__Secure-inbox_state';
 const STATE_TTL_S = 10 * 60;
-const SESSION_TTL_S = 7 * 86_400;
+const SESSION_TTL_S = 86_400;
+const NO_OWNERS = 'Sign-in is off until an owner is listed.';
 
 // Lax, so it comes back on the redirect from WorkOS; it binds the state to this browser.
 const stateCookie = (value: string, maxAge: number) =>
@@ -56,7 +57,7 @@ export async function handlePage(
     return page(request, config, inbox, now);
   }
   if (!config.workos) return text(404, 'Not found');
-  const { apiKey, clientId } = config.workos;
+  const { apiKey, clientId, owners, sessionSecret } = config.workos;
 
   if (url.pathname === '/auth/signout') {
     if (request.method !== 'POST') return text(405, 'Method not allowed', { Allow: 'POST' });
@@ -65,8 +66,13 @@ export async function handlePage(
   if (url.pathname !== '/auth/signin' && url.pathname !== '/auth/callback') return text(404, 'Not found');
   if (request.method !== 'GET') return text(405, 'Method not allowed', { Allow: 'GET' });
 
+  if (!sessionSecret || !owners.length) {
+    log({ event: 'signin', outcome: 'no-owners' });
+    return text(403, `${NO_OWNERS} Run npm run inbox -- workos.`);
+  }
+
   if (url.pathname === '/auth/signin') {
-    const state = await signToken(config.adminSecret, {
+    const state = await signToken(sessionSecret, {
       kind: 'state', sub: hex(crypto.getRandomValues(new Uint8Array(16))), exp: now + STATE_TTL_S * 1000 });
     const authorize = new URL(AUTHORIZE_URL);
     authorize.search = new URLSearchParams({ client_id: clientId, redirect_uri: `${url.origin}${BASE_PATH}/auth/callback`,
@@ -77,7 +83,7 @@ export async function handlePage(
   const state = url.searchParams.get('state') ?? '';
   const code = url.searchParams.get('code');
   if (!state || !timingSafeEqual(state, cookie(request, STATE_COOKIE) ?? '') ||
-    !await readToken(config.adminSecret, state, 'state', now)) return failed('state');
+    !await readToken(sessionSecret, state, 'state', now)) return failed('state');
   if (!code) return failed('denied');
   let userId: unknown;
   try {
@@ -89,7 +95,12 @@ export async function handlePage(
   } catch { /* A parse or network error could quote the body; the reason is enough. */ }
   if (typeof userId !== 'string' || !userId) return failed('exchange');
 
-  const session = await signToken(config.adminSecret, { kind: 'session', sub: userId, exp: now + SESSION_TTL_S * 1000 });
+  if (!owners.includes(userId)) {
+    log({ event: 'signin', outcome: 'not-owner' });
+    return text(403, `Sign-in refused: WorkOS user ${userId} isn't an owner. To add it, run npm run inbox -- workos.`, { 'Set-Cookie': stateCookie('', 0) });
+  }
+
+  const session = await signToken(sessionSecret, { kind: 'session', sub: userId, exp: now + SESSION_TTL_S * 1000 });
   log({ event: 'signin', outcome: 'signed-in' });
   // A page, not a redirect: a SameSite=Strict cookie isn't sent on a redirect that continues
   // WorkOS's cross-site navigation, so the refresh starts a same-site one.
@@ -98,11 +109,15 @@ export async function handlePage(
     `<meta http-equiv="refresh" content="0;url=${BASE_PATH}/">`);
 }
 
-/** Lets the owner through, or answers with how to sign in. */
+/** Lets the owner through, or answers with how to sign in. While WorkOS is on, the owner password doesn't open a page. */
 async function gate(request: Request, config: Config, now: number): Promise<Response | { signedIn: boolean }> {
-  const signedIn = Boolean(await ownerSession(request, config, now));
-  if (signedIn || isAdmin(request, config.adminSecret)) return { signedIn };
-  if (config.workos) return html(200, `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the pool settings.</p>`);
+  if (config.workos) {
+    if (await ownerSession(request, config, now)) return { signedIn: true };
+    return html(200, config.workos.sessionSecret && config.workos.owners.length
+      ? `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the pool settings.</p>`
+      : `<p>${NO_OWNERS} Run <code>npm run inbox -- workos</code>.</p>`);
+  }
+  if (isAdmin(request, config.adminSecret)) return { signedIn: false };
   return html(401, '<p>Enter the owner password to see the pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
 }
 

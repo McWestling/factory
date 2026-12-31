@@ -183,20 +183,45 @@ export async function githubToken(file: string, io: SetupIO): Promise<void> {
 }
 
 /**
- * Stores the WorkOS API key and Client ID as Worker secrets in one upload, so Cloud Inbox
- * never sees one without the other. Neither goes in the checkpoint.
+ * Stores the WorkOS API key, Client ID and owner ids as Worker secrets in one upload, so Cloud
+ * Inbox never sees one without the others, plus a session secret the first time. None goes in the
+ * checkpoint. On a rerun, Enter keeps a saved value, and keeping the session secret keeps sessions.
  */
 export async function workos(file: string, io: SetupIO): Promise<void> {
   const state = await load(file);
   validate(state);
   if (!state.uploaded) throw new Error('Run setup first.');
-  const apiKey = (await io.ask('workosApiKey', 'WorkOS API key (sk_…)', true)).trim();
-  const clientId = (await io.ask('workosClientId', 'WorkOS Client ID (client_…)', true)).trim();
-  if (!apiKey.startsWith('sk_')) throw new Error('That is not a WorkOS API key; it starts with sk_. Rerun workos.');
-  if (!clientId.startsWith('client_')) throw new Error('That is not a WorkOS Client ID; it starts with client_. Rerun workos.');
   const flags = await wranglerConfig(file, state);
-  await io.command(['secret', 'bulk', ...flags], JSON.stringify({ WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: clientId }));
+  const saved = new Set((JSON.parse(await io.command(['secret', 'list', ...flags])) as { name: string }[]).map(({ name }) => name));
+  const ask = async (secret: string, key: string, label: string, hidden: boolean) =>
+    (await io.ask(key, `${label}${saved.has(secret) ? '; Enter keeps the saved value' : ''}`, hidden)).trim();
+  const apiKey = await ask('WORKOS_API_KEY', 'workosApiKey', 'WorkOS API key (sk_…)', true);
+  const clientId = await ask('WORKOS_CLIENT_ID', 'workosClientId', 'WorkOS Client ID (client_…)', true);
+  const ownerIds = [...new Set((await ask('WORKOS_OWNER_IDS', 'workosOwnerIds', 'WorkOS user id of every owner (user_…), separated by spaces', false))
+    .split(/[\s,]+/).filter(Boolean))];
+  const kept = (value: string, secret: string) => !value && saved.has(secret);
+  if (!kept(apiKey, 'WORKOS_API_KEY') && !apiKey.startsWith('sk_')) throw new Error('That is not a WorkOS API key; it starts with sk_. Rerun workos.');
+  if (!kept(clientId, 'WORKOS_CLIENT_ID') && !clientId.startsWith('client_')) throw new Error('That is not a WorkOS Client ID; it starts with client_. Rerun workos.');
+  if (!kept(ownerIds.join(), 'WORKOS_OWNER_IDS') && !(ownerIds.length && ownerIds.every((id) => /^user_[A-Za-z0-9]+$/.test(id)))) {
+    throw new Error('List at least one WorkOS user id; each starts with user_. Rerun workos.');
+  }
+  const changed = {
+    ...(apiKey && { WORKOS_API_KEY: apiKey }), ...(clientId && { WORKOS_CLIENT_ID: clientId }),
+    ...(ownerIds.length && { WORKOS_OWNER_IDS: JSON.stringify(ownerIds) }),
+    ...(!saved.has('SESSION_SECRET') && { SESSION_SECRET: random() }),
+  };
+  if (!Object.keys(changed).length) return io.say('Nothing changed.');
+  await io.command(['secret', 'bulk', ...flags], JSON.stringify(changed));
   io.say(`Stored. Sign in at ${state.origin}/hopper/ once WorkOS lists ${state.origin}/hopper/auth/callback as a redirect URI.`);
+}
+
+/** Replaces the session secret, which ends every owner session. The owner password stays the same. */
+export async function signOutAll(file: string, io: SetupIO): Promise<void> {
+  const state = await load(file);
+  validate(state);
+  if (!state.uploaded) throw new Error('Run setup first.');
+  await io.command(['secret', 'put', 'SESSION_SECRET', ...await wranglerConfig(file, state)], random());
+  io.say('Signed everyone out of the owner page. Owners can sign in again.');
 }
 
 /**
@@ -278,11 +303,11 @@ async function main() {
     });
     return;
   }
-  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'workos' || action === 'viewer') {
+  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'workos' || action === 'sign-out-all' || action === 'viewer') {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
     try {
       const run = action === 'viewer' ? (f: string, io: SetupIO) => viewer(f, process.argv[3] ?? '', io)
-        : { setup, credentials, 'github-token': githubToken, workos }[action];
+        : { setup, credentials, 'github-token': githubToken, workos, 'sign-out-all': signOutAll }[action];
       await run(file, { command, open, say: console.log, async ask(_key, label, secret) {
         if (!secret) return rl.question(`${label}: `);
         // Disable terminal echo while reading credentials; never put them in argv or logs.
@@ -300,7 +325,7 @@ async function main() {
     return;
   }
   if (action === 'settings') return poolSettings(file, process.argv.slice(3), console.log);
-  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, workos, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
+  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, workos, sign-out-all, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');

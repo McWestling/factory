@@ -200,9 +200,16 @@ test('readConfig rejects the old per-machine app shape, naming the new one', () 
 test('readConfig turns WorkOS on only with both its secrets, naming the missing one', () => {
   assert.equal('workos' in (readConfig(env) as object), false);
   assert.deepEqual((readConfig({ ...env, WORKOS_API_KEY: 'sk_example', WORKOS_CLIENT_ID: 'client_example' }) as { workos: unknown }).workos,
-    { apiKey: 'sk_example', clientId: 'client_example' });
+    { apiKey: 'sk_example', clientId: 'client_example', owners: [] });
   assert.equal(readConfig({ ...env, WORKOS_API_KEY: 'sk_example' }), 'WORKOS_CLIENT_ID is missing');
   assert.equal(readConfig({ ...env, WORKOS_CLIENT_ID: 'client_example', WORKOS_API_KEY: '' }), 'WORKOS_API_KEY is missing');
+});
+
+test('readConfig reads the owner ids and session secret WorkOS sign-in needs', () => {
+  const on = { ...env, WORKOS_API_KEY: 'sk_example', WORKOS_CLIENT_ID: 'client_example' };
+  assert.deepEqual((readConfig({ ...on, WORKOS_OWNER_IDS: '["user_example"]', SESSION_SECRET: secret }) as { workos: unknown }).workos,
+    { apiKey: 'sk_example', clientId: 'client_example', owners: ['user_example'], sessionSecret: secret });
+  assert.equal('workos' in (readConfig({ ...env, WORKOS_OWNER_IDS: '["user_example"]', SESSION_SECRET: secret }) as object), false);
 });
 
 for (const [label, bad] of Object.entries({
@@ -217,6 +224,10 @@ for (const [label, bad] of Object.entries({
   'a machines array': { ...env, MACHINES: JSON.stringify([secret]) },
   'unparseable viewers': { ...env, VIEWERS: secret },
   'a viewer secret instead of its hash': { ...env, VIEWERS: JSON.stringify({ v: secret }) },
+  'a short session secret': { ...env, SESSION_SECRET: 'short' },
+  'unparseable owner ids': { ...env, WORKOS_OWNER_IDS: secret },
+  'an owner id outside a list': { ...env, WORKOS_OWNER_IDS: JSON.stringify(secret) },
+  'an empty owner id': { ...env, WORKOS_OWNER_IDS: JSON.stringify([secret, '']) },
   'a bad viewer name': { ...env, VIEWERS: JSON.stringify({ 'Bad/Name': 'ab'.repeat(32) }) },
 })) {
   test(`readConfig fails closed on ${label}, without echoing values`, () => {

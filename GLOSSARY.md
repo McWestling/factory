@@ -57,7 +57,7 @@ The computer that runs jobs, named by its key in Cloud Inbox's `MACHINES` secret
 _Avoid_: host
 
 **Owner session**:
-The signed cookie Cloud Inbox sets when someone finishes the optional WorkOS sign-in. It opens the owner page and every owner route for 7 days, like the owner password (`ADMIN_SECRET`), which stays the only owner sign-in without WorkOS. Rotating `ADMIN_SECRET` ends every owner session.
+The signed cookie Cloud Inbox sets when a listed owner finishes the optional WorkOS sign-in. It opens the owner page and every owner route for 24 hours. While WorkOS is on, the page takes only an owner session, and the owner password (`ADMIN_SECRET`) works only for the setup commands; without WorkOS, the password is the only owner sign-in. Taking someone off the owner list ends their sessions, and rotating `SESSION_SECRET` ends everyone's.
 _Avoid_: login, admin session
 
 **Pool settings**:
