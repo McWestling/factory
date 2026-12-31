@@ -140,7 +140,9 @@ WorkOS user id and an expiry 24 hours out. It works on every owner route, but on
 WorkOS is on and the id is on the list, which every request checks.
 
 - **Add or remove an owner:** rerun `npm run inbox -- workos`, press Enter to keep the API
-  key and Client ID, and type the whole new list. Removing an id ends that person's sessions.
+  key and Client ID, and type the whole new list. Removing an id ends that person's
+  sessions while it is off the list. If you add it back within 24 hours, run `sign-out-all` first,
+  or a cookie from before works again.
 - **Sign everyone out:** `npm run inbox -- sign-out-all` replaces `SESSION_SECRET`. The owner
   password stays the same. Signing out on the page clears only that browser.
 
@@ -172,8 +174,8 @@ Every save bumps a settings version, and each form carries the version it loaded
 after anyone else's, `settings import` included, is refused as stale until you reload.
 `settings import` sends no version, so it always replaces. Form posts must come from Cloud
 Inbox's own origin (the `Origin` header), since a browser resends the owner password on a
-post from another site. Every other owner route that changes something refuses a foreign
-`Origin` too, but accepts none at all, since the setup commands send none.
+post from another site. Every other owner route, sign-in and both callbacks included, refuses
+a foreign `Origin` too, but accepts none at all, since the setup commands and redirects send none.
 
 **Who can delegate** names each allowed Linear user id by name and email, read from Linear
 with the app's token each time the page loads, and its form is a checkbox per active
@@ -193,7 +195,7 @@ and a judge from the models whose agent is `claude`, or No judge.
 
 All routes are under `/hopper`. Owner routes require the Basic password or, with
 [WorkOS](#sign-in-with-workos) on, an owner session. With WorkOS on, the page and its forms (`/` and
-`/settings/<section>`) take only the session. Owner routes that change something, and `/install`,
+`/settings/<section>`) take only the session. Owner routes, sign-in and both callbacks
 answer 403 to an `Origin` that isn't Cloud Inbox's own. Runner routes require `Authorization: Bearer <machine secret>`; `GET /pool` also
 accepts a viewer secret.
 

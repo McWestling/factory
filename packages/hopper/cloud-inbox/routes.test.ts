@@ -2467,6 +2467,42 @@ test('every owner route that changes something refuses a foreign Origin, and sti
   assert.equal((await request('POST', '/auth/signout', { auth: '', headers: { Origin: ORIGIN } })).status, 303);
 });
 
+test('sign-in and both callbacks refuse a foreign Origin before any side effect, and still answer a redirect, which sends none', async (t) => {
+  let calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    calls.push(url);
+    return url.startsWith('https://api.workos.com/') ? Response.json({ user: { id: WORKOS_ON.owners[0] } }) : new Response(null, { status: 503 });
+  });
+  t.mock.method(console, 'log', () => {});
+  const h = setup();
+  const { request, owner } = await worker(h, WORKOS_ENV);
+  const stateOf = (res: Response) => new URL(res.headers.get('Location')!).searchParams.get('state')!;
+  const linear = `/callback?code=code-example&state=${stateOf(await request('GET', '/install', { auth: owner }))}`;
+  const start = await request('GET', '/auth/signin');
+  const workos = `/auth/callback?code=code-example&state=${stateOf(start)}`;
+  const Cookie = start.headers.getSetCookie()[0]!.split(';')[0]!;
+  const before = structuredClone(h.data);
+  calls = [];
+  for (const path of ['/auth/signin', workos, linear]) {
+    for (const origin of ['https://evil.example', 'null']) {
+      const res = await request('GET', path, { headers: { Origin: origin, Cookie } });
+      assert.equal(res.status, 403, `${path} from ${origin}`);
+      assert.deepEqual(res.headers.getSetCookie(), []);
+    }
+  }
+  assert.deepEqual(h.data, before);
+  assert.equal(calls.length, 0);
+
+  const signedIn = await request('GET', workos, { headers: { Cookie } });
+  assert.equal(signedIn.status, 200);
+  assert.ok(signedIn.headers.getSetCookie().some((c) => c.startsWith('__Secure-owner_session=')));
+  // Linear is down here, so a callback that got past the check fails at the token exchange.
+  calls = [];
+  assert.equal((await request('GET', linear)).status, 400);
+  assert.ok(calls.some((url) => url.startsWith('https://api.linear.app/')));
+});
+
 test('no secret appears in a log line, page, refusal or Runner answer', async (t) => {
   const seen: string[] = [];
   t.mock.method(console, 'log', (line: string) => { seen.push(line); });

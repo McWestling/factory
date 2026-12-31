@@ -80,9 +80,10 @@ export default {
     if (route === 'jobs' || route === 'pool' || route === 'issues') return handleRunner(request, config, inbox);
 
     // Only owner routes follow. A browser resends a saved owner password on a request from another
-    // site, so refuse a foreign `Origin` on each that changes something; setup commands send none.
+    // site, so refuse a foreign `Origin` on all of them. Some GETs change something too (`/install`, the
+    // sign-in and both callbacks). Setup commands and a redirect back from Linear or WorkOS send none.
     const origin = request.headers.get('Origin');
-    if (origin !== null && origin !== url.origin && (request.method !== 'GET' || route === 'install')) {
+    if (origin !== null && origin !== url.origin) {
       log({ event: 'owner', outcome: 'foreign-origin' });
       return text(403, 'Forbidden');
     }
