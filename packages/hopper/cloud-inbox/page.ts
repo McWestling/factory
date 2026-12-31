@@ -2,9 +2,10 @@
 // only the WorkOS user ids listed as owners. Without WorkOS the page asks for the owner password.
 // Uses only fetch and WebCrypto.
 
+import { PULL_REQUEST, type JobKind } from '../contract.ts';
 import { LEVELS } from '../parse-issue.ts';
 import { parseSettings, SettingsError, type PoolSettings } from '../settings.ts';
-import type { LinearUser } from './queue.ts';
+import type { IssueSummary, LinearUser, Overview, OverviewPullRequest } from './queue.ts';
 import { cookie, hex, isAdmin, ownerSession, readToken, SESSION_COOKIE, signToken, timingSafeEqual, type Config } from './auth.ts';
 import { BASE_PATH, log, MAX_SETTINGS_BYTES, readBounded, text, type Inbox } from './routes.ts';
 
@@ -46,7 +47,7 @@ const failed = (reason: 'state' | 'denied' | 'exchange') => {
 
 /** Handles `/` and `/auth/*` under the base path: the owner page and the WorkOS sign-in. */
 export async function handlePage(
-  request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users'>,
+  request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users' | 'overview'>,
   // Bounded, so a slow WorkOS can't hold the request open.
   fetchFn: typeof fetch = (input, init) => fetch(input, { signal: AbortSignal.timeout(10_000), ...init }),
   now = Date.now(),
@@ -114,21 +115,153 @@ async function gate(request: Request, config: Config, now: number): Promise<Resp
   if (config.workos) {
     if (await ownerSession(request, config, now)) return { signedIn: true };
     return html(200, config.workos.sessionSecret && config.workos.owners.length
-      ? `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the pool settings.</p>`
+      ? `<p><a href="${BASE_PATH}/auth/signin">Sign in</a> to see the queue and pool settings.</p>`
       : `<p>${NO_OWNERS} Run <code>npm run inbox -- workos</code>.</p>`);
   }
   if (isAdmin(request, config.adminSecret)) return { signedIn: false };
-  return html(401, '<p>Enter the owner password to see the pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
+  return html(401, '<p>Enter the owner password to see the queue and pool settings.</p>', [['WWW-Authenticate', 'Basic realm="cloud-inbox"']]);
 }
 
-async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users'>, now: number): Promise<Response> {
+/** A PR reading older than this shows its age on the owner page (matches the offline window). */
+const STALE_READING_MS = 5 * 60_000;
+
+const KIND_LABELS: Record<JobKind, string> = {
+  delegation: 'Delegation',
+  refinement: 'Refinement',
+  review: 'Review',
+  fix: 'Fix',
+  closeout: 'Closeout',
+};
+
+const formatAge = (ageMs: number) => {
+  const minutes = Math.floor(ageMs / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+};
+
+const issueLink = (issueId: string, issues?: Record<string, IssueSummary>) => {
+  const issue = issues?.[issueId];
+  if (!issue) return `<code>${escape(issueId)}</code>`;
+  const label = /^https:\/\//.test(issue.url)
+    ? `<a href="${escape(issue.url)}">${escape(issue.identifier)}</a>`
+    : escape(issue.identifier);
+  return issue.title && issue.title !== issue.identifier ? `${label}: ${escape(issue.title)}` : label;
+};
+
+const prLink = (url?: string) => {
+  if (!url || !PULL_REQUEST.test(url)) return '';
+  const [, owner, repo, , number] = new URL(url).pathname.split('/');
+  return `<a href="${escape(url)}">${escape(`${owner}/${repo}#${number}`)}</a>`;
+};
+
+const isReadyToMerge = (reading: NonNullable<OverviewPullRequest['reading']>) =>
+  !reading.draft || (reading.autopilot?.state === 'success' && reading.autopilot.description === 'ready to merge');
+
+const readingAge = (reading: NonNullable<OverviewPullRequest['reading']>) =>
+  reading.ageMs >= STALE_READING_MS ? ` (reading ${formatAge(reading.ageMs)} old)` : '';
+
+function needsYouStep(reading: NonNullable<OverviewPullRequest['reading']>): string {
+  const ready = isReadyToMerge(reading);
+  const base = ready && reading.needsYou
+    ? 'Ready for you to merge; PR has Needs you items'
+    : ready
+      ? 'Ready for you to merge'
+      : 'Needs your decision on the PR';
+  return `${base}${readingAge(reading)}`;
+}
+
+function waitingStep(reading?: OverviewPullRequest['reading']): string {
+  if (!reading) return 'No PR reading yet';
+  const { autopilot, verifier, reviewed, reviewState } = reading;
+  let base: string;
+  if (autopilot?.state === 'failure') {
+    const detail = autopilot.description?.startsWith('needs fix: ') ? autopilot.description.slice('needs fix: '.length) : '';
+    base = detail ? `Waiting for a fix (${detail})` : 'Waiting for a fix';
+  } else if (verifier === 'failure') {
+    base = 'Waiting for a fix (checks failed)';
+  } else if (reviewState === 'failure' || reviewState === 'error') {
+    base = 'Waiting for a fix (review failed)';
+  } else if (verifier === 'pending' || verifier === 'none') {
+    base = 'Waiting for checks';
+  } else if (!reviewed || reviewState === 'pending') {
+    base = 'Waiting for review';
+  } else if (autopilot?.state === 'pending' && autopilot.description?.includes('review')) {
+    base = 'Waiting for review';
+  } else if (autopilot?.state === 'pending' && autopilot.description?.startsWith('waiting on: ')) {
+    base = `Waiting for checks (${autopilot.description.slice('waiting on: '.length)})`;
+  } else {
+    base = 'Waiting for checks';
+  }
+  return `${base}${readingAge(reading)}`;
+}
+
+function renderRow(issue: string, pr: string, detail: string): string {
+  return `<li>${issue}${pr ? ` · ${pr}` : ''} — ${escape(detail)}</li>`;
+}
+
+function renderOverview(overview: Overview): string {
+  const seenIssues = new Set<string>();
+  const seenPrs = new Set<string>();
+  const take = (issueId: string, pr?: string) => {
+    if (seenIssues.has(issueId) || (pr && seenPrs.has(pr))) return false;
+    seenIssues.add(issueId);
+    if (pr) seenPrs.add(pr);
+    return true;
+  };
+
+  const needsYou: string[] = [];
+  for (const pr of overview.openPullRequests) {
+    if (!pr.reading || (!isReadyToMerge(pr.reading) && !pr.reading.needsYou)) continue;
+    if (!take(pr.issueId, pr.url)) continue;
+    needsYou.push(renderRow(issueLink(pr.issueId, overview.issues), prLink(pr.url), needsYouStep(pr.reading)));
+  }
+
+  const running: string[] = [];
+  for (const job of overview.claimed) {
+    if (!take(job.issueId, job.pullRequest)) continue;
+    const kind = KIND_LABELS[job.kind];
+    running.push(renderRow(issueLink(job.issueId, overview.issues), prLink(job.pullRequest),
+      `${kind} · Running on ${job.machine}`));
+  }
+
+  const upNext: string[] = [];
+  for (const job of overview.queued) {
+    if (!take(job.issueId, job.pullRequest)) continue;
+    const kind = KIND_LABELS[job.kind];
+    const next = job.held
+      ? `Held: ${job.held}`
+      : job.machine ? `Waiting for ${job.machine} to claim` : 'Waiting for a machine to claim';
+    upNext.push(renderRow(issueLink(job.issueId, overview.issues), prLink(job.pullRequest), `${kind} · ${next}`));
+  }
+
+  const waiting: string[] = [];
+  for (const pr of overview.openPullRequests) {
+    if (!take(pr.issueId, pr.url)) continue;
+    waiting.push(renderRow(issueLink(pr.issueId, overview.issues), prLink(pr.url), waitingStep(pr.reading)));
+  }
+
+  const notice = overview.issues === undefined && (needsYou.length || running.length || upNext.length || waiting.length)
+    ? `<p role="alert">Couldn't load issue details from Linear.</p>\n` : '';
+  const groups = [
+    ['needs-you', 'Needs you', 'Nothing needs you right now.', needsYou],
+    ['running', 'Running', 'Nothing running right now.', running],
+    ['up-next', 'Up next', 'Nothing queued right now.', upNext],
+    ['waiting', 'Waiting', 'Nothing waiting right now.', waiting],
+  ] as const;
+  return `${notice}${groups.map(([id, title, empty, items]) =>
+    `<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>\n${items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${empty}</p>`}\n</section>`).join('\n')}`;
+}
+
+async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users' | 'overview'>, now: number): Promise<Response> {
   const allowed = await gate(request, config, now);
   if (allowed instanceof Response) return allowed;
-  const settings = await inbox.settings();
+  const [settings, overview] = await Promise.all([inbox.settings(), inbox.overview()]);
   const users = settings ? await inbox.users() : undefined;
   const saved = new URL(request.url).searchParams.has('saved');
-  return html(200, `<h2>Pool settings</h2>
-${saved ? '<p role="status"><strong>Saved. Runners use these settings from their next claim.</strong></p>' : ''}
+  return html(200, `${saved ? '<p role="status"><strong>Saved. Runners use these settings from their next claim.</strong></p>\n' : ''}${renderOverview(overview)}
+<h2>Pool settings</h2>
 ${settings ? Object.entries(SECTIONS).map(([id, { title, keys, edit, needsUsers, summary }]) => `<h3>${title}${edit && (users || !needsUsers)
     ? ` <a href="${BASE_PATH}/settings/${id}">Edit</a>` : ''}</h3>
 ${summary ? summary(settings, users)
