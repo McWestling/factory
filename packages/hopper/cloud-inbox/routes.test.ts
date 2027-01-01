@@ -3253,8 +3253,8 @@ test('a post from another origin or none, or without the owner, changes nothing'
 test('values with HTML characters are escaped on every form, and only editable sections have one', async () => {
   const { section, inbox } = sectionHarness();
   const evil = '"><script>x</script>';
-  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: [evil], skill: evil, refineRepo: evil, models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
-  for (const id of ['fable', 'models', 'who', 'repo']) {
+  await inbox().saveSettings({ ...SETTINGS, allowedCreatorIds: [evil], skill: evil, refineRepo: evil, autopilotRepos: [evil], models: { [evil]: { agent: evil, model: evil, effort: evil } } } as PoolSettings);
+  for (const id of ['fable', 'models', 'who', 'repo', 'autopilot']) {
     const html = await (await section(id)).text();
     assert.doesNotMatch(html, /<script/, id);
     assert.match(html, /value="&quot;&gt;&lt;script&gt;x&lt;\/script&gt;"/, id);
@@ -3268,7 +3268,7 @@ test('values with HTML characters are escaped on every form, and only editable s
   assert.doesNotMatch(await posted.text(), /<script/);
   for (const id of ['nope', 'models/extra', 'toString']) assert.equal((await section(id)).status, 404, id);
   const summary = await (await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config, inbox())).text();
-  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['kinds', 'levels', 'fable', 'models', 'who', 'repo']);
+  assert.deepEqual([...summary.matchAll(/href="\/hopper\/settings\/(\w+)">Edit/g)].map((m) => m[1]), ['kinds', 'levels', 'fable', 'models', 'who', 'repo', 'autopilot']);
 });
 
 test('unchecking Closeouts saves closeouts: false and the summary shows it Off, noting Refinement waits without a planning repo', async () => {

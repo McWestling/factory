@@ -28,8 +28,10 @@ export type PoolSettings = {
   fixes?: boolean;
   /** The model name a review job's reviewer runs on, unless the Fable check said yes for the PR's launch. Required while `reviews` is on. */
   reviewer?: string;
+  /** The repos (`owner/name`) whose open PRs Cloud Inbox runs Autopilot on. Missing or empty means off. */
+  autopilotRepos?: readonly string[];
 };
-export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck', 'closeouts', 'refinement', 'reviews', 'fixes', 'reviewer'] as const;
+export const SETTING_KEYS = ['allowedCreatorIds', 'models', 'levels', 'skill', 'refineRepo', 'fableCheck', 'closeouts', 'refinement', 'reviews', 'fixes', 'reviewer', 'autopilotRepos'] as const;
 
 // Flag-like or shell-like values never reach argv, even though there's no shell.
 const ARG = /^[\w.:]+[\w.:-]*$/;
@@ -53,7 +55,7 @@ export function parseSettings(raw: unknown): PoolSettings {
   const fail = (key: string, expected: string): never => {
     throw new SettingsError(`setting \`${key}\` must be ${expected}`, key);
   };
-  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck, closeouts, refinement, reviews, fixes, reviewer } = raw;
+  const { allowedCreatorIds, models, levels, skill = 'do-implement', refineRepo, fableCheck, closeouts, refinement, reviews, fixes, reviewer, autopilotRepos } = raw;
   if (!Array.isArray(allowedCreatorIds) || !allowedCreatorIds.length || !allowedCreatorIds.every(isText)) {
     fail('allowedCreatorIds', 'a nonempty list of Linear user ids');
   }
@@ -91,6 +93,11 @@ export function parseSettings(raw: unknown): PoolSettings {
   if ((reviews || reviewer !== undefined) && (typeof reviewer !== 'string' || !Object.hasOwn(models as object, reviewer))) {
     fail('reviewer', 'a configured model name, and set while `reviews` is on');
   }
+  // These names go into GitHub API paths that a write key is used on, so dot segments are refused too.
+  if (autopilotRepos !== undefined && (!Array.isArray(autopilotRepos) || new Set(autopilotRepos).size < autopilotRepos.length
+    || !autopilotRepos.every((repo) => typeof repo === 'string' && REPO.test(repo) && !repo.split('/').some((part) => /^\.+$/.test(part))))) {
+    fail('autopilotRepos', 'a list of owner/name repos, each named once');
+  }
   return {
     allowedCreatorIds: allowedCreatorIds as string[],
     models: models as Record<string, ModelSettings>,
@@ -103,6 +110,7 @@ export function parseSettings(raw: unknown): PoolSettings {
     ...(fixes === undefined ? {} : { fixes: fixes as boolean }),
     ...(reviews === undefined ? {} : { reviews: reviews as boolean }),
     ...(reviewer === undefined ? {} : { reviewer: reviewer as string }),
+    ...(autopilotRepos === undefined ? {} : { autopilotRepos: autopilotRepos as string[] }),
   };
 }
 

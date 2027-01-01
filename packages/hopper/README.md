@@ -147,6 +147,7 @@ every claim. [settings.example.json](settings.example.json) shows its keys:
 | `closeouts` | Optional switch, on unless `false`. While off, [closeout jobs](cloud-inbox/README.md#closeout-jobs) wait in the queue, though one still expires after 30 days. |
 | `refinement` | Optional switch, on unless `false`. While off, Refinement jobs (decision tickets) wait in the queue. |
 | `fixes` | Optional switch, off unless `true`. Let Hopper [fix draft PRs](#automated-fixes) when Autopilot reports a failed verifier or a merge conflict. |
+| `autopilotRepos` | Optional list of `owner/name` repos where Cloud Inbox runs [Autopilot](cloud-inbox/README.md#autopilot). Missing or empty means off. Needs the GitHub App key. |
 | `reviews` | Optional switch, off unless `true`. While on, each draft PR Hopper opened gets an [automated review](#automated-review) once its checks pass. Needs `reviewer`. |
 | `reviewer` | The `models` name that reviews those PRs, like `"GPT-6 Astra"`, unless the Fable check said yes for the issue. Its usage isn't checked. |
 | `fableCheck` | Optional `{ "model": "<models key>", "judge": "<models key>" }`. Refinement jobs without a matched pin use `model` instead of `levels.deep` unless the Picker says Fable is running out. See [Refinement jobs](../../docs/issue-format.md#refinement-jobs). With the optional `judge`, a `claude` entry, deep implementation issues without a matched pin use `model` when that judge says yes; the Runner's Mac needs the Claude Code CLI signed in. See [Fable check](../../docs/issue-format.md#fable-check). |

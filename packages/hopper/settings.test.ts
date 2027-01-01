@@ -113,3 +113,12 @@ test('fixes require explicit opt-in independently of reviews', () => {
   assert.equal(kindAllowed(parseSettings({ ...valid, fixes: true }), 'fix'), true);
   assert.throws(() => parseSettings({ ...valid, fixes: 'on' }), /fixes/);
 });
+
+test('autopilotRepos is an optional list of distinct owner/name repos, and no path can hide in a name', () => {
+  assert.equal('autopilotRepos' in parseSettings(valid), false);
+  assert.deepEqual(parseSettings({ ...valid, autopilotRepos: [] }).autopilotRepos, []);
+  assert.deepEqual(parseSettings({ ...valid, autopilotRepos: ['owner/repo', 'owner/other.repo'] }).autopilotRepos, ['owner/repo', 'owner/other.repo']);
+  for (const autopilotRepos of ['owner/repo', ['owner/repo', 'owner/repo'], ['owner'], ['../repo'], ['owner/..'], ['owner/repo/pulls'], ['owner/repo?x'], [1]]) {
+    assert.throws(() => parseSettings({ ...valid, autopilotRepos }), (error: SettingsError) => error.key === 'autopilotRepos', JSON.stringify(autopilotRepos));
+  }
+});

@@ -1,5 +1,6 @@
 // Operator tooling only: Linear access/refresh tokens never leave the Worker.
 import { spawn, spawnSync } from 'node:child_process';
+import { createPrivateKey } from 'node:crypto';
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -183,6 +184,33 @@ export async function githubToken(file: string, io: SetupIO): Promise<void> {
 }
 
 /**
+ * Stores the GitHub App Autopilot writes as: its id, and its private key read from the file
+ * GitHub downloaded. The key goes only into a Worker secret, as PKCS#8, which the Worker can
+ * import; it is never printed, passed in argv or saved in the checkpoint. Rerun to rotate it.
+ */
+export async function githubApp(file: string, io: SetupIO): Promise<void> {
+  const state = await load(file);
+  validate(state);
+  if (!state.uploaded) throw new Error('Run setup first.');
+  const flags = await wranglerConfig(file, state);
+  const appId = (await io.ask('githubAppId', 'GitHub App ID (the number on the App\'s settings page)')).trim();
+  if (!/^\d+$/.test(appId)) throw new Error('A GitHub App ID is a number. Rerun github-app.');
+  // A pasted key spans lines, which one hidden prompt can't read; a dragged-in path may be quoted.
+  const path = (await io.ask('githubAppKeyFile', 'Path to the private key file GitHub downloaded (.pem)', true)).trim().replace(/^(['"])(.*)\1$/, '$2');
+  let key: string;
+  try {
+    const parsed = createPrivateKey(await readFile(path, 'utf8'));
+    if (parsed.asymmetricKeyType !== 'rsa') throw new Error('not RSA');
+    key = parsed.export({ type: 'pkcs8', format: 'pem' }) as string;
+  } catch {
+    // Node's own error could quote the file.
+    throw new Error('That file is not a GitHub App private key. Rerun github-app.');
+  }
+  await io.command(['secret', 'bulk', ...flags], JSON.stringify({ GITHUB_APP_ID: appId, GITHUB_APP_PRIVATE_KEY: key }));
+  io.say('Stored. Delete the downloaded key file, then list the repos under Autopilot repos on the owner page.');
+}
+
+/**
  * Stores the WorkOS API key, Client ID and owner ids as Worker secrets in one upload, so Cloud
  * Inbox never sees one without the others, plus a session secret the first time. None goes in the
  * checkpoint. On a rerun, Enter keeps a saved value, and keeping the session secret keeps sessions.
@@ -303,11 +331,11 @@ async function main() {
     });
     return;
   }
-  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'workos' || action === 'sign-out-all' || action === 'viewer') {
+  if (action === 'setup' || action === 'credentials' || action === 'github-token' || action === 'github-app' || action === 'workos' || action === 'sign-out-all' || action === 'viewer') {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
     try {
       const run = action === 'viewer' ? (f: string, io: SetupIO) => viewer(f, process.argv[3] ?? '', io)
-        : { setup, credentials, 'github-token': githubToken, workos, 'sign-out-all': signOutAll }[action];
+        : { setup, credentials, 'github-token': githubToken, 'github-app': githubApp, workos, 'sign-out-all': signOutAll }[action];
       await run(file, { command, open, say: console.log, async ask(_key, label, secret) {
         if (!secret) return rl.question(`${label}: `);
         // Disable terminal echo while reading credentials; never put them in argv or logs.
@@ -325,7 +353,7 @@ async function main() {
     return;
   }
   if (action === 'settings') return poolSettings(file, process.argv.slice(3), console.log);
-  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, workos, sign-out-all, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
+  if (!['update', 'connect', 'reconnect', 'status', 'disconnect'].includes(action)) throw new Error('Use login, setup, credentials, github-token, github-app, workos, sign-out-all, viewer <name>, update, connect, reconnect, status, disconnect, settings import [file] or settings show.');
   const state = await load(file);
   const config = validate(state);
   if (!state.uploaded || !state.origin) throw new Error('Run setup first.');

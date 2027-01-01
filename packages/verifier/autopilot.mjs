@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-
-export async function run({ request, repo, eventName, event, number, merge,
+// No static imports and no bare `process`: Cloud Inbox's Worker imports these same rules.
+// `changesOnly` skips a status write that would repeat the head's current one.
+export async function run({ request, repo, eventName, event, number, merge, changesOnly,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const base = '/repos/' + repo;
   const repository = await request(base);
@@ -20,14 +19,20 @@ export async function run({ request, repo, eventName, event, number, merge,
   const labels = pr.labels.map(l => l.name);
   // A ready PR is Autopilot's only if Autopilot marked it ready.
   if (!pr.draft && !labels.includes('ready-to-merge')) return;
-  const status = async (state, description) => request(base + '/statuses/' + pr.head.sha,
-    { state, context: 'autopilot', description: description.slice(0, 140) });
+  let statuses;
+  const readStatuses = async () => statuses ??= (await request(base + '/commits/' + pr.head.sha + '/status')).statuses;
+  const status = async (state, description) => {
+    description = description.slice(0, 140);
+    const current = changesOnly && (await readStatuses()).find(s => s.context === 'autopilot');
+    if (current && current.state === state && current.description === description) return;
+    return request(base + '/statuses/' + pr.head.sha, { state, context: 'autopilot', description });
+  };
   if (labels.includes('no-autopilot')) {
     await status('success', 'skipped: no-autopilot');
     return;
   }
   const runs = (await request(base + '/commits/' + pr.head.sha + '/check-runs?per_page=100')).check_runs;
-  const { statuses } = await request(base + '/commits/' + pr.head.sha + '/status');
+  await readStatuses();
   const review = statuses.find(s => s.context === 'review')?.state;
   // `review` is always the commit status, never a check run of the same name.
   const checks = new Map([['review', { green: review === 'success', failed: ['failure', 'error'].includes(review) }]]);
@@ -114,22 +119,26 @@ export async function run({ request, repo, eventName, event, number, merge,
   if (failures.length) throw Error('Merged ' + result.sha + ' but ' + failures.join(', '));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** A GitHub API caller for `run`: JSON in and out, and a thrown error carrying the HTTP status. */
+export const github = (api, token, fetchFn = fetch) => async (path, body, method) => {
+  const response = await fetchFn(api + path, { method: method || (body ? 'POST' : 'GET'),
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json', 'User-Agent': 'factory-autopilot' },
+    ...(body ? { body: JSON.stringify(body) } : {}) });
+  if (!response.ok) throw Object.assign(Error('GitHub request failed: ' + response.status), { status: response.status });
+  if (response.status === 204) return {};
+  const result = await response.json();
+  if (result.errors) throw Error('GitHub GraphQL request failed');
+  return result;
+};
+
+const cli = globalThis.process;
+if (cli?.argv[1] && import.meta.url === cli.getBuiltinModule('node:url').pathToFileURL(cli.argv[1]).href) {
   try {
-    const api = process.env.GITHUB_API_URL || 'https://api.github.com';
-    const request = async (path, body, method) => {
-      const response = await fetch(api + path, { method: method || (body ? 'POST' : 'GET'),
-        headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
-          Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}) });
-      if (!response.ok) throw Object.assign(Error('GitHub request failed: ' + response.status), { status: response.status });
-      if (response.status === 204) return {};
-      const result = await response.json();
-      if (result.errors) throw Error('GitHub GraphQL request failed');
-      return result;
-    };
-    await run({ request, number: process.env.AUTOPILOT_PR, repo: process.env.GITHUB_REPOSITORY,
-      merge: process.env.AUTOPILOT_MERGE, eventName: process.env.GITHUB_EVENT_NAME,
-      event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) });
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
+    const { env } = cli;
+    await run({ request: github(env.GITHUB_API_URL || 'https://api.github.com', env.GITHUB_TOKEN),
+      number: env.AUTOPILOT_PR, repo: env.GITHUB_REPOSITORY,
+      merge: env.AUTOPILOT_MERGE, eventName: env.GITHUB_EVENT_NAME,
+      event: JSON.parse(cli.getBuiltinModule('node:fs').readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) });
+  } catch (error) { console.error(error.message); cli.exitCode = 1; }
 }

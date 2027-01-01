@@ -50,6 +50,7 @@ Also requiring the deployed Inbox and checkpoint: `npm run inbox -- update`
 deploys code while preserving configuration, tokens and jobs;
 `npm run inbox -- credentials` corrects the original app's credentials;
 `npm run inbox -- github-token` sets or replaces the [GitHub token](#secrets);
+`npm run inbox -- github-app` sets or replaces the GitHub App key that runs [Autopilot](#autopilot);
 `npm run inbox -- workos` turns on [WorkOS sign-in](#sign-in-with-workos) for the owner page and sets who its owners are;
 `npm run inbox -- sign-out-all` ends every owner session;
 `npm run inbox -- disconnect` blocks token use and verifies revocation at Linear;
@@ -90,6 +91,9 @@ only, never secrets or payload bodies.
 - `SESSION_SECRET` (with WorkOS): signs owner sessions, at least 32 characters. Without it or
   `WORKOS_OWNER_IDS`, WorkOS sign-in lets nobody in.
 
+- `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (optional, together): the GitHub App that runs
+  [Autopilot](#autopilot). Without both, Autopilot is off.
+
 Invalid configuration returns 503 without deleting jobs or installation state.
 Only Cloud Inbox stores and refreshes Linear access and refresh tokens.
 
@@ -113,6 +117,61 @@ it only as a Worker secret. An empty owner or token skips it. Replace it, for
 example when it expires, with `npm run inbox -- github-token`, which reuses the saved
 owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns it.
 
+## Autopilot
+
+Cloud Inbox can run [Autopilot](../../../docs/autopilot.md#the-hopper-version) in the repos
+you list, in place of the repo's Actions workflows. It is off until it has both a GitHub App
+key and a repo under **Autopilot repos**. About every 2 minutes its own alarm checks every
+open PR in each listed repo, with or without a Runner connected. It marks PRs ready and
+returns them to draft. It never merges.
+
+A GitHub App holds the write access, not a personal token, so each check uses a token that
+GitHub limits to one repo and expires within the hour.
+
+1. **Create the App.** On GitHub, open **Settings** → **Developer settings** → **GitHub Apps**
+   → **New GitHub App**, under the account or org that owns the repos. Give it any name and
+   homepage URL, turn **Webhook** → **Active** off, and choose **Only on this account**. Under
+   **Repository permissions** set exactly these and nothing else:
+   - **Actions** and **Checks**: Read-only
+   - **Commit statuses**, **Contents** and **Pull requests**: Read and write
+
+   GitHub adds **Metadata** read-only itself. Never grant **Workflows** or
+   **Administration**: Cloud Inbox refuses a token that carries either. Contents access is
+   what GitHub requires to mark a PR ready or draft; Autopilot writes no files.
+2. **Install it on chosen repos only.** On the App's page choose **Install App**, then
+   **Only select repositories**, and pick the repos Autopilot should run in.
+3. **Store the key.** On the App's page note the **App ID**, then **Generate a private key**,
+   which downloads a `.pem` file. Run `npm run inbox -- github-app` and give it the id and
+   the file's path; the path prompt hides its input. Setup stores the key only as a Worker
+   secret and never prints or saves it. Delete the downloaded file.
+4. **Move the repo over.** Delete the repo's `.github/workflows/autopilot.yml`,
+   `.github/workflows/autopilot-pr.yml` and `scripts/autopilot.mjs`, and change its
+   `AGENTS.md` review rule to the Hopper wording [do-repo-setup](../../../skills/do-repo-setup/SKILL.md)
+   writes. A repo uses one version or the other.
+5. **List the repo** under **Autopilot repos** on the owner page, or as `autopilotRepos` in
+   the [pool settings](../README.md#pool-settings).
+
+**Rotate the key:** generate a new private key on the App's page, run
+`npm run inbox -- github-app` with it, then delete the old key on the App's page.
+
+**Stop it at once:** clear **Autopilot repos** on the owner page, which stops the checks from
+the next alarm, or suspend the App (**Settings** → **Applications** → **Installed GitHub
+Apps** → **Configure** → **Suspend**), which makes GitHub refuse its tokens. Open PRs keep
+the state they had; nothing marks them ready or returns them to draft until a version runs
+again.
+
+The repo comes only from the setting and each PR only from GitHub's list of that repo's open
+PRs. No Runner, viewer or webhook request chooses what is written. The key stays a Worker
+secret and the tokens stay in memory: neither goes in the checkpoint, storage, logs, pages
+or Runner answers. Each write logs one line with the repo, PR, head commit, action and
+outcome.
+
+**Limits.** One check costs 4 GitHub requests per repo plus 4 per PR Autopilot judges (fork PRs cost none), so
+about 24 at 5 open PRs and 124 at 30. Workers Free allows 50 outgoing requests per alarm,
+which covers about 10 open PRs across the listed repos; past that the later PRs fail and show
+as the repo's last error, and Workers Paid (10,000) is needed. GitHub allows each
+installation at least 5,000 requests an hour, and 30 open PRs use about 3,700.
+
 ## Owner page
 
 The signed-in owner page at `/hopper/` shows what needs you, what's running and what's
@@ -127,6 +186,10 @@ next above the saved [pool settings](#edit-settings-on-the-page), in four read-o
   job is waiting.
 - **Waiting:** other open PRs from Hopper's launches, showing whether each waits on
   checks, review or a fix, or has no PR reading yet.
+
+The PRs [Autopilot](#autopilot) checks join **Needs you** when ready to merge and **Waiting**
+otherwise, whoever opened them. An **Autopilot** section below lists each repo with when it
+was last checked and its last error, or says Autopilot is off.
 
 Each issue or PR appears once, in the first group that fits, linking its Linear issue and
 GitHub PR. PR readings come from Cloud Inbox's in-memory watch cache and refresh when a
@@ -190,7 +253,7 @@ the page. A refused sign-in shows the WorkOS user id it was for, so you can copy
 
 The [owner page](#sign-in-with-workos) edits the pool settings too, one section at a time: each section with an
 **Edit** link opens a form at `/hopper/settings/<section>` (for now **Job kinds**, **Levels**, **Fable check**,
-**Models**, **Who can delegate** and **Skill and planning repo**) that saves only that section. The form checks the whole
+**Models**, **Who can delegate**, **Autopilot repos** and **Skill and planning repo**) that saves only that section. The form checks the whole
 document as `settings import` does, and a refused save changes nothing and keeps your edits.
 Every save bumps a settings version, and each form carries the version it loaded: a save
 after anyone else's, `settings import` included, is refused as stale until you reload.

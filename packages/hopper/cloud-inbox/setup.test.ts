@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { handleSettings } from './routes.ts';
-import { setup, credentials, githubToken, poolSettings, signOutAll, viewer, workos, type SetupIO } from './setup.ts';
+import { setup, credentials, githubApp, githubToken, poolSettings, signOutAll, viewer, workos, type SetupIO } from './setup.ts';
 
 test('setup resumes an interrupted registration and reruns without changing credentials or redeploying', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
@@ -331,5 +331,50 @@ test('settings import uploads only the five pool settings from a Runner config, 
     }
     await assert.rejects(poolSettings(file, ['import', join(dir, 'missing.json')], say, request), /Cannot read .*missing\.json/);
     await assert.rejects(poolSettings(file, ['forget'], say, request), /settings import \[file\] or settings show/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('github-app stores the App id and the key from GitHub\'s file as one upload, never printed or saved', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'inbox-test-'));
+  const file = join(dir, 'setup.local.json');
+  // GitHub downloads PKCS#1, which a Worker can't import.
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const keyBody = privateKey.split('\n')[1]!;
+  await writeFile(join(dir, 'app.pem'), privateKey);
+  await writeFile(join(dir, 'not-a-key.pem'), `not a key ${keyBody}`);
+  const answers: Record<string, string> = { accountId: 'account-example', name: 'factory-cloud-inbox',
+    machine: 'example-machine', orgId: 'org-example', clientId: 'client-example', clientSecret: 'secret', webhookSecret: 'webhook', githubOwner: '',
+    githubAppId: ' 12345 ', githubAppKeyFile: `'${join(dir, 'app.pem')}' ` };
+  const hidden: string[] = [];
+  const uploads: { args: string[]; input: string }[] = [];
+  const said: string[] = [];
+  const io: SetupIO = {
+    async ask(key, _label, secret) { if (secret) hidden.push(key); return answers[key]!; }, say(message) { said.push(message); }, async open() {},
+    async command(args, input) {
+      if (args.includes('deploy')) return 'https://factory-cloud-inbox.example.workers.dev';
+      if (args.includes('bulk')) uploads.push({ args, input: input! });
+      return args.includes('list') ? '[]' : '';
+    },
+  };
+  try {
+    await assert.rejects(githubApp(file, io));
+    await setup(file, io);
+    uploads.length = hidden.length = 0;
+    await githubApp(file, io);
+    assert.deepEqual(hidden, ['githubAppKeyFile']);
+    assert.equal(uploads.length, 1);
+    const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, ...rest } = JSON.parse(uploads[0]!.input);
+    assert.deepEqual([GITHUB_APP_ID, rest], ['12345', {}]);
+    assert.match(GITHUB_APP_PRIVATE_KEY, /^-----BEGIN PRIVATE KEY-----/);
+    assert.ok(createPrivateKey(GITHUB_APP_PRIVATE_KEY).equals(createPrivateKey(privateKey)));
+    const stored = GITHUB_APP_PRIVATE_KEY.split('\n')[1]!;
+    for (const text of [said.join('\n'), await readFile(file, 'utf8'), uploads[0]!.args.join(' ')]) {
+      assert.ok(!text.includes(stored) && !text.includes(keyBody));
+    }
+    for (const [key, value] of [['githubAppId', 'my-app'], ['githubAppKeyFile', join(dir, 'missing.pem')], ['githubAppKeyFile', join(dir, 'not-a-key.pem')]]) {
+      await assert.rejects(githubApp(file, { ...io, async ask(k) { return k === key ? value! : answers[k]!; } }),
+        (error: Error) => /Rerun github-app/.test(error.message) && !error.message.includes(keyBody));
+    }
+    assert.equal(uploads.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
