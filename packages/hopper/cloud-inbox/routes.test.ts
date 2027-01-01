@@ -239,6 +239,12 @@ type World = ReturnType<typeof fakeWorld>;
 function answer(world: World, query: string, variables: Record<string, any>) {
   if (query.includes('users(')) return { users: { nodes: world.users } };
   if (query.includes('issues(')) {
+    if (variables.filter.id?.in) {
+      const wanted = new Set<string>(variables.filter.id.in);
+      const nodes = Object.entries(world.issues).filter(([id]) => wanted.has(id))
+        .map(([id, { identifier, title }]) => ({ id, identifier, title, url: `https://linear.app/example/issue/${identifier}` }));
+      return { issues: { nodes } };
+    }
     // Linear's filter: an `or` of a team key with that team's issue numbers.
     const wanted = new Set<string>(variables.filter.or.flatMap(({ team, number }: any) =>
       number.in.map((n: number) => `${team.key.eq}-${n}`)));
@@ -955,7 +961,7 @@ test('the page shows the saved settings with values escaped, and says when none 
   assert.doesNotMatch(html, /<script/);
   assert.match(html, /<code>&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;&amp;<\/code>: not in the workspace/);
   const none = await handlePage(new Request(`${ORIGIN}/`, { headers: { Authorization: OWNER } }), config,
-    { settings: async () => null, users: async () => { throw new Error('not asked without settings'); } });
+    { settings: async () => null, users: async () => { throw new Error('not asked without settings'); }, overview: async () => ({ issues: {}, claimed: [], queued: [], openPullRequests: [] }) });
   assert.match(await none.text(), /No pool settings saved yet/);
 });
 
@@ -2440,6 +2446,25 @@ test('the Worker saves and serves pool settings through the Durable Object to th
   assert.equal((await request('POST', '/jobs/claim?kinds=delegation', { body: {} })).status, 204);
 });
 
+test('the Worker serves the queue overview on the owner page through the Durable Object to the owner only', async (t) => {
+  const h = setup();
+  await h.created('session-1', 'issue-1');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    data: {
+      issues: { nodes: [{ id: 'issue-1', identifier: 'ABC-1', title: 'First task', url: 'https://linear.app/example/issue/ABC-1' }] },
+      users: { nodes: h.linear.world.users },
+    },
+  }));
+  const { request, owner } = await worker(h);
+  const anon = await request('GET', '/', { auth: '' });
+  assert.equal(anon.status, 401);
+  assert.doesNotMatch(await anon.text(), /ABC-1|Up next/);
+  const page = await request('GET', '/', { auth: owner });
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /Needs you[\s\S]*Running[\s\S]*Up next[\s\S]*ABC-1[\s\S]*Waiting[\s\S]*Pool settings/);
+});
+
 test('every owner route that changes something refuses a foreign Origin, and still answers a setup command, which sends none', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
   const logged = t.mock.method(console, 'log', () => {});
@@ -3131,7 +3156,8 @@ test('saving the Models form with an added row stores it and returns to the summ
   assert.equal(res.status, 303);
   assert.equal(res.headers.get('Location'), '/hopper/?saved');
   assert.deepEqual((await saved())?.models, { ...SETTINGS.models, Luna: { agent: 'codex', model: 'gpt-6-luna' } });
-  const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config, { settings: saved, users: async () => [] });
+  const summary = await handlePage(new Request(`${ORIGIN}/?saved`, { headers: { Authorization: OWNER } }), config,
+    { settings: saved, users: async () => [], overview: async () => ({ issues: {}, claimed: [], queued: [], openPullRequests: [] }) });
   assert.match(await summary.text(), /Saved\. Runners use these settings from their next claim\./);
 });
 

@@ -113,10 +113,32 @@ it only as a Worker secret. An empty owner or token skips it. Replace it, for
 example when it expires, with `npm run inbox -- github-token`, which reuses the saved
 owner. Cloud Inbox sends it only to `api.github.com` and never logs or returns it.
 
+## Owner page
+
+The signed-in owner page at `/hopper/` shows what needs you, what's running and what's
+next above the saved [pool settings](#edit-settings-on-the-page), in four read-only groups:
+
+- **Needs you:** open PRs from Hopper's launches that are ready to merge or carry a
+  `**Needs you:**` line in their description.
+- **Running:** claimed Jobs with a live lease, showing each job's kind, issue, PR (when
+  present) and claiming machine.
+- **Up next:** queued Jobs in the order they will start, with runnable jobs ahead of jobs
+  held by a setting that's off (or missing settings / planning repo), noting why a held
+  job is waiting.
+- **Waiting:** other open PRs from Hopper's launches, showing whether each waits on
+  checks, review or a fix, or has no PR reading yet.
+
+Each issue or PR appears once, in the first group that fits, linking its Linear issue and
+GitHub PR. PR readings come from Cloud Inbox's in-memory watch cache and refresh when a
+Runner polls, so a newly linked PR says it has no reading yet and a reading 5 minutes or
+older shows its age. Empty groups say they are empty, and signed-out requests see none of
+the queue or settings.
+
 ## Sign in with WorkOS
 
-The owner page at `/hopper/` shows the saved pool settings, with an Edit link on each
-section that has a form (see [Edit settings on the page](#edit-settings-on-the-page)). Without
+The [owner page](#owner-page) at `/hopper/` shows the queue groups above the saved pool
+settings, with an Edit link on each section that has a form (see
+[Edit settings on the page](#edit-settings-on-the-page)). Without
 WorkOS it asks for the owner password. With WorkOS, it offers a sign-in through
 WorkOS AuthKit that lets in only the WorkOS user ids you list as owners, and the page
 and its forms refuse the owner password. The setup commands keep using the password.
@@ -201,7 +223,7 @@ accepts a viewer secret.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | The owner page: the pool settings by section, with Edit links. Otherwise a sign-in link with WorkOS on, or a password prompt. |
+| `GET /` | The owner page: four read-only queue and PR groups (**Needs you**, **Running**, **Up next**, **Waiting**) above the pool settings by section, with Edit links. Otherwise a sign-in link with WorkOS on, or a password prompt. |
 | `GET /settings/<section>` | Owner's form for one section (`models`, `who`, `repo`), carrying the settings version it loaded; 404 for any other; 503 for `who` when Linear can't list the workspace's users. |
 | `POST /settings/<section>` | Owner saves that section's form into the current settings. 403 unless `Origin` is Cloud Inbox's own; 400 with the form and the validator's message; 409 when the settings changed since the form loaded; 503 for `who`, changing nothing, when Linear can't list the users; 303 to `/` when saved. |
 | `GET /auth/signin` | With WorkOS on, starts AuthKit sign-in with a signed state that lasts 10 minutes; 403 while no owner is listed. |

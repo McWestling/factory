@@ -84,6 +84,8 @@ const ISSUE_UPDATE = 'mutation ($issue: String!, $input: IssueUpdateInput!) { is
 /** At most `STATES_PAGE` identifiers per request, so each answer fits one page. */
 const STATES = `query ($filter: IssueFilter!) {
   issues(filter: $filter, first: 250, includeArchived: true) { nodes { identifier state { type } } } }`;
+const ISSUE_DETAILS = `query ($filter: IssueFilter!) {
+  issues(filter: $filter, first: 250, includeArchived: true) { nodes { id identifier title url } } }`;
 const STATES_PAGE = 250;
 // ponytail: one page of 250, deactivated users included; page through `users` if a workspace outgrows it.
 const USERS = 'query { users(first: 250, includeDisabled: true) { nodes { id name email active app } } }';
@@ -169,6 +171,32 @@ type JobRefusal = Exclude<Refusal, 'no-settings'>;
 export type Snapshot = Record<string, unknown>;
 /** A Linear workspace member, as the owner page names them. */
 export type LinearUser = { id: string; name: string; email: string; active: boolean; app: boolean };
+/** Linear issue metadata shown on the owner page. */
+export type IssueSummary = { id: string; identifier: string; title: string; url: string };
+export type OverviewClaimedJob = { sessionId: string; issueId: string; kind: JobKind; machine: string; pullRequest?: string };
+export type OverviewQueuedJob = { sessionId: string; issueId: string; kind: JobKind; machine?: string; pullRequest?: string; held?: string };
+export type OverviewPullRequest = {
+  sessionId: string;
+  issueId: string;
+  machine: string;
+  url: string;
+  reading?: {
+    ageMs: number;
+    draft: boolean;
+    verifier: Head['verifier'];
+    reviewed: boolean;
+    reviewState?: string;
+    autopilot?: Head['autopilot'];
+    needsYou: boolean;
+  };
+};
+export type Overview = {
+  /** Issue details keyed by issue id; undefined when Linear couldn't be read. */
+  issues?: Record<string, IssueSummary>;
+  claimed: OverviewClaimedJob[];
+  queued: OverviewQueuedJob[];
+  openPullRequests: OverviewPullRequest[];
+};
 export type Pool = {
   queueDepth: number;
   machines: { name: string; online: boolean; lastSeenAt: string | null; snapshot: Snapshot | null }[];
@@ -180,7 +208,22 @@ type TaskData = {
     labels?: { nodes?: { name?: string }[] }; attachments?: { nodes?: { url?: string }[] } };
   agentSession?: { creator?: Id };
 };
-type PullRequest = { html_url?: string; merged?: boolean; state?: string; draft?: boolean; base?: { repo?: { full_name?: string } }; head?: { ref?: string; sha?: string; repo?: { full_name?: string } } };
+type PullRequest = { html_url?: string; merged?: boolean; state?: string; draft?: boolean; body?: string | null; base?: { repo?: { full_name?: string } }; head?: { ref?: string; sha?: string; repo?: { full_name?: string } } };
+/** Matches a `**Needs you:**` line in a PR description (with optional leading emoji or bullet). */
+const NEEDS_YOU = /^[ \t]*(?:(?:[-*]|\u{1F449}|\u26A0\uFE0F?)[ \t]*)?\*\*Needs you:\*\*/mu;
+const hasNeedsYou = (body: string | null | undefined) => typeof body === 'string' && NEEDS_YOU.test(body);
+type HeadEntry = { at: number; head?: Head; readAt?: number; needsYou?: boolean; reviewState?: string };
+
+/** Why a queued job is held by pool settings, or undefined if a claim may take it. */
+function heldReason(settings: PoolSettings | null, kind: JobKind): string | undefined {
+  if (!settings) return 'no pool settings saved yet';
+  if (kindAllowed(settings, kind)) return undefined;
+  if (kind === 'closeout') return 'Closeouts is off';
+  if (kind === 'refinement') return settings.refinement === false ? 'Refinement is off' : 'no planning repo is set';
+  if (kind === 'fix') return 'Fixes is off';
+  if (kind === 'review') return 'Reviews is off';
+  return undefined;
+}
 type WatchData = { issue?: { state?: { type?: string }; attachments?: { nodes?: { url?: string }[] } }; agentSession?: { status?: string } };
 /** One operation's GitHub reads; see `#github`. */
 type GitHubReads = { signal: AbortSignal; unreadable: boolean; get: (path: string) => Promise<unknown> };
@@ -233,7 +276,7 @@ export class JobQueue {
   /** When each session's launch last had its branch's PRs listed and none was its own; lost on a restart, which only lists once more. */
   #listed = new Map<string, number>();
   /** Each opened PR's last read and what it said, by launch session; lost on a restart, which only reads once more. */
-  #heads = new Map<string, { at: number; head?: Head }>();
+  #heads = new Map<string, HeadEntry>();
 
   constructor(
     sql: Sql,
@@ -763,7 +806,8 @@ export class JobQueue {
       verifier: !run ? 'none' : run.status !== 'completed' ? 'pending' : run.conclusion === 'success' ? 'success' : 'failure',
       reviewed: commit.statuses.some(({ context }) => context === 'review'),
     };
-    this.#heads.set(id, { at: now, head });
+    const reviewState = commit.statuses.find(({ context }) => context === 'review')?.state;
+    this.#heads.set(id, { at: now, readAt: now, head, needsYou: hasNeedsYou(found!.pr.body), reviewState });
     if (!idle) return answer(head);
     const next = wanted(head);
     if (next && this.#sql.exec('INSERT INTO reviews (head, issue_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING head',
@@ -877,6 +921,99 @@ export class JobQueue {
   /** The workspace's users, deactivated ones included. Undefined if Linear failed. */
   async users(): Promise<LinearUser[] | undefined> {
     return (await this.#read<{ users?: { nodes?: LinearUser[] } }>(USERS, {}))?.users?.nodes;
+  }
+
+  /** Read-only view of claimed jobs, queued jobs and open PRs from Hopper's launches for the owner page. */
+  async overview(): Promise<Overview> {
+    const now = this.#now();
+    const { settings } = this.#savedSettings();
+    const claimed: OverviewClaimedJob[] = this.#sql.exec(
+      `SELECT id, issue_id, kind, machine, pull_request FROM jobs
+       WHERE state = 'claimed' AND lease_until > ?
+         AND id NOT IN (SELECT session_id FROM ended)
+         AND id NOT IN (SELECT session_id FROM superseded)
+       ORDER BY rowid ASC`, now).toArray().map((row) => ({
+      sessionId: String(row.id),
+      issueId: String(row.issue_id),
+      kind: String(row.kind) as JobKind,
+      machine: String(row.machine),
+      ...(row.pull_request ? { pullRequest: String(row.pull_request) } : {}),
+    }));
+
+    // Match #settle without mutating: keep only each issue's newest waiting job, dropping expired follow-ups.
+    const waitingRows = this.#sql.exec(
+      `SELECT id, issue_id, kind, machine, pull_request, updated_at FROM jobs
+       WHERE (state = 'queued' OR (state = 'claimed' AND lease_until <= ?))
+         AND id NOT IN (SELECT session_id FROM ended)
+         AND id NOT IN (SELECT session_id FROM superseded)
+       ORDER BY rowid ASC`, now).toArray();
+    const newestByIssue = new Map<string, Record<string, unknown>>();
+    for (const row of waitingRows) {
+      const kind = String(row.kind) as JobKind;
+      if ((kind === 'closeout' || kind === 'review' || kind === 'fix') && Number(row.updated_at) <= now - HISTORY_MS) continue;
+      newestByIssue.set(String(row.issue_id), row);
+    }
+    const runnable: OverviewQueuedJob[] = [];
+    const held: OverviewQueuedJob[] = [];
+    for (const row of waitingRows) {
+      if (newestByIssue.get(String(row.issue_id)) !== row) continue;
+      const kind = String(row.kind) as JobKind;
+      const reason = heldReason(settings, kind);
+      const job: OverviewQueuedJob = {
+        sessionId: String(row.id),
+        issueId: String(row.issue_id),
+        kind,
+        ...(row.machine ? { machine: String(row.machine) } : {}),
+        ...(row.pull_request ? { pullRequest: String(row.pull_request) } : {}),
+        ...(reason ? { held: reason } : {}),
+      };
+      (reason ? held : runnable).push(job);
+    }
+    const queued = [...runnable, ...held];
+
+    const openPullRequests: OverviewPullRequest[] = this.#sql.exec(
+      `SELECT id, issue_id, machine, pull_request FROM jobs
+       WHERE ${OPENED}
+         AND id NOT IN (SELECT session_id FROM superseded)
+         AND id NOT IN (SELECT launch_id FROM closeouts)
+       ORDER BY rowid ASC`).toArray().map((row) => {
+      const sessionId = String(row.id);
+      const entry = this.#heads.get(sessionId);
+      const head = entry?.head;
+      return {
+        sessionId,
+        issueId: String(row.issue_id),
+        machine: String(row.machine),
+        url: String(row.pull_request),
+        ...(head && entry?.readAt !== undefined ? {
+          reading: {
+            ageMs: Math.max(0, now - entry.readAt),
+            draft: head.draft,
+            verifier: head.verifier,
+            reviewed: head.reviewed,
+            ...(entry.reviewState !== undefined ? { reviewState: entry.reviewState } : {}),
+            ...(head.autopilot ? { autopilot: head.autopilot } : {}),
+            needsYou: entry.needsYou === true,
+          },
+        } : {}),
+      };
+    });
+
+    const issueIds = [...new Set([...claimed, ...queued, ...openPullRequests].map((item) => item.issueId))];
+    if (!issueIds.length) return { issues: {}, claimed, queued, openPullRequests };
+    const issues: Record<string, IssueSummary> = {};
+    for (let i = 0; i < issueIds.length; i += STATES_PAGE) {
+      const batch = issueIds.slice(i, i + STATES_PAGE);
+      const data = await this.#read<{ issues?: { nodes?: { id?: string; identifier?: string; title?: string; url?: string }[] } }>(
+        ISSUE_DETAILS, { filter: { id: { in: batch } } });
+      if (!data?.issues?.nodes) return { claimed, queued, openPullRequests };
+      for (const node of data.issues.nodes) {
+        if (node.id && node.identifier && node.url) {
+          issues[node.id] = { id: node.id, identifier: node.identifier, title: node.title ?? '', url: node.url };
+        }
+      }
+    }
+    return { issues, claimed, queued, openPullRequests };
   }
 
   /**
