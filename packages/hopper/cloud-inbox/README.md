@@ -154,8 +154,8 @@ GitHub limits to one repo and expires within the hour.
 **Rotate the key:** generate a new private key on the App's page, run
 `npm run inbox -- github-app` with it, then delete the old key on the App's page.
 
-**Stop it at once:** clear **Autopilot repos** on the owner page, which stops the checks from
-the next alarm, or suspend the App (**Settings** → **Applications** → **Installed GitHub
+**Stop it at once:** clear **Autopilot repos** on the owner page, which stops the checks before
+the next repo is checked, or suspend the App (**Settings** → **Applications** → **Installed GitHub
 Apps** → **Configure** → **Suspend**), which makes GitHub refuse its tokens. Open PRs keep
 the state they had; nothing marks them ready or returns them to draft until a version runs
 again.

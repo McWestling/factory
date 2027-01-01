@@ -262,6 +262,7 @@ function renderOverview(overview: Overview): string {
     for (const pr of pullRequests) {
       if (seenPrs.has(pr.url)) continue;
       seenPrs.add(pr.url);
+      // `verifier` and `reviewed` are placeholders: only the `autopilot` status is known here.
       const reading = { ageMs: checkedAgoMs, draft: pr.draft, verifier: 'success' as const, reviewed: true, autopilot: pr, needsYou: false };
       const ready = isReadyToMerge(reading);
       (ready ? needsYou : waiting).push(renderRow(escape(pr.title), prLink(pr.url),

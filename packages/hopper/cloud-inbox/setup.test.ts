@@ -375,6 +375,7 @@ test('github-app stores the App id and the key from GitHub\'s file as one upload
       await assert.rejects(githubApp(file, { ...io, async ask(k) { return k === key ? value! : answers[k]!; } }),
         (error: Error) => /Rerun github-app/.test(error.message) && !error.message.includes(keyBody));
     }
+    await assert.rejects(githubApp(file, { ...io, async ask(k) { return k === 'githubAppKeyFile' ? join(dir, 'missing.pem') : answers[k]!; } }), /^Error: No file at that path/);
     assert.equal(uploads.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

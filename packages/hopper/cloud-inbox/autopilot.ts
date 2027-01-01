@@ -65,8 +65,9 @@ function writeAction(repo: string, pr: Record<string, any>, path: string, body?:
  * Runs the Autopilot rules once on every open PR GitHub lists for `repo`. The caller takes
  * `repo` from the pool setting; PR numbers come only from GitHub's list. One PR's failure is
  * logged and kept as the repo's error while the rest still run. Never throws.
+ * `between` runs before each PR, so the caller's other work doesn't wait out a long check.
  */
-export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fetch, now: number): Promise<RepoCheck> {
+export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fetch, now: number, between?: () => Promise<unknown>): Promise<RepoCheck> {
   const pullRequests: AutopilotPullRequest[] = [];
   let error: string | undefined;
   const failed = (fields: Record<string, string>, caught: unknown) => {
@@ -74,7 +75,9 @@ export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fe
     log({ event: 'autopilot', repo, ...fields, outcome: reason(caught) });
   };
   // No redirects: one could carry the sign-in or a token to another host.
-  const timed: typeof fetch = (input, init) => fetchFn(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  // A timeout or network failure gets status 0, so the check can tell it from a rules error.
+  const timed: typeof fetch = (input, init) => fetchFn(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) })
+    .catch((caught) => { throw Object.assign(new Error(reason(caught)), { status: 0 }); });
   try {
     const api = github(API, await repoToken(repo, app, timed, now), timed);
     const open: Record<string, any>[] = [];
@@ -88,12 +91,15 @@ export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fe
       const number: unknown = pr.number;
       // Anyone can open fork PRs, and the rules skip them: spend no requests on them.
       if (typeof number !== 'number' || !Number.isInteger(number) || pr.head?.repo?.full_name !== repo) continue;
+      await between?.();
       const seen = { url: String(pr.html_url), title: String(pr.title ?? ''), draft: pr.draft === true, state: '', description: '' };
       const request: GithubRequest = async (path, body, method) => {
         if (!body && !method) {
           // Every PR asks for the repo; one answer serves the whole check.
           if (path === `/repos/${repo}`) return repository ??= await api(path);
           const result = await api(path);
+          // The rules write the status on the head they read, which a push can move past the list's.
+          if (path === `/repos/${repo}/pulls/${number}` && typeof result?.head?.sha === 'string') pr.head = { ...pr.head, sha: result.head.sha };
           const current = path.endsWith('/status') && result.statuses?.find((s: any) => s.context === 'autopilot');
           if (current) Object.assign(seen, { state: String(current.state), description: String(current.description ?? '') });
           return result;
@@ -117,8 +123,8 @@ export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fe
         await run({ request, repo, number, eventName: 'schedule', event: {}, changesOnly: true });
       } catch (caught) {
         failed({ pr: String(number) }, caught);
-        // Rate limited or shut out: the rest of this repo's PRs would only fail the same way.
-        if ([403, 429].includes((caught as { status?: number }).status!)) break;
+        // Rate limited, shut out or unreachable: the rest of this repo's PRs would only fail the same way.
+        if ([0, 403, 429].includes((caught as { status?: number }).status!)) break;
       }
       if (seen.state) pullRequests.push(seen);
     }

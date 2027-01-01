@@ -344,6 +344,8 @@ export class JobQueue {
     if (!sql.exec('PRAGMA table_info(settings)').toArray().some((column) => column.name === 'version')) {
       sql.exec('ALTER TABLE settings ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
     }
+    // A key stored after the repos were listed restarts the Worker: start Autopilot's timer then.
+    if (githubApp) this.#wake();
   }
 
   /** The saved pool settings, or null before the owner saves any. */
@@ -397,10 +399,14 @@ export class JobQueue {
     this.#sql.exec(`DELETE FROM autopilot WHERE repo NOT IN (SELECT value FROM json_each(?))`, JSON.stringify(repos));
     if (!repos.length || this.#now() < this.#autopilotDue(repos)) return;
     for (const repo of repos) {
+      // Cleared mid-check: stop before the next repo, not after the last.
+      if (!this.#autopilotRepos().includes(repo)) continue;
       // The row is written first, so a check that dies midway still waits out the interval.
       this.#sql.exec(`INSERT INTO autopilot (repo, checked_at, prs) VALUES (?, ?, '[]')
         ON CONFLICT (repo) DO UPDATE SET checked_at = excluded.checked_at`, repo, this.#now());
-      const { pullRequests, error } = await checkRepo(repo, this.#githubApp!, this.#fetch, this.#now());
+      const { pullRequests, error } = await checkRepo(repo, this.#githubApp!, this.#fetch, this.#now(),
+        // Only one alarm runs at a time, so the outbox is sent between PRs, not after the check.
+        () => this.deliver().catch(() => {}));
       this.#sql.exec('UPDATE autopilot SET prs = ?, error = COALESCE(?, error), error_at = CASE WHEN ? IS NULL THEN error_at ELSE ? END WHERE repo = ?',
         JSON.stringify(pullRequests), error ?? null, error ?? null, this.#now(), repo);
     }

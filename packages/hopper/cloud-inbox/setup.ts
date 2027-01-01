@@ -202,9 +202,10 @@ export async function githubApp(file: string, io: SetupIO): Promise<void> {
     const parsed = createPrivateKey(await readFile(path, 'utf8'));
     if (parsed.asymmetricKeyType !== 'rsa') throw new Error('not RSA');
     key = parsed.export({ type: 'pkcs8', format: 'pem' }) as string;
-  } catch {
+  } catch (caught) {
     // Node's own error could quote the file.
-    throw new Error('That file is not a GitHub App private key. Rerun github-app.');
+    throw new Error(`${(caught as NodeJS.ErrnoException).code === 'ENOENT' ? 'No file at that path; type it in full, with no ~ or backslashes'
+      : 'That file is not a GitHub App private key'}. Rerun github-app.`);
   }
   await io.command(['secret', 'bulk', ...flags], JSON.stringify({ GITHUB_APP_ID: appId, GITHUB_APP_PRIVATE_KEY: key }));
   io.say('Stored. Delete the downloaded key file, then list the repos under Autopilot repos on the owner page.');

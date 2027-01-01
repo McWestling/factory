@@ -247,6 +247,62 @@ test('an unchanged status is not written again, and a changed one is', async (t)
   assert.deepEqual(h.writes.slice(1), ['owner/repo#1 status failure: needs fix: review']);
 });
 
+test('a timeout or network failure ends the repo\'s check, while a refused write does not', async (t) => {
+  const h = setup(t, { 'owner/repo': [{ number: 1 }, { number: 2 }, { number: 3 }] }, ['owner/repo']);
+  const { fetchFn } = h;
+  const queue = new JobQueue(eager(h.db), {} as AppAuth, () => {}, async (input, init) => {
+    if (String(input).includes('/pulls/')) throw new DOMException('slow', 'TimeoutError');
+    return fetchFn(input, init);
+  }, () => h.clock.now, undefined, APP);
+  await queue.autopilot();
+  assert.deepEqual(h.lines().map((line) => [line.pr, line.outcome]), [['1', 'GitHub request failed (TimeoutError)']], 'PRs 2 and 3 were not tried');
+});
+
+test('an activity queued during a check is sent before the next PR, not after the check', async (t) => {
+  const h = setup(t, { 'owner/repo': [{ number: 1 }, { number: 2 }] }, ['owner/repo']);
+  const { fetchFn } = h;
+  const attempts = () => Number(h.db.prepare('SELECT attempts FROM outbox').get()?.attempts);
+  let atSecondPr: number | undefined;
+  const queue = new JobQueue(eager(h.db), { async getAccessToken() { throw new Error('no Linear here'); } } as unknown as AppAuth, () => {}, async (input, init) => {
+    const url = String(input);
+    // A webhook lands while PR 1 is being checked.
+    if (url.endsWith('/pulls/1')) h.db.prepare("INSERT INTO outbox (session_id, type, body, created_at, next_at) VALUES ('s', 'thought', 'hi', ?, ?)").run(h.clock.now, h.clock.now);
+    if (url.endsWith('/pulls/2')) atSecondPr = attempts();
+    return fetchFn(input, init);
+  }, () => h.clock.now, undefined, APP);
+  await queue.autopilot();
+  assert.equal(atSecondPr, 1, 'the send was tried before PR 2 was read');
+});
+
+test('a push between the list and a PR\'s turn moves the status to the new head, with no error', async (t) => {
+  const h = setup(t, { 'owner/repo': [{ number: 1 }] }, ['owner/repo']);
+  const { fetchFn } = h;
+  const queue = new JobQueue(eager(h.db), {} as AppAuth, () => {}, async (input, init) => {
+    const response = await fetchFn(input, init);
+    if (!String(input).endsWith('/pulls/1')) return response;
+    const pr = await response.json() as Record<string, any>;
+    return Response.json({ ...pr, head: { ...pr.head, sha: 'sha1/pushed' } });
+  }, () => h.clock.now, undefined, APP);
+  await queue.autopilot();
+  assert.deepEqual(h.lines(), [{ event: 'autopilot', repo: 'owner/repo', pr: '1', head: 'sha1/pushed',
+    action: 'status pending: waiting on: verifier, review', outcome: 'ok' }]);
+  assert.equal((await queue.overview()).autopilot![0]!.error, undefined);
+});
+
+test('a key stored after the repos were listed starts the timer, and a repo cleared mid-check is not checked', async (t) => {
+  const h = setup(t, { 'owner/one': [{ number: 1 }], 'owner/two': [{ number: 2 }] }, ['owner/one', 'owner/two'], null);
+  assert.deepEqual(h.alarms, [], 'no key yet');
+  const alarms: number[] = [];
+  const { fetchFn } = h;
+  const queue: JobQueue = new JobQueue(eager(h.db), {} as AppAuth, (at) => alarms.push(at), async (input, init) => {
+    if (String(input).endsWith('/pulls/1')) await queue.saveSettings({ ...SETTINGS, autopilotRepos: [] });
+    return fetchFn(input, init);
+  }, () => h.clock.now, undefined, APP);
+  assert.deepEqual(alarms, [h.clock.now], 'the restart with the key asks for a check at once');
+  await queue.autopilot();
+  assert.deepEqual(h.requests.filter((request) => request.includes('owner/two')), []);
+});
+
 test('a GitHub error on one PR does not stop the rest, and the page shows it as the repo\'s last error', async (t) => {
   const failing: Pr = { number: 1, failOn: '/check-runs' };
   const h = setup(t, { 'owner/repo': [failing, { number: 2 }] }, ['owner/repo']);
