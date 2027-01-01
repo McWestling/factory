@@ -10,7 +10,7 @@ import { log } from './routes.ts';
 
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 10_000;
-/** What each token may do. DO-2117: marking a PR ready or draft needs contents write. */
+/** What each token may do. GitHub requires contents write to mark a PR ready or draft. */
 export const PERMISSIONS = { actions: 'read', checks: 'read', contents: 'write', pull_requests: 'write', statuses: 'write' } as const;
 
 /** The App's id and its private key as PKCS#8 PEM, which is how setup stores it. */
