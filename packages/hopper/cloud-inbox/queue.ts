@@ -6,10 +6,13 @@ import { ENDED_STATUSES, LIVE_STATUSES, type ClaimedJob, type FailureReason, typ
 import type { LaunchEvidence } from '../job.ts';
 import { kindAllowed, type PoolSettings } from '../settings.ts';
 import type { AppAuth } from './auth.ts';
+import { checkRepo, type AutopilotPullRequest, type GithubApp } from './autopilot.ts';
 import { log } from './routes.ts';
 
 const GRAPHQL_URL = 'https://api.linear.app/graphql';
 const LEASE_MS = 10 * 60_000;
+/** How often Cloud Inbox runs Autopilot on the setting's repos. */
+export const AUTOPILOT_EVERY_MS = 2 * 60_000;
 const HISTORY_MS = 30 * 24 * 60 * 60_000;
 const POST_TIMEOUT_MS = 10_000;
 /**
@@ -190,12 +193,16 @@ export type OverviewPullRequest = {
     needsYou: boolean;
   };
 };
+/** One repo Autopilot runs in: when Cloud Inbox last checked it, its last error, and the PRs it has a verdict on. */
+export type OverviewAutopilotRepo = { repo: string; checkedAgoMs?: number; error?: string; errorAgoMs?: number; pullRequests: AutopilotPullRequest[] };
 export type Overview = {
   /** Issue details keyed by issue id; undefined when Linear couldn't be read. */
   issues?: Record<string, IssueSummary>;
   claimed: OverviewClaimedJob[];
   queued: OverviewQueuedJob[];
   openPullRequests: OverviewPullRequest[];
+  /** Autopilot's repos from the pool setting; empty while it is off. Absent from older callers. */
+  autopilot?: OverviewAutopilotRepo[];
 };
 export type Pool = {
   queueDepth: number;
@@ -273,6 +280,8 @@ export class JobQueue {
   #schedule: (at: number) => void;
   #draining?: Promise<void>;
   #githubToken?: string;
+  #githubApp?: GithubApp;
+  #checking?: Promise<void>;
   /** When each session's launch last had its branch's PRs listed and none was its own; lost on a restart, which only lists once more. */
   #listed = new Map<string, number>();
   /** Each opened PR's last read and what it said, by launch session; lost on a restart, which only reads once more. */
@@ -285,6 +294,7 @@ export class JobQueue {
     fetchFn: typeof fetch = (input, init) => fetch(input, init),
     now: () => number = Date.now,
     githubToken?: string,
+    githubApp?: GithubApp,
   ) {
     this.#sql = sql;
     this.#auth = auth;
@@ -292,6 +302,10 @@ export class JobQueue {
     this.#now = now;
     this.#schedule = schedule;
     this.#githubToken = githubToken;
+    this.#githubApp = githubApp;
+    // What Autopilot last saw in each repo, for the owner page. Never the App's key or a token.
+    sql.exec(`CREATE TABLE IF NOT EXISTS autopilot (repo TEXT PRIMARY KEY, checked_at INTEGER NOT NULL,
+      error TEXT, error_at INTEGER, prs TEXT NOT NULL)`);
     // `machine` is the machine whose claim holds the job. A follow-up job `closes` a
     // launch job, whose PR is `pull_request`. A launch job has its own there from when the PR is
     // linked until it merges or closes. `creator` is who delegated, for a session Cloud Inbox opened.
@@ -330,6 +344,8 @@ export class JobQueue {
     if (!sql.exec('PRAGMA table_info(settings)').toArray().some((column) => column.name === 'version')) {
       sql.exec('ALTER TABLE settings ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
     }
+    // A key stored after the repos were listed restarts the Worker: start Autopilot's timer then.
+    if (githubApp) this.#wake();
   }
 
   /** The saved pool settings, or null before the owner saves any. */
@@ -358,7 +374,50 @@ export class JobQueue {
     if (expected !== undefined && expected !== version) return false;
     this.#sql.exec(`INSERT INTO settings (id, body, version) VALUES (1, ?, ?)
       ON CONFLICT (id) DO UPDATE SET body = excluded.body, version = excluded.version`, JSON.stringify(settings), version + 1);
+    this.#wake(); // Starts Autopilot's timer when the save turns it on.
     return true;
+  }
+
+  /** The repos Autopilot runs in: the pool setting's, and none without the GitHub App's key. */
+  #autopilotRepos(): readonly string[] {
+    return this.#githubApp ? this.#savedSettings().settings?.autopilotRepos ?? [] : [];
+  }
+
+  /**
+   * Runs Autopilot on every open PR in the setting's repos when a check is due, from the
+   * Durable Object's alarm, so it needs no Runner. The repos come from the saved setting alone.
+   */
+  autopilot(): Promise<void> {
+    return (this.#checking ??= this.#check().finally(() => {
+      this.#checking = undefined;
+      this.#wake();
+    }));
+  }
+
+  async #check(): Promise<void> {
+    const repos = this.#autopilotRepos();
+    this.#sql.exec(`DELETE FROM autopilot WHERE repo NOT IN (SELECT value FROM json_each(?))`, JSON.stringify(repos));
+    if (!repos.length || this.#now() < this.#autopilotDue(repos)) return;
+    for (const repo of repos) {
+      // Cleared mid-check: stop before the next repo, not after the last.
+      if (!this.#autopilotRepos().includes(repo)) continue;
+      // The row is written first, so a check that dies midway still waits out the interval.
+      this.#sql.exec(`INSERT INTO autopilot (repo, checked_at, prs) VALUES (?, ?, '[]')
+        ON CONFLICT (repo) DO UPDATE SET checked_at = excluded.checked_at`, repo, this.#now());
+      const { pullRequests, error } = await checkRepo(repo, this.#githubApp!, this.#fetch, this.#now(),
+        // Only one alarm runs at a time, so the outbox is sent between PRs, not after the check.
+        () => this.deliver().catch(() => {}));
+      this.#sql.exec('UPDATE autopilot SET prs = ?, error = COALESCE(?, error), error_at = CASE WHEN ? IS NULL THEN error_at ELSE ? END WHERE repo = ?',
+        JSON.stringify(pullRequests), error ?? null, error ?? null, this.#now(), repo);
+    }
+    // The interval runs from the end, so a slow check can't run back to back with the next.
+    this.#sql.exec('UPDATE autopilot SET checked_at = ?', this.#now());
+  }
+
+  /** When the next check is due: at once for a repo never checked, else an interval after the oldest check. */
+  #autopilotDue(repos: readonly string[]): number {
+    const [row] = this.#sql.exec('SELECT COUNT(*) AS n, MIN(checked_at) AS at FROM autopilot').toArray();
+    return Number(row!.n) < repos.length ? this.#now() : Number(row!.at) + AUTOPILOT_EVERY_MS;
   }
 
   /** Every named machine's latest snapshot, and how many issues wait for a claim. */
@@ -999,21 +1058,32 @@ export class JobQueue {
       };
     });
 
+    const checked = new Map(this.#sql.exec('SELECT repo, checked_at, error, error_at, prs FROM autopilot').toArray().map((row) => [String(row.repo), row]));
+    const autopilot: OverviewAutopilotRepo[] = this.#autopilotRepos().map((repo) => {
+      const row = checked.get(repo);
+      return {
+        repo,
+        ...(row ? { checkedAgoMs: Math.max(0, now - Number(row.checked_at)) } : {}),
+        ...(row?.error ? { error: String(row.error), errorAgoMs: Math.max(0, now - Number(row.error_at)) } : {}),
+        pullRequests: row ? JSON.parse(String(row.prs)) : [],
+      };
+    });
+
     const issueIds = [...new Set([...claimed, ...queued, ...openPullRequests].map((item) => item.issueId))];
-    if (!issueIds.length) return { issues: {}, claimed, queued, openPullRequests };
+    if (!issueIds.length) return { issues: {}, claimed, queued, openPullRequests, autopilot };
     const issues: Record<string, IssueSummary> = {};
     for (let i = 0; i < issueIds.length; i += STATES_PAGE) {
       const batch = issueIds.slice(i, i + STATES_PAGE);
       const data = await this.#read<{ issues?: { nodes?: { id?: string; identifier?: string; title?: string; url?: string }[] } }>(
         ISSUE_DETAILS, { filter: { id: { in: batch } } });
-      if (!data?.issues?.nodes) return { claimed, queued, openPullRequests };
+      if (!data?.issues?.nodes) return { claimed, queued, openPullRequests, autopilot };
       for (const node of data.issues.nodes) {
         if (node.id && node.identifier && node.url) {
           issues[node.id] = { id: node.id, identifier: node.identifier, title: node.title ?? '', url: node.url };
         }
       }
     }
-    return { issues, claimed, queued, openPullRequests };
+    return { issues, claimed, queued, openPullRequests, autopilot };
   }
 
   /**
@@ -1083,10 +1153,12 @@ export class JobQueue {
     }
   }
 
-  /** Asks to be woken at the earliest time a pending activity can be sent. */
+  /** Asks to be woken at the earliest time a pending activity can be sent or an Autopilot check is due. */
   #wake() {
     const [row] = this.#sql.exec(`SELECT MIN(next_at) AS at FROM outbox o WHERE ${HEAD}`).toArray();
-    if (row?.at != null) this.#schedule(Number(row.at));
+    const repos = this.#autopilotRepos();
+    const times = [...(row?.at != null ? [Number(row.at)] : []), ...(repos.length ? [this.#autopilotDue(repos)] : [])];
+    if (times.length) this.#schedule(Math.min(...times));
   }
 
   #enqueue(sessionId: string, type: RowType, body: string, now: number, queued = false, wait = 0) {

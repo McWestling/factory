@@ -3,7 +3,7 @@ name: Factory
 pitch: The Factory turns ideas into finished software changes, with coding agents doing the building and a human making the decisions.
 url: https://github.com/mcwestling/factory
 created: 2026-11-30
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 At McWestling we build most of our software with coding agents. The Factory is the set of steps and rules we follow when we work with them.
@@ -147,7 +147,7 @@ We built three pieces to connect tools we already use.
 
 - [Skills](https://github.com/mcwestling/factory#skills) give an agent written instructions for each step. You can use them on their own. Setup also installs a pinned version of [Impeccable](https://github.com/pbakaus/impeccable), a design skill, for each agent. You can also call a design pass on a finished pull request, where the agent offers five options for each change to the layout or look and you pick one. If you approve a clone, Impeccable also gives the agent design feedback on its UI edits, in every worktree of that clone and nowhere else.
 - [Hopper](https://github.com/mcwestling/factory/tree/main/packages/hopper#readme) starts an agent in its own Orca workspace when a Linear task is ready. A hosted service keeps the queue of tasks, and a small macOS app on the machine that runs Orca takes the next one. It picks each launch's model by how much of each subscription is left and which resets soonest. It saves its strongest model for deep work that a quick check says needs it.
-- [Verifier](https://github.com/mcwestling/factory/tree/main/packages/verifier#readme) runs the product's checks. Factory’s repo setup installs Verifier and offers Autopilot, which marks a pull request ready when checks and review pass and there are no conflicts. Teams can also let it merge low-risk changes.
+- [Verifier](https://github.com/mcwestling/factory/tree/main/packages/verifier#readme) runs the product's checks. Factory’s repo setup installs Verifier and offers Autopilot, which marks a pull request ready when checks and review pass and there are no conflicts. Teams can also let it merge low-risk changes. Autopilot runs in the repo's GitHub Actions or, to save Actions minutes, in Hopper's hosted service, which never merges.
 
 **What we use**
 

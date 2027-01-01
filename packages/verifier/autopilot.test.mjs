@@ -311,3 +311,26 @@ test('a maintainer edit during labeling stops the merge', async () => {
   assert.equal(f.pr.draft, false);
   assert.ok(!f.writes.some(w => w.method === 'PUT'));
 });
+
+// Cloud Inbox runs the same rules on a timer, so an unchanged status must not be rewritten.
+for (const [name, overrides, state, description] of [
+  ['waiting', {}, 'pending', 'waiting on: review'],
+  ['opted out', { labels: [{ name: 'no-autopilot' }] }, 'success', 'skipped: no-autopilot'],
+]) test('changesOnly leaves an unchanged status alone: ' + name, async () => {
+  const f = fixture(overrides, { review: null }); const original = f.request;
+  let current = [{ context: 'autopilot', state, description }];
+  f.request = async (path, body, method) => !body && path.endsWith('/status') ? { statuses: current } : original(path, body, method);
+  await run({ ...f, changesOnly: true });
+  assert.deepEqual(f.writes, []);
+  current = [{ context: 'autopilot', state, description: 'something older' }];
+  await run({ ...f, changesOnly: true });
+  assert.equal(autopilot(f).description, description);
+  await run(f);
+  assert.equal(f.writes.filter(w => w.body?.context === 'autopilot').length, 2, 'the Actions version still writes every time');
+});
+
+test('the rules load where Node built-ins and process are missing, as in a Worker', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('./autopilot.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /^import /m);
+  assert.doesNotMatch(source, /(?<!globalThis\.|`)\bprocess\b/);
+});

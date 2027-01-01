@@ -5,6 +5,10 @@ once Factory Verifier's checks pass, the review passes and the PR merges
 cleanly, marks the PR ready. By default a person merges it. If any of that stops being
 true, it returns the PR to draft.
 
+It comes in two versions with the same rules: one runs in the repo's GitHub
+Actions, the other in [Hopper's Cloud Inbox](#the-hopper-version). A repo uses
+one or the other.
+
 In the [glossary](../GLOSSARY.md), Autopilot is the part that drives a PR from
 opened to ready. This script does all of that except starting the review.
 
@@ -114,6 +118,30 @@ When Autopilot returns a PR to draft, Linear moves the issue back out of
 scratch PR returned to draft by `github.token`: Linear moved its issue from
 🔍 In Review to 🛠️ Implementing within seconds
 ([run](https://github.com/McWestling/factory/actions/runs/49600422816)).
+
+## The Hopper version
+
+Cloud Inbox can run Autopilot instead, so a repo spends no Actions minutes on
+it. It reads the rules from the same `autopilot.mjs`, so the table above and
+[Back to draft](#back-to-draft) hold for both. These parts differ:
+
+- **When it looks:** about every 2 minutes at every open PR in each listed
+  repo, whether or not a Runner is on. It doesn't wait for GitHub events.
+- **Who it is:** a GitHub App you create, which holds a token for one repo at a
+  time. It writes the `autopilot` status only when the state or description
+  changes.
+- **Merging:** it never merges. [Low-risk merges](#optional-low-risk-merges)
+  need the Actions version.
+- **When Cloud Inbox is down:** PRs stop moving until it is back.
+
+A repo that uses it has no `autopilot.yml`, `autopilot-pr.yml` or
+`scripts/autopilot.mjs`: two versions on one repo would write over each other.
+It still needs Factory Verifier, the `review` status and the ruleset from
+[Turning it on](#turning-it-on). Its `AGENTS.md` review rule says Hopper runs
+Autopilot, which is how `do-repo-setup` knows to leave the workflows out.
+
+Create the App and list the repo in
+[Cloud Inbox's README](../packages/hopper/cloud-inbox/README.md#autopilot).
 
 ## Limits
 

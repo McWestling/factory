@@ -23,6 +23,9 @@ interface Env {
   VIEWERS?: string;
   /** Optional: lets the PR check read private repos. */
   GITHUB_TOKEN?: string;
+  /** The GitHub App Autopilot writes as. The key is read here and held in memory only. */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
   /** Optional, together: WorkOS AuthKit sign-in for the owner page. */
   WORKOS_API_KEY?: string;
   WORKOS_CLIENT_ID?: string;
@@ -146,7 +149,9 @@ export class Machine extends DurableObject<Env> {
 
   get #jobs(): JobQueue {
     return (this.#queue ??= new JobQueue(this.ctx.storage.sql, this.#app, (at) => void this.ctx.storage.setAlarm(at),
-      undefined, undefined, this.env.GITHUB_TOKEN || undefined));
+      undefined, undefined, this.env.GITHUB_TOKEN || undefined,
+      this.env.GITHUB_APP_ID && this.env.GITHUB_APP_PRIVATE_KEY
+        ? { appId: this.env.GITHUB_APP_ID, privateKey: this.env.GITHUB_APP_PRIVATE_KEY } : undefined));
   }
 
   startInstall(redirectUri: string, admin: boolean) { return this.#app.startInstall(redirectUri, admin); }
@@ -158,7 +163,10 @@ export class Machine extends DurableObject<Env> {
   disconnect() { return this.#app.disconnect(); }
 
   /** Delivers the outbox. Fires right after a queue change and again for each retry. */
-  async alarm() { await this.#jobs.deliver(); }
+  // The outbox first, then Autopilot, which needs no Runner. Neither stops the other.
+  async alarm() {
+    try { await this.#jobs.deliver(); } finally { await this.#jobs.autopilot(); }
+  }
 
   webhook(event: AgentEvent | MergeEvent | DelegatedEvent) { return this.#jobs.webhook(event); }
 

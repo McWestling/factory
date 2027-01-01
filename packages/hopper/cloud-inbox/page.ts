@@ -256,6 +256,23 @@ function renderOverview(overview: Overview): string {
     waiting.push(renderRow(issueLink(pr.issueId, overview.issues), prLink(pr.url), waitingStep(pr.reading)));
   }
 
+  // Autopilot's PRs that no Hopper launch already listed above, by their title.
+  const autopilot = overview.autopilot ?? [];
+  for (const { pullRequests, checkedAgoMs = 0 } of autopilot) {
+    for (const pr of pullRequests) {
+      if (seenPrs.has(pr.url)) continue;
+      seenPrs.add(pr.url);
+      // `verifier` and `reviewed` are placeholders: only the `autopilot` status is known here.
+      const reading = { ageMs: checkedAgoMs, draft: pr.draft, verifier: 'success' as const, reviewed: true, autopilot: pr, needsYou: false };
+      const ready = isReadyToMerge(reading);
+      (ready ? needsYou : waiting).push(renderRow(escape(pr.title), prLink(pr.url),
+        ready ? needsYouStep(reading) : pr.description.startsWith('skipped') ? 'Held by the no-autopilot label' : waitingStep(reading)));
+    }
+  }
+  const checks = autopilot.map(({ repo, checkedAgoMs, error, errorAgoMs = 0 }) => `<li>${escape(repo)} — ${
+    checkedAgoMs === undefined ? 'Not checked yet' : `Checked ${formatAge(checkedAgoMs)} ago`}${
+    error ? ` · Last error ${formatAge(errorAgoMs)} ago: ${escape(error)}` : ' · No errors'}</li>`);
+
   const notice = overview.issues === undefined && (needsYou.length || running.length || upNext.length || waiting.length)
     ? `<p role="alert">Couldn't load issue details from Linear.</p>\n` : '';
   const groups = [
@@ -265,7 +282,10 @@ function renderOverview(overview: Overview): string {
     ['waiting', 'Waiting', 'Nothing waiting right now.', waiting],
   ] as const;
   return `${notice}${groups.map(([id, title, empty, items]) =>
-    `<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>\n${items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${empty}</p>`}\n</section>`).join('\n')}`;
+    `<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>\n${items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${empty}</p>`}\n</section>`).join('\n')}
+<section aria-labelledby="autopilot"><h2 id="autopilot">Autopilot</h2>
+${checks.length ? `<ul>\n${checks.join('\n')}\n</ul>` : '<p>Off. Cloud Inbox runs Autopilot in the repos listed under Autopilot repos below, once it has a GitHub App key.</p>'}
+</section>`;
 }
 
 async function page(request: Request, config: Config, inbox: Pick<Inbox, 'settings' | 'users' | 'overview'>, now: number): Promise<Response> {
@@ -513,6 +533,17 @@ ${ids.map((id) => `<p><label><input type="checkbox" name="allowed" value="${esca
         .map(([name, label]) => `<p><label>${marked(label!, invalid === name)}<br>${input(name!, form.get(name!) ?? '', invalid === name)}</label></p>`)
         .join('\n'),
       read: (form) => ({ skill: form.get('skill')?.trim() ?? '', refineRepo: form.get('refineRepo')?.trim() || undefined }),
+    },
+  },
+  autopilot: {
+    title: 'Autopilot repos',
+    keys: ['autopilotRepos'],
+    edit: {
+      fields: ({ autopilotRepos = [] }) => [['autopilotRepos', autopilotRepos.join(' ')]],
+      render: (form, invalid) => `<p><label>${marked('Repos Cloud Inbox runs Autopilot in (owner/name, separated by spaces; empty for off)', invalid !== undefined)}<br>${
+        input('autopilotRepos', form.get('autopilotRepos') ?? '', invalid !== undefined, ' size="60"')}</label></p>
+<p>List a repo here only after removing its Autopilot workflows. A repo uses one version or the other.</p>`,
+      read: (form) => ({ autopilotRepos: (form.get('autopilotRepos') ?? '').split(/[\s,]+/).filter(Boolean) }),
     },
   },
 };
