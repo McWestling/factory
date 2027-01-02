@@ -4,7 +4,7 @@
 // It holds no Linear credential. Everything Cloud Inbox sends is untrusted input.
 
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -482,7 +482,8 @@ const LEAN_SETTINGS_PATH = '.claude/settings.local.json';
 
 /**
  * Writes `<worktree>/.claude/settings.local.json` when absent and lists it once in
- * `<git-common-dir>/info/exclude`. Existing files stay untouched, and failures only log.
+ * `<git-common-dir>/info/exclude`. Rejects a symlinked `.claude` so writes stay inside
+ * the worktree, leaves existing files untouched, and only logs failures.
  */
 async function writeLeanSettings(
   deps: Deps,
@@ -490,10 +491,17 @@ async function writeLeanSettings(
   leanSettings: Record<string, unknown>,
   log: (outcome: string) => void,
 ): Promise<void> {
-  const file = join(worktree, '.claude', 'settings.local.json');
+  const dir = join(worktree, '.claude');
+  const file = join(dir, 'settings.local.json');
   try {
     if (!statSync(worktree).isDirectory()) throw new Error('worktree is not a directory');
-    mkdirSync(dirname(file), { recursive: true });
+    try {
+      const entry = lstatSync(dir);
+      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error('.claude is not a real directory');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      mkdirSync(dir);
+    }
   } catch {
     log('lean-settings-write-failed');
     return;

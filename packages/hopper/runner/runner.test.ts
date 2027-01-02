@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
@@ -3666,6 +3666,31 @@ test('a write failure is logged and the launch still happens', async () => {
   assert.equal(agentLaunches(fGone.argv).length, 1);
   assert.ok(fGone.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
   assert.equal(JSON.parse(readFileSync(fGone.deps.status, 'utf8')).lastError, null);
+});
+
+test('a symlinked .claude directory is rejected without writing outside the worktree', async () => {
+  const fixture = gitWorktreeFixture();
+  const outside = mkdtempSync(join(tmpdir(), 'runner-outside-'));
+  symlinkSync(outside, join(fixture.worktree, '.claude'));
+  const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+  const f = await leanFakes('review', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'review-launched');
+  assert.equal(agentLaunches(f.argv).length, 1);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.ok(f.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
+
+  // A dangling symlink is also rejected without creating the target outside the worktree.
+  const second = fixture.addWorktree('wt-dangling', 'someone/abc-456-dangling');
+  symlinkSync(join(outside, 'missing-dir'), join(second, '.claude'));
+  const fDangling = await leanFakes('closeout', second, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, fDangling.deps, await fDangling.claim()), 'closeout-launched');
+  assert.equal(agentLaunches(fDangling.argv).length, 1);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.ok(fDangling.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(fDangling.deps.status, 'utf8')).lastError, null);
 });
 
 test('an exclude update failure is logged and the launch still happens', async () => {

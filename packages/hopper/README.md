@@ -107,9 +107,16 @@ When `leanSettings` is set, the Runner writes the object to
 fix, closeout, and reused-worktree implement launches, and adds
 `.claude/settings.local.json` once to `<git-common-dir>/info/exclude` so
 `git status --porcelain` stays clean. Existing files are never overwritten,
-fresh implement launches (through `orca worktree create`) and attended refine
+a symlinked `.claude` is rejected so writes stay inside the worktree, fresh
+implement launches (through `orca worktree create`) and attended refine
 launches write nothing, and a write or exclude failure is only logged so the
-launch still goes ahead. For example:
+launch still goes ahead.
+
+The Runner reads `config.json` only at startup, so after adding or changing
+`leanSettings`, restart the Runner — for an installed LaunchAgent, run
+`npm run setup -- --runner-only` from a clean `main` checkout (or
+`sh packages/hopper/runner/launchd/install.sh --stop-runner && sh packages/hopper/runner/launchd/install.sh --start-runner`);
+for a foreground run, restart `npm run runner`. For example:
 
 ```json
 {
