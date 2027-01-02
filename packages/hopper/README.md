@@ -100,6 +100,36 @@ For manual configuration, copy [config.example.json](config.example.json) to
 | `inboxUrl` | Deployed Cloud Inbox URL, including `/hopper`. |
 | `bearerSecret` | This machine's secret from Cloud Inbox's `MACHINES`. |
 | `machine` | Machine name used in Runner error messages. |
+| `leanSettings` | Optional JSON object written unchanged to `<worktree>/.claude/settings.local.json` before a review, fix, closeout, or reused-worktree implement launch when that file does not already exist. |
+
+When `leanSettings` is set, the Runner writes the object to
+`<worktree>/.claude/settings.local.json` before `orca agent launch` for review,
+fix, closeout, and reused-worktree implement launches, and adds
+`.claude/settings.local.json` once to `<git-common-dir>/info/exclude` so
+`git status --porcelain` stays clean. Existing files are never overwritten,
+a symlinked `.claude` is rejected so writes stay inside the worktree, fresh
+implement launches (through `orca worktree create`) and attended refine
+launches write nothing, and a write or exclude failure is only logged so the
+launch still goes ahead.
+
+The Runner reads `config.json` only at startup, so after adding or changing
+`leanSettings`, restart the Runner — for an installed LaunchAgent, run
+`npm run setup -- --runner-only` from a clean `main` checkout (or
+`sh packages/hopper/runner/launchd/install.sh --stop-runner && sh packages/hopper/runner/launchd/install.sh --start-runner`);
+for a foreground run, restart `npm run runner`. For example:
+
+```json
+{
+  "leanSettings": {
+    "deniedMcpServers": [
+      { "serverName": "claude.ai PostHog" },
+      { "serverName": "claude.ai Fastmail" },
+      { "serverName": "claude.ai Claude Docs" },
+      { "serverName": "claude-in-chrome" }
+    ]
+  }
+}
+```
 
 From `packages/hopper`, run the configured Runner in the foreground:
 

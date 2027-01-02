@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
@@ -1752,6 +1752,11 @@ const badConfigs: [string, unknown][] = [
   ['an inbox URL with a query', { ...valid, inboxUrl: 'https://inbox.example/hopper?x=1' }],
   ['no secret', { ...valid, bearerSecret: '' }],
   ['no machine', { ...valid, machine: undefined }],
+  ['a null leanSettings', { ...valid, leanSettings: null }],
+  ['an array leanSettings', { ...valid, leanSettings: [] }],
+  ['a string leanSettings', { ...valid, leanSettings: '{}' }],
+  ['a numeric leanSettings', { ...valid, leanSettings: 42 }],
+  ['a boolean leanSettings', { ...valid, leanSettings: true }],
 ];
 for (const [label, value] of badConfigs) {
   test(`config with ${label} is refused`, () => {
@@ -1759,6 +1764,15 @@ for (const [label, value] of badConfigs) {
     assert.throws(() => loadConfig(writeConfig(dir, value)));
   });
 }
+
+test('config loads an optional leanSettings object unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'runner-'));
+  const leanSettings = {
+    deniedMcpServers: [{ serverName: 'claude.ai PostHog' }, { serverName: 'claude-in-chrome' }],
+    custom: { nested: true },
+  };
+  assert.deepEqual(loadConfig(writeConfig(dir, { ...valid, leanSettings })), { ...config, leanSettings });
+});
 
 const runner = new URL('./runner.ts', import.meta.url).pathname;
 const exits: [string, (home: string) => void][] = [
@@ -3487,4 +3501,205 @@ test('a migrated v9 review without a stored key keeps manual guidance and lastEr
   assert.deepEqual(f.updates, [['response', `An agent is working in the worktree for someone/abc-123-do-the-thing on Example Mac; nothing launched. ${reviewByHand}`]]);
   assert.equal(failedBody, undefined);
   assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError?.outcome, 'review-agent-working');
+});
+
+const sampleLeanSettings = {
+  deniedMcpServers: [
+    { serverName: 'claude.ai PostHog' },
+    { serverName: 'claude.ai Fastmail' },
+    { serverName: 'claude.ai Claude Docs' },
+    { serverName: 'claude-in-chrome' },
+  ],
+};
+
+/** A real git repo with one linked worktree at `branch`, returning paths to both and `<git-common-dir>/info/exclude`. */
+function gitWorktreeFixture(branch = goodTask.branchName) {
+  const root = mkdtempSync(join(tmpdir(), 'runner-lean-'));
+  const repo = join(root, 'repo');
+  const worktree = join(root, 'wt-1');
+  const git = (cwd: string, ...args: string[]) => {
+    const res = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+    assert.equal(res.status, 0, `git ${args.join(' ')} failed: ${res.stderr}`);
+    return res.stdout;
+  };
+  mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'README.md'), 'hello\n');
+  git(repo, 'add', 'README.md');
+  git(repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
+  git(repo, 'worktree', 'add', '-q', '-b', branch, worktree);
+  const exclude = join(repo, '.git', 'info', 'exclude');
+  const addWorktree = (name: string, nextBranch: string) => {
+    const path = join(root, name);
+    git(repo, 'worktree', 'add', '-q', '-b', nextBranch, path);
+    return path;
+  };
+  return { root, repo, worktree, exclude, addWorktree, git };
+}
+
+/** Wires a fake Runner whose Orca points at `worktree` and whose `git` calls run for real, capturing file state at launch time. */
+async function leanFakes(
+  kind: 'review' | 'fix' | 'closeout' | 'reused-implement' | 'refine' | 'fresh-implement',
+  worktreePath: string,
+  excludePath?: string,
+) {
+  const wt = { ...matchingWorktree, path: worktreePath };
+  const f = kind === 'review' ? await reviewFakes(reviewTask, [ok], [wt])
+    : kind === 'fix' ? await reviewFakes({ ...reviewTask, kind: 'fix', fixReason: 'needs fix: verifier' }, [ok], [wt])
+    : kind === 'closeout' ? await closeoutFakes(closeoutTask, [ok], [wt])
+    : kind === 'reused-implement' ? await retryFakes({ worktrees: [wt] })
+    : kind === 'refine' ? await retryFakes({ task: refineTask, worktrees: [wt] })
+    : await retryFakes({ worktrees: [] });
+  const logs: Record<string, string | number>[] = [];
+  f.deps.log = (fields) => { logs.push(fields); };
+  const seenAtLaunch: { settings: string | null; exclude: string | null }[] = [];
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (file === 'git') return execFileWith(file, args, timeout, options);
+    if (args[0] === 'agent' && args[1] === 'launch') {
+      const filePath = join(worktreePath, '.claude', 'settings.local.json');
+      seenAtLaunch.push({
+        settings: fs.existsSync(filePath) ? readFileSync(filePath, 'utf8') : null,
+        exclude: excludePath && fs.existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : null,
+      });
+    }
+    return exec(file, args, timeout, options);
+  };
+  return { ...f, logs, seenAtLaunch };
+}
+
+for (const [kind, expectedOutcome] of [
+  ['review', 'review-launched'],
+  ['fix', 'fix-launched'],
+  ['closeout', 'closeout-launched'],
+  ['reused-implement', 'launched'],
+] as const) {
+  test(`with leanSettings set, a ${kind} launch writes .claude/settings.local.json before orca agent launch and excludes it once`, async () => {
+    const fixture = gitWorktreeFixture();
+    const f = await leanFakes(kind, fixture.worktree, fixture.exclude);
+    const leanConfig: RunnerConfig = { ...config, leanSettings: sampleLeanSettings };
+    assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), expectedOutcome);
+    assert.equal(f.seenAtLaunch.length, 1);
+    assert.deepEqual(JSON.parse(f.seenAtLaunch[0]!.settings!), sampleLeanSettings);
+    const excludeAtLaunch = f.seenAtLaunch[0]!.exclude!.split(/\r?\n/).filter((line) => line === '.claude/settings.local.json');
+    assert.deepEqual(excludeAtLaunch, ['.claude/settings.local.json']);
+    assert.equal(fixture.git(fixture.worktree, 'status', '--porcelain'), '');
+
+    // A second worktree in the same repo writes its own file without duplicating the exclude line.
+    const secondWorktree = fixture.addWorktree('wt-2', 'someone/abc-456-second');
+    const second = await leanFakes('closeout', secondWorktree, fixture.exclude);
+    assert.equal(await handleJob(leanConfig, second.deps, await second.claim()), 'closeout-launched');
+    assert.deepEqual(JSON.parse(readFileSync(join(secondWorktree, '.claude', 'settings.local.json'), 'utf8')), sampleLeanSettings);
+    const afterSecond = readFileSync(fixture.exclude, 'utf8').split(/\r?\n/).filter((line) => line === '.claude/settings.local.json');
+    assert.deepEqual(afterSecond, ['.claude/settings.local.json']);
+    assert.equal(fixture.git(secondWorktree, 'status', '--porcelain'), '');
+  });
+}
+
+test('exclude update adds a separating newline when info/exclude lacks a trailing newline, and creates info/exclude when absent', async () => {
+  const withoutNewline = gitWorktreeFixture();
+  writeFileSync(withoutNewline.exclude, '# existing comment');
+  const f1 = await leanFakes('review', withoutNewline.worktree, withoutNewline.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f1.deps, await f1.claim()), 'review-launched');
+  assert.equal(readFileSync(withoutNewline.exclude, 'utf8'), '# existing comment\n.claude/settings.local.json\n');
+  assert.equal(withoutNewline.git(withoutNewline.worktree, 'status', '--porcelain'), '');
+
+  const missingExclude = gitWorktreeFixture();
+  fs.rmSync(missingExclude.exclude, { force: true });
+  const f2 = await leanFakes('closeout', missingExclude.worktree, missingExclude.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f2.deps, await f2.claim()), 'closeout-launched');
+  assert.equal(readFileSync(missingExclude.exclude, 'utf8'), '.claude/settings.local.json\n');
+  assert.equal(missingExclude.git(missingExclude.worktree, 'status', '--porcelain'), '');
+});
+
+test('an existing .claude/settings.local.json is left untouched', async () => {
+  const fixture = gitWorktreeFixture();
+  const settingsPath = join(fixture.worktree, '.claude', 'settings.local.json');
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writeFileSync(settingsPath, '{"keep":true}\n');
+  const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+  const f = await leanFakes('review', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'review-launched');
+  assert.equal(readFileSync(settingsPath, 'utf8'), '{"keep":true}\n');
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.ok(!f.logs.some((entry) => String(entry.outcome).startsWith('lean-settings-')));
+});
+
+test('with no leanSettings set, no file is written and the launch argv is unchanged', async () => {
+  const fixture = gitWorktreeFixture();
+  const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+  const f = await leanFakes('closeout', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'closeout-launched');
+  assert.equal(fs.existsSync(join(fixture.worktree, '.claude', 'settings.local.json')), false);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.deepEqual(agentLaunches(f.argv), [['agent', 'launch', '--agent', 'claude',
+    '--worktree', `path:${fixture.worktree}`, '--model', 'claude-opus-5-5', '--effort', 'high',
+    '--prompt', '/do-closeout ABC-123\nDelegated run: nobody is watching this session.', '--json']]);
+});
+
+for (const kind of ['refine', 'fresh-implement'] as const) {
+  test(`a ${kind} launch writes nothing even with leanSettings set`, async () => {
+    const fixture = gitWorktreeFixture();
+    const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+    const f = await leanFakes(kind, fixture.worktree, fixture.exclude);
+    assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'launched');
+    assert.equal(fs.existsSync(join(fixture.worktree, '.claude', 'settings.local.json')), false);
+    assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  });
+}
+
+test('a write failure is logged and the launch still happens', async () => {
+  const fixture = gitWorktreeFixture();
+  // Blocking `.claude` with a regular file forces the settings write to fail.
+  writeFileSync(join(fixture.worktree, '.claude'), 'not a directory');
+  const f = await leanFakes('review', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'review-launched');
+  assert.equal(agentLaunches(f.argv).length, 1);
+  assert.ok(f.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
+
+  // A missing worktree directory logs the write failure without creating the directory and still attempts launch.
+  const gone = join(fixture.root, 'gone-worktree');
+  const fGone = await leanFakes('closeout', gone);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, fGone.deps, await fGone.claim()), 'closeout-launched');
+  assert.equal(fs.existsSync(gone), false);
+  assert.equal(agentLaunches(fGone.argv).length, 1);
+  assert.ok(fGone.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(fGone.deps.status, 'utf8')).lastError, null);
+});
+
+test('a symlinked .claude directory is rejected without writing outside the worktree', async () => {
+  const fixture = gitWorktreeFixture();
+  const outside = mkdtempSync(join(tmpdir(), 'runner-outside-'));
+  symlinkSync(outside, join(fixture.worktree, '.claude'));
+  const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+  const f = await leanFakes('review', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'review-launched');
+  assert.equal(agentLaunches(f.argv).length, 1);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.ok(f.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
+
+  // A dangling symlink is also rejected without creating the target outside the worktree.
+  const second = fixture.addWorktree('wt-dangling', 'someone/abc-456-dangling');
+  symlinkSync(join(outside, 'missing-dir'), join(second, '.claude'));
+  const fDangling = await leanFakes('closeout', second, fixture.exclude);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, fDangling.deps, await fDangling.claim()), 'closeout-launched');
+  assert.equal(agentLaunches(fDangling.argv).length, 1);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.ok(fDangling.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-write-failed'));
+  assert.equal(JSON.parse(readFileSync(fDangling.deps.status, 'utf8')).lastError, null);
+});
+
+test('an exclude update failure is logged and the launch still happens', async () => {
+  // A plain directory (not a git worktree) lets the file write succeed while `git rev-parse --git-common-dir` fails.
+  const nonGitDir = mkdtempSync(join(tmpdir(), 'runner-nongit-'));
+  const f = await leanFakes('fix', nonGitDir);
+  assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'fix-launched');
+  assert.equal(agentLaunches(f.argv).length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(nonGitDir, '.claude', 'settings.local.json'), 'utf8')), sampleLeanSettings);
+  assert.ok(f.logs.some((entry) => entry.event === 'job' && entry.outcome === 'lean-settings-exclude-failed'));
+  assert.equal(JSON.parse(readFileSync(f.deps.status, 'utf8')).lastError, null);
 });

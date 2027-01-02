@@ -4,11 +4,11 @@
 // It holds no Linear credential. Everything Cloud Inbox sends is untrusted input.
 
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, extname, isAbsolute, join, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRACT_VERSION, ENDED_STATUSES, JOB_KINDS, LIVE_STATUSES, PULL_REQUEST, REFUSAL_STATUS, type ClaimedJob, type FailureBody, type FailureReason, type Head, type IssueStates, type JobKind, type Outcome as JobOutcome, type Refusal, type Task, type UpdateType, type Watch, type Watching } from '../contract.ts';
 import { isLaunchEvidence, type Claim, type LaunchEvidence } from '../job.ts';
@@ -32,6 +32,8 @@ export type RunnerConfig = {
   bearerSecret: string;
   /** The Linear app's name, as Cloud Inbox's queued thought shows it. */
   machine: string;
+  /** Optional Claude Code settings written into `.claude/settings.local.json` before follow-up launches. */
+  leanSettings?: Record<string, unknown>;
   /** Pool settings still in `config.json`: ignored, and named once in the start log. */
   moved?: string[];
 };
@@ -182,7 +184,7 @@ export function loadConfig(path = CONFIG_PATH): RunnerConfig {
     throw new Error(`config \`${key}\` must be ${expected}`);
   };
 
-  const { inboxUrl, bearerSecret, machine } = raw;
+  const { inboxUrl, bearerSecret, machine, leanSettings } = raw;
   let url: URL | undefined;
   try {
     url = new URL(String(inboxUrl));
@@ -190,11 +192,13 @@ export function loadConfig(path = CONFIG_PATH): RunnerConfig {
   if (!url || url.protocol !== 'https:' || url.search || url.hash) fail('inboxUrl', 'an https URL with no query');
   if (!isText(bearerSecret)) fail('bearerSecret', 'a nonempty string');
   if (!isText(machine)) fail('machine', 'a nonempty string');
+  if (leanSettings !== undefined && !isObject(leanSettings)) fail('leanSettings', 'a JSON object');
   const moved = SETTING_KEYS.filter((key) => Object.hasOwn(raw, key));
   return {
     inboxUrl: url!.href.replace(/\/+$/, ''),
     bearerSecret: bearerSecret as string,
     machine: machine as string,
+    ...(leanSettings !== undefined ? { leanSettings: leanSettings as Record<string, unknown> } : {}),
     ...(moved.length ? { moved } : {}),
   };
 }
@@ -472,6 +476,57 @@ export function launchArgs(pool: PoolSettings, repoPath: string, model: string, 
     '--linear-issue', task.identifier,
     '--json',
   ];
+}
+
+const LEAN_SETTINGS_PATH = '.claude/settings.local.json';
+
+/**
+ * Writes `<worktree>/.claude/settings.local.json` when absent and lists it once in
+ * `<git-common-dir>/info/exclude`. Rejects a symlinked `.claude` so writes stay inside
+ * the worktree, leaves existing files untouched, and only logs failures.
+ */
+async function writeLeanSettings(
+  deps: Deps,
+  worktree: string,
+  leanSettings: Record<string, unknown>,
+  log: (outcome: string) => void,
+): Promise<void> {
+  const dir = join(worktree, '.claude');
+  const file = join(dir, 'settings.local.json');
+  try {
+    if (!statSync(worktree).isDirectory()) throw new Error('worktree is not a directory');
+    try {
+      const entry = lstatSync(dir);
+      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error('.claude is not a real directory');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      mkdirSync(dir);
+    }
+  } catch {
+    log('lean-settings-write-failed');
+    return;
+  }
+  try {
+    writeFileSync(file, `${JSON.stringify(leanSettings, null, 2)}\n`, { flag: 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+    log('lean-settings-write-failed');
+    return;
+  }
+  try {
+    const common = (await deps.exec('git', ['-C', worktree, 'rev-parse', '--git-common-dir'], 10_000)).stdout.trim();
+    if (!common) throw new Error('empty git-common-dir');
+    const exclude = join(resolve(worktree, common), 'info', 'exclude');
+    let existing = '';
+    try { existing = readFileSync(exclude, 'utf8'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (existing.split(/\r?\n/).includes(LEAN_SETTINGS_PATH)) return;
+    mkdirSync(dirname(exclude), { recursive: true });
+    const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+    appendFileSync(exclude, `${prefix}${LEAN_SETTINGS_PATH}\n`);
+  } catch {
+    log('lean-settings-exclude-failed');
+  }
 }
 
 /** The exact argv for `orca agent launch` in an existing worktree (a retry or follow-up). */
@@ -1163,6 +1218,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   const args = isFollowUp(stage) ? agentLaunchArgs(pool, worktree!, model, identifier, skill, extra)
     : worktree ? agentLaunchArgs(pool, worktree, model, identifier, pool.skill)
     : launchArgs(pool, repoPath, model, { identifier, branchName }, stage);
+  if (worktree && config.leanSettings) await writeLeanSettings(deps, worktree, config.leanSettings, log);
   const reply: Reply = {};
   let code = await orca(deps.exec, args, reply);
   if (code === 'runtime_unavailable') code = await orca(deps.exec, args, reply);
