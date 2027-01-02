@@ -459,8 +459,8 @@ export async function askJudge(deps: Pick<Deps, 'exec' | 'criteria'>, judge: Mod
   return { answer: found[1]!.toLowerCase() as 'yes' | 'no', reason };
 }
 
-/** The exact argv for `orca worktree create`, per docs/issue-format.md. */
-export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, stage: Exclude<Stage, FollowUp> = 'implement') {
+/** The exact argv for `orca worktree create`, per docs/issue-format.md. `withAgent` false leaves the agent to a later `orca agent launch`. */
+export function launchArgs(pool: PoolSettings, repoPath: string, model: string, task: Pick<Task, 'identifier' | 'branchName'>, stage: Exclude<Stage, FollowUp> = 'implement', withAgent = true) {
   const { agent, id, effort } = settings(pool, model);
   const skill = stage === 'refine' ? 'do-refine' : pool.skill;
   return [
@@ -468,10 +468,12 @@ export function launchArgs(pool: PoolSettings, repoPath: string, model: string, 
     '--name', task.branchName.split('/').pop()!,
     '--repo', `path:${repoPath}`,
     '--branch', task.branchName,
-    '--agent', agent,
-    '--model', id,
-    ...(effort ? ['--effort', effort] : []),
-    `--prompt=${agent === 'codex' ? '$' : '/'}${skill} ${task.identifier}\n${stage === 'refine' ? ATTENDED : DELEGATED}`,
+    ...(withAgent ? [
+      '--agent', agent,
+      '--model', id,
+      ...(effort ? ['--effort', effort] : []),
+      `--prompt=${agent === 'codex' ? '$' : '/'}${skill} ${task.identifier}\n${stage === 'refine' ? ATTENDED : DELEGATED}`,
+    ] : []),
     '--setup', skill === 'do-implement' ? 'run' : 'skip',
     '--linear-issue', task.identifier,
     '--json',
@@ -479,6 +481,22 @@ export function launchArgs(pool: PoolSettings, repoPath: string, model: string, 
 }
 
 const LEAN_SETTINGS_PATH = '.claude/settings.local.json';
+/** How long one launch call may take; a split launch's two calls share it. */
+const LAUNCH_TIMEOUT = 120_000;
+
+/**
+ * Whether this repo asks Orca to hold the agent until its setup script has finished. Orca holds only an agent the
+ * create call starts, so such a repo keeps the single call.
+ * ponytail: reads the registered checkout's orca.yaml, not the new worktree's; read the base branch's copy if they ever differ.
+ */
+function waitsForSetup(row: Record<string, unknown>, repoPath: string): boolean {
+  if (isObject(row.hookSettings) && row.hookSettings.setupAgentStartupPolicy === 'wait-for-setup') return true;
+  try {
+    return /^setupAgentStartupPolicy:\s*["']?wait-for-setup\b/m.test(readFileSync(join(repoPath, 'orca.yaml'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Writes `<worktree>/.claude/settings.local.json` when absent and lists it once in
@@ -547,10 +565,10 @@ function reviewerLine(pool: PoolSettings, { name, reason }: { name: string; reas
 // Open, create and its retry stay well inside Cloud Inbox's 10-minute lease. A review's, closeout's or retry's worst case
 // (open, lookups, judge, ps, launch, retry and replay) comes near or slightly over it; an expired lease stays on this machine and its record recovers it.
 // ponytail: a create killed at its timeout may leave a worktree behind; the job still fails.
-async function orca(exec: Exec, args: string[], reply?: Reply): Promise<string | null> {
+async function orca(exec: Exec, args: string[], reply?: Reply, timeout = args[0] === 'open' ? 60_000 : args[1] === 'set' ? 30_000 : LAUNCH_TIMEOUT): Promise<string | null> {
   let stdout: string;
   try {
-    ({ stdout } = await exec('orca', args, args[0] === 'open' ? 60_000 : args[1] === 'set' ? 30_000 : 120_000));
+    ({ stdout } = await exec('orca', args, timeout));
   } catch (error) {
     // Orca prints its JSON error and exits non-zero; no output means it never ran.
     stdout = String((error as { stdout?: unknown }).stdout ?? '');
@@ -1135,6 +1153,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   }
   let repos: unknown[];
   let paths: string[];
+  let repoRow: Record<string, unknown> = {};
   try {
     const listing = JSON.parse((await deps.exec('orca', ['repo', 'list', '--json'], 30_000)).stdout);
     if (listing?.ok !== true || !Array.isArray(listing.result?.repos)) throw new Error('invalid repo list');
@@ -1145,6 +1164,7 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
       if (!isCheckoutOf(row, issue.repo)) continue;
       if (!isText(row.path) || !isAbsolute(row.path) || row.path.includes('\0')) throw new Error('invalid repo path');
       paths.push(row.path);
+      repoRow = row;
     }
   } catch {
     return refuse('orca-repos-unreadable', `Couldn't read registered repos from Orca on ${config.machine}. Check \`orca repo list --json\`. ${retry}`);
@@ -1205,26 +1225,50 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
     }
   }
 
+  // A lean first launch creates the worktree with no agent, writes the file, then starts the agent in it.
+  let split = stage === 'implement' && !worktree && config.leanSettings !== undefined;
+  if (split && waitsForSetup(repoRow, repoPath)) {
+    split = false;
+    log('lean-settings-skipped-setup-wait');
+  }
+  // A split launch is marked reused up front: its worktree exists before its agent does, so a reclaim must not take the worktree as the launch.
   const launch: Launch = { at: (deps.now ?? Date.now)(), repo: repoPath, branch: branchName, model, stage, launched: false, thoughtPosted: false,
     ...(stage === 'implement' ? { githubRepo: issue.repo, ...(fableCheck ? { fableCheck } : {}) } : {}),
     ...(reviewer ? { reviewer: `${reviewer.name} (${reviewer.reason})` } : {}),
-    ...(stage === 'implement' && worktree ? { reused: true } : {}), ...(note ? { note } : {}) };
+    ...(stage === 'implement' && (worktree || split) ? { reused: true } : {}), ...(note ? { note } : {}) };
   if (!record(deps, log, (launches) => { launches[claim.sessionId] = launch; })) {
     return refuse('launch-record-failed', `Couldn't save the launch intent. Check the Runner config directory is writable. ${retry}`);
   }
   const extra = stage === 'fix'
     ? `Autopilot: ${task.fixReason}.${task.fixReason?.includes('conflicts with main') ? ' Merge the default branch first.' : ''}`
     : reviewer && reviewerLine(pool, reviewer);
-  const args = isFollowUp(stage) ? agentLaunchArgs(pool, worktree!, model, identifier, skill, extra)
-    : worktree ? agentLaunchArgs(pool, worktree, model, identifier, pool.skill)
-    : launchArgs(pool, repoPath, model, { identifier, branchName }, stage);
-  if (worktree && config.leanSettings) await writeLeanSettings(deps, worktree, config.leanSettings, log);
-  const reply: Reply = {};
-  let code = await orca(deps.exec, args, reply);
-  if (code === 'runtime_unavailable') code = await orca(deps.exec, args, reply);
-  // A lost reply may have started the agent: replay it once by its id, never as a fresh launch.
-  if (worktree && code === 'agent_session_operation_unknown' && reply.operationId) {
-    code = await orca(deps.exec, [...args, '--retry-launch', reply.operationId]);
+  const created: Reply = {};
+  const reply: Reply = split ? {} : created;
+  const now = deps.now ?? Date.now;
+  const started = now();
+  let code: string | null = null;
+  if (split) {
+    const create = launchArgs(pool, repoPath, model, { identifier, branchName }, 'implement', false);
+    code = await orca(deps.exec, create, created);
+    if (code === 'runtime_unavailable') code = await orca(deps.exec, create, created);
+    if (!code) {
+      if (created.worktree?.startsWith('path:')) worktree = created.worktree.slice('path:'.length);
+      else code = 'orca_bad_output';
+    }
+  }
+  if (!code) {
+    const args = isFollowUp(stage) ? agentLaunchArgs(pool, worktree!, model, identifier, skill, extra)
+      : worktree ? agentLaunchArgs(pool, worktree, model, identifier, pool.skill)
+      : launchArgs(pool, repoPath, model, { identifier, branchName }, stage);
+    if (worktree && config.leanSettings) await writeLeanSettings(deps, worktree, config.leanSettings, log);
+    // The split launch's second call gets what the create left of the single call's allowance.
+    const left = () => split ? Math.max(1_000, LAUNCH_TIMEOUT - (now() - started)) : undefined;
+    code = await orca(deps.exec, args, reply, left());
+    if (code === 'runtime_unavailable') code = await orca(deps.exec, args, reply, left());
+    // A lost reply may have started the agent: replay it once by its id, never as a fresh launch.
+    if (worktree && code === 'agent_session_operation_unknown' && reply.operationId) {
+      code = await orca(deps.exec, [...args, '--retry-launch', reply.operationId], undefined, left());
+    }
   }
   if (code === 'runtime_unavailable') {
     return refuse('orca-unavailable', `Orca isn't running on ${config.machine}. ${isFollowUp(stage) ? `Open Orca. ${byHand}` : 'Open Orca and delegate again to retry.'}`);
@@ -1245,13 +1289,13 @@ async function runJob(config: RunnerConfig, deps: Deps, claim: ClaimedJob, job: 
   // The watch, the merge match and closeout all go by this branch.
   // ponytail: a reply without the worktree, or a Runner killed before the record below, keeps the asked branch,
   // which when Orca suffixed a taken branch is the earlier branch; read the branch by the launch's worktree id if either ever happens.
-  if (!worktree && reply.branch && isLaunchEvidence({ repo: issue.repo, branch: reply.branch })) launch.branch = reply.branch;
+  if ((split || !worktree) && created.branch && isLaunchEvidence({ repo: issue.repo, branch: created.branch })) launch.branch = created.branch;
   launch.launched = true;
   record(deps, log, (launches) => { launches[claim.sessionId] = launch; });
   log(launchedAs(stage), { ...fableLog, ...(reviewer ? { reviewer: reviewer.name, reviewerReason: reviewer.reason } : {}) });
   const outcome = await reportLaunch(config, api, deps, claim, log, launch);
   // Cosmetic, after the report: a failed rename is only logged, and a recovered launch keeps whatever name it has.
-  const selector = worktree ? `path:${worktree}` : reply.worktree;
+  const selector = worktree ? `path:${worktree}` : created.worktree;
   const name = `${STAGES[stage]} ${branchName.split('/').pop()}`;
   if (!selector || await orca(deps.exec, ['worktree', 'set', '--worktree', selector, '--display-name', name, '--json'])) log('rename-failed');
   return outcome;

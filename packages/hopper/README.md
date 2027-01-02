@@ -100,17 +100,24 @@ For manual configuration, copy [config.example.json](config.example.json) to
 | `inboxUrl` | Deployed Cloud Inbox URL, including `/hopper`. |
 | `bearerSecret` | This machine's secret from Cloud Inbox's `MACHINES`. |
 | `machine` | Machine name used in Runner error messages. |
-| `leanSettings` | Optional JSON object written unchanged to `<worktree>/.claude/settings.local.json` before a review, fix, closeout, or reused-worktree implement launch when that file does not already exist. |
+| `leanSettings` | Optional JSON object written unchanged to `<worktree>/.claude/settings.local.json` before an implement, review, fix or closeout launch when that file does not already exist. |
 
 When `leanSettings` is set, the Runner writes the object to
-`<worktree>/.claude/settings.local.json` before `orca agent launch` for review,
-fix, closeout, and reused-worktree implement launches, and adds
+`<worktree>/.claude/settings.local.json` before `orca agent launch` for
+implement, review, fix and closeout launches, and adds
 `.claude/settings.local.json` once to `<git-common-dir>/info/exclude` so
 `git status --porcelain` stays clean. Existing files are never overwritten,
-a symlinked `.claude` is rejected so writes stay inside the worktree, fresh
-implement launches (through `orca worktree create`) and attended refine
-launches write nothing, and a write or exclude failure is only logged so the
-launch still goes ahead.
+a symlinked `.claude` is rejected so writes stay inside the worktree, attended
+refine launches write nothing, and a write or exclude failure is only logged so
+the launch still goes ahead.
+
+A first implement launch has no worktree to write into, so with `leanSettings`
+set the Runner splits it in two: `orca worktree create` with no agent, then the
+file, then `orca agent launch`. A repo that sets `setupAgentStartupPolicy:
+wait-for-setup` (in `orca.yaml` or its Orca hook settings) keeps the single
+create call and gets no file on its first launch, because Orca holds an agent
+for the setup script only when the create call starts it.
+[`docs/issue-format.md`](../../docs/issue-format.md#launch) has both argvs.
 
 The Runner reads `config.json` only at startup, so after adding or changing
 `leanSettings`, restart the Runner — for an installed LaunchAgent, run

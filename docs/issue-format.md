@@ -129,6 +129,17 @@ The Runner resolves the model pin or level mapping and configured skill, then la
 orca worktree create --name <last segment of the branch> --repo path:<local checkout> --branch <Linear gitBranchName> --agent <agent> --model <model> [--effort <effort>] "--prompt=<agent-specific prefix><skill> <issue id>\nDelegated run: nobody is watching this session." --setup run|skip --linear-issue <issue id> --json
 ```
 
+When the Runner's config sets `leanSettings`, a first implement launch runs as two calls, so the settings file is in the worktree before the agent reads it. The create keeps `--setup`, `--linear-issue`, the name and the branch, and drops the agent, model, effort and prompt; the agent launch carries them:
+
+```text
+orca worktree create --name <last segment of the branch> --repo path:<local checkout> --branch <Linear gitBranchName> --setup run --linear-issue <issue id> --json
+orca agent launch --agent <agent> --worktree path:<created worktree> --model <model> [--effort <effort>] --prompt "<agent-specific prefix><skill> <issue id>\nDelegated run: nobody is watching this session." --json
+```
+
+Between the two the Runner writes `.claude/settings.local.json` in the new worktree. The two calls share the single call's two-minute allowance. If the create succeeds and the agent launch fails, delegating again launches into the worktree that exists; a lost launch reply is replayed by its id, never started twice. Refinement jobs, and runs without `leanSettings`, keep the single call above.
+
+Orca holds an agent until the setup script finishes only for a repo that sets `setupAgentStartupPolicy: wait-for-setup`, and only when the create call starts the agent. So a repo with that setting, in `orca.yaml` or its Orca hook settings, keeps the single call and gets no settings file on its first launch. Every other repo's agent already starts beside its setup script, in one call or two.
+
 Codex uses `$` as the prefix; Claude and other agents use `/`. The prompt's second line, `Delegated run: nobody is watching this session.`, tells the skill to make default calls instead of stopping to ask; `do-implement` lists them under **Questions along the way**. In Orca, a delegated `do-implement`, `do-review`, or `do-closeout` run whose closing report lists items under **Needs you** marks the workspace unread and may end on a question card for lettered choices after everything is posted; while that card is open, the agent stays `waiting` and holds Hopper's next launch in that worktree until it is answered or dismissed — in particular, an open card at the end of an implement run holds the automatic review.
 
 Orca requires `--name`. The prompt is one argument in `--prompt=` form, and the Runner calls `execFile` with this argv, never a shell. It refuses an issue id or branch name that isn't plain, so neither can look like a flag.
