@@ -1,7 +1,8 @@
 // The full check: every test in the repo. Run `npm test` from the root before every push; CI runs the same.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { platform } from 'node:os';
+import { existsSync, mkdtempSync, openSync, closeSync, readFileSync, rmSync } from 'node:fs';
+import { platform, tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const root = `${import.meta.dirname}/..`;
 const has = (bin: string) => spawnSync('sh', ['-c', `command -v ${bin}`]).status === 0;
@@ -30,18 +31,29 @@ const suites: [string, string[], string?][] = [
   ['do-repo-setup impeccable', ['node', '--test', 'skills/do-repo-setup/impeccable.test.ts', 'skills/do-repo-setup/impeccable-hooks.test.ts']],
   ['do-repo-setup dev-port', ['sh', 'skills/do-repo-setup/dev-port.test.sh']],
   ['do-factory-fridays', ['node', '--test', 'skills/do-factory-fridays/transcripts.test.ts', 'skills/do-factory-fridays/actions.test.ts']],
-  ['conventions', ['node', '--test', 'scripts/conventions.test.ts']],
+  ['conventions', ['node', '--test', 'scripts/conventions.test.ts', 'scripts/test.test.ts']],
   ['launchd install', ['sh', 'packages/hopper/runner/launchd/install.test.sh'], mac ? undefined : 'needs macOS'],
   ['menu bar status', ['sh', 'packages/hopper/menubar/check.sh'], mac && has('swiftc') ? undefined : 'needs macOS and swiftc'],
   ['shellcheck', ['sh', '-c', 'git ls-files -z "*.sh" scripts/setup skills/do-repo-setup/dev-port | xargs -0 shellcheck'], has('shellcheck') ? undefined : 'needs shellcheck'],
   ['actionlint', ['actionlint', '.github/workflows/factory-verifier.yml', '.github/workflows/autopilot.yml', '.github/workflows/autopilot-pr.yml', 'packages/verifier/factory-verifier.yml', 'packages/verifier/autopilot.yml', 'packages/verifier/autopilot-pr.yml'], has('actionlint') ? undefined : 'needs actionlint'],
 ];
 
+// A passing suite prints only its name; a failing one prints everything it wrote. Hosted CI logs keep it all.
+// The output goes through a file, which keeps stdout and stderr in order and has no size limit.
+const quiet = !process.env.GITHUB_ACTIONS;
+const logs = mkdtempSync(join(tmpdir(), 'factory-test-'));
+const log = join(logs, 'suite.log');
 const failed: string[] = [];
 for (const [name, [cmd, ...args], skip] of suites) {
-  if (skip) { console.log(`\n== ${name}: skipped, ${skip}`); continue; }
-  console.log(`\n== ${name}`);
-  if (spawnSync(cmd, args, { cwd: root, stdio: 'inherit' }).status !== 0) failed.push(name);
+  if (skip) { console.log(`== ${name}: skipped, ${skip}`); continue; }
+  console.log(`== ${name}`);
+  const out = quiet ? openSync(log, 'w') : 'inherit';
+  const passed = spawnSync(cmd, args, { cwd: root, stdio: ['inherit', out, out] }).status === 0;
+  if (out !== 'inherit') closeSync(out);
+  if (passed) continue;
+  failed.push(name);
+  if (quiet) console.log(readFileSync(log, 'utf8'));
 }
-console.log(failed.length ? `\nFailed: ${failed.join(', ')}` : '\nAll checks passed.');
-process.exit(failed.length ? 1 : 0);
+rmSync(logs, { recursive: true, force: true });
+console.log(failed.length ? `Failed: ${failed.join(', ')}` : 'All checks passed.');
+process.exitCode = failed.length ? 1 : 0; // process.exit() would cut off output still being written to a pipe
