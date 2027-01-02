@@ -58,7 +58,9 @@ function fakeGithub(repos: Record<string, Pr[]>) {
   const fetchFn: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     assert.equal(url.origin, 'https://api.github.com');
-    assert.equal(init?.redirect, 'error', 'a redirect could carry the token to another host');
+    // As in Workers, whose fetch throws on `redirect: 'error'`.
+    if (init?.redirect === 'error') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
+    assert.equal(init?.redirect, 'manual', 'a followed redirect could carry the token to another host');
     const path = url.pathname + url.search;
     const method = init?.method ?? 'GET';
     const bearer = new Headers(init?.headers).get('Authorization')!.slice('Bearer '.length);
@@ -256,6 +258,21 @@ test('a timeout or network failure ends the repo\'s check, while a refused write
   }, () => h.clock.now, undefined, APP);
   await queue.autopilot();
   assert.deepEqual(h.lines().map((line) => [line.pr, line.outcome]), [['1', 'GitHub request failed (TimeoutError)']], 'PRs 2 and 3 were not tried');
+});
+
+test('a redirect fails as an error and is never followed, for the App sign-in and for a repo token', async (t) => {
+  for (const [redirected, line] of [['/installation', [undefined, 'GitHub request failed: 301']], ['/pulls/1', ['1', 'GitHub request failed: 301']]] as const) {
+    const h = setup(t, { 'owner/repo': [{ number: 1 }] }, ['owner/repo']);
+    const { fetchFn } = h;
+    const queue = new JobQueue(eager(h.db), {} as AppAuth, () => {}, async (input, init) => {
+      const response = await fetchFn(input, init);
+      return String(input).endsWith(redirected) ? new Response(null, { status: 301, headers: { Location: 'https://api.github.com/repositories/1' } }) : response;
+    }, () => h.clock.now, undefined, APP);
+    await queue.autopilot();
+    assert.deepEqual(h.lines().map(({ pr, outcome }) => [pr, outcome]), [line]);
+    assert.ok(h.requests.at(-1)!.endsWith(redirected), 'nothing was asked after the redirect');
+    assert.deepEqual(h.writes, []);
+  }
 });
 
 test('an activity queued during a check is sent before the next PR, not after the check', async (t) => {

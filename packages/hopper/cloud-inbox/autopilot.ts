@@ -74,9 +74,10 @@ export async function checkRepo(repo: string, app: GithubApp, fetchFn: typeof fe
     error ??= `${fields.pr ? `PR #${fields.pr}: ` : ''}${reason(caught)}`;
     log({ event: 'autopilot', repo, ...fields, outcome: reason(caught) });
   };
-  // No redirects: one could carry the sign-in or a token to another host.
+  // Never follow a redirect: one could carry the sign-in or a token to another host. Workers' fetch
+  // throws on `redirect: 'error'`, so `manual` hands the 3xx back and `github` rejects it as a non-2xx.
   // A timeout or network failure gets status 0, so the check can tell it from a rules error.
-  const timed: typeof fetch = (input, init) => fetchFn(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) })
+  const timed: typeof fetch = (input, init) => fetchFn(input, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
     .catch((caught) => { throw Object.assign(new Error(reason(caught)), { status: 0 }); });
   try {
     const api = github(API, await repoToken(repo, app, timed, now), timed);
