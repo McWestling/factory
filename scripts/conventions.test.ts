@@ -150,23 +150,28 @@ test('Factory skills and tracker docs agree on the PR Evidence screenshot contra
   }
 
   const prTemplate = read('skills/do-implement/pr-template.md');
-  const evidenceSection = prTemplate.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const prFullForm = read('skills/do-implement/pr-full-form.md');
+  assert.ok(prTemplate.includes('(pr-full-form.md)'), 'pr-template.md must link pr-full-form.md');
+  const evidenceSection = prFullForm.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
   assert.ok(
     evidenceSection.includes('Screenshots are in the latest Evidence comment.'),
-    'pr-template.md Evidence section must carry the fixed pointer line',
+    'pr-full-form.md Evidence section must carry the fixed pointer line',
   );
   assert.doesNotMatch(prTemplate, /!\[/, 'pr-template.md must not contain image syntax');
+  assert.doesNotMatch(prFullForm, /!\[/, 'pr-full-form.md must not contain image syntax');
   const neverCut = prTemplate.match(/Never cut[^\n]+/)?.[0] ?? '';
   assert.match(neverCut, /Evidence/i, 'pr-template.md never-cut list must include the Evidence screenshots line');
 
   const implement = read('skills/do-implement/SKILL.md');
-  assert.ok(implement.includes('scripts/factory-verifier-screenshots/shot.ts'), 'do-implement must name shot.ts');
-  assert.ok(implement.includes('scripts/factory-verifier-screenshots/upload.ts'), 'do-implement must name upload.ts');
-  assert.ok(implement.includes('.factory/screenshots.ts'), 'do-implement must check for .factory/screenshots.ts');
-  assert.match(implement, /--page[\s\S]*--out <file\.png>/i, 'do-implement must require --out after every --page');
-  assert.match(implement, /unique basename/i, 'do-implement must require unique basenames per upload');
-  assert.match(implement, /new.*comment/i, 'do-implement must post screenshots as a new PR comment');
-  assert.match(implement, /never edit|don't edit/i, 'do-implement must forbid editing older Evidence comments');
+  const screenshots = read('skills/do-implement/screenshots.md');
+  assert.ok(implement.includes('(screenshots.md)'), 'do-implement must link screenshots.md');
+  assert.ok(screenshots.includes('scripts/factory-verifier-screenshots/shot.ts'), 'screenshots.md must name shot.ts');
+  assert.ok(screenshots.includes('scripts/factory-verifier-screenshots/upload.ts'), 'screenshots.md must name upload.ts');
+  assert.ok(screenshots.includes('.factory/screenshots.ts'), 'screenshots.md must check for .factory/screenshots.ts');
+  assert.match(screenshots, /--page[\s\S]*--out <file\.png>/i, 'screenshots.md must require --out after every --page');
+  assert.match(screenshots, /unique basename/i, 'screenshots.md must require unique basenames per upload');
+  assert.match(screenshots, /new.*comment/i, 'screenshots.md must post screenshots as a new PR comment');
+  assert.match(screenshots, /never edit|don't edit/i, 'screenshots.md must forbid editing older Evidence comments');
 
   const review = read('skills/do-review/SKILL.md');
   assert.match(review, /Evidence comment/i, 'do-review must read and refresh Evidence comments');
@@ -386,16 +391,22 @@ test('do-deep-dive phone layout script labels tables and rerenders LR/RL diagram
 
 test('do-implement Step 10, PR autopilot bullet, and Final check agree on stopping when only Autopilot waits on review', () => {
   const implement = read('skills/do-implement/SKILL.md');
+  const hostedChecks = read('skills/do-implement/hosted-checks.md');
   const autopilot = read('packages/verifier/autopilot.mjs');
   assert.ok(autopilot.includes("'waiting on: '"), 'autopilot.mjs must emit waiting on: pending descriptions');
 
-  const step10 = implement.match(/^## 10\. Work the hosted checks\n([\s\S]*?)\n### Final check$/m)?.[1] ?? '';
-  assert.ok(step10, 'do-implement must have Step 10 before Final check');
+  const skillStep10 = implement.match(/^## 10\. Work the hosted checks\n([\s\S]*?)\n### Final check$/m)?.[1] ?? '';
+  assert.ok(skillStep10.includes('(hosted-checks.md)'), 'do-implement Step 10 must link hosted-checks.md');
+  const skillFinalCheck = implement.match(/^### Final check\n([\s\S]*?)\n## After the merge$/m)?.[1] ?? '';
+  assert.ok(skillFinalCheck.includes('(hosted-checks.md#final-check)'), 'do-implement Final check must link hosted-checks.md#final-check');
+
+  const step10 = hostedChecks.match(/^# Work the hosted checks\n([\s\S]*?)\n## Final check$/m)?.[1] ?? '';
+  assert.ok(step10, 'hosted-checks.md must have Work the hosted checks before Final check');
   const step10Intro = step10.split('\n- **PR autopilot**')[0] ?? '';
   const autopilotBullet = step10.match(/^- \*\*PR autopilot\*\*[^\n]+/m)?.[0] ?? '';
   const noAutopilotBullet = step10.match(/^- \*\*No PR autopilot:\*\*[^\n]+/m)?.[0] ?? '';
-  const finalCheck = implement.match(/^### Final check\n([\s\S]*?)\n## After the merge$/m)?.[1] ?? '';
-  assert.ok(finalCheck, 'do-implement must have Final check before After the merge');
+  const finalCheck = hostedChecks.match(/^## Final check\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.ok(finalCheck, 'hosted-checks.md must have Final check');
   const item1 = finalCheck.match(/^1\. \*\*One read\.\*\*[\s\S]*?(?=\n2\. \*\*)/m)?.[0] ?? '';
   const item3 = finalCheck.match(/^3\. \*\*Checks on that head\.\*\*[\s\S]*?(?=\n4\. \*\*)/m)?.[0] ?? '';
   const item6 = finalCheck.match(/^6\. \*\*Report per Comment shape\.\*\*[\s\S]*$/m)?.[0] ?? '';
@@ -766,9 +777,14 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
     'do-implement must place ## 6. Design review between ## 5. See it work and ## 7. Review your own diff',
   );
 
-  const step6 = implement.slice(designReviewPos, reviewDiffPos);
-  assert.match(step6, /\.impeccable\/config\.json/, 'Design review must require .impeccable/config.json at repo root');
-  assert.match(step6, /UI files a person can see/i, 'Design review must trigger only when UI files a person can see changed');
+  const step6Stub = implement.slice(designReviewPos, reviewDiffPos);
+  assert.match(step6Stub, /\.impeccable\/config\.json/, 'Design review must require .impeccable/config.json at repo root');
+  assert.match(step6Stub, /UI files a person can see/i, 'Design review must trigger only when UI files a person can see changed');
+  assert.ok(step6Stub.includes('(design-review.md)'), 'Design review step must link design-review.md');
+
+  const step6 = read('skills/do-implement/design-review.md');
+  assert.match(step6, /\.impeccable\/config\.json/, 'design-review.md must require .impeccable/config.json at repo root');
+  assert.match(step6, /UI files a person can see/i, 'design-review.md must trigger only when UI files a person can see changed');
   assert.match(step6, /delegated no-questions mode/i, 'Design review must run critique in delegated no-questions mode');
   assert.match(step6, /critique once, fix once/i, 'Design review must enforce a one-round limit');
   assert.match(step6, /never re-critique/i, 'Design review must forbid re-critiquing on this or later pushes');
@@ -792,6 +808,7 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(step6, /never a stop/i, 'Design review can\'t-run must never stop the run');
 
   const prTemplate = read('skills/do-implement/pr-template.md');
+  const prFullForm = read('skills/do-implement/pr-full-form.md');
   const neverCut = prTemplate.match(/Never cut[^\n]+/)?.[0] ?? '';
   assert.match(neverCut, /Design review:/, 'pr-template.md never-cut list must include the Design review line');
   assert.match(neverCut, /Design review not run:/, 'pr-template.md never-cut list must include the Design review not run line');
@@ -799,13 +816,13 @@ test('Factory skills, PR template, README, and public page agree on the one-roun
   assert.match(prTemplate, /^  3\. \*\*Questions along the way:\*\*[^\n]*brief why for each applied design-review choice/m, 'pr-template.md length cuts must keep the why for applied design-review choices');
 
   const shortForm = prTemplate.match(/^## Short form\n([\s\S]*?)\n## Full form$/m)?.[1] ?? '';
-  const fullEvidence = prTemplate.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const fullEvidence = prFullForm.match(/^## Evidence\n([\s\S]*?)\n## /m)?.[1] ?? '';
   for (const [name, text] of [['Short form', shortForm], ['Full form Evidence', fullEvidence]]) {
     assert.match(text, /Design review:/, `${name} must include the Design review line`);
     assert.match(text, /Design review not run:/, `${name} must include the Design review not run line`);
   }
-  const questions = prTemplate.match(/^## Questions along the way\n([\s\S]*?)\n## /m)?.[1] ?? '';
-  assert.match(questions, /nobody in the session[\s\S]*design-review choice[\s\S]*with or without someone in the session/i, 'pr-template.md must allow applied design-review choices under Questions along the way in attended runs');
+  const questions = prFullForm.match(/^## Questions along the way\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  assert.match(questions, /nobody in the session[\s\S]*design-review choice[\s\S]*with or without someone in the session/i, 'pr-full-form.md must allow applied design-review choices under Questions along the way in attended runs');
 
   const reviewer = read('skills/do-review/reviewer-brief.md');
   const reviewerBrief = reviewer.match(/^## Brief\n([\s\S]*?)\n## /m)?.[1] ?? '';
@@ -951,9 +968,10 @@ test('Comment shape and the six workflow skills put the first action first and c
 
   // do-implement PR opened comment and Final check report
   const implement = read('skills/do-implement/SKILL.md');
+  const hostedChecks = read('skills/do-implement/hosted-checks.md');
   const prOpenedLine = implement.match(/^- Post the \*\*PR opened\*\*[^\n]+/m)?.[0] ?? '';
   assert.match(prOpenedLine, /no done-gist or passing checks/i, 'do-implement PR opened comment must omit done-gist and passing checks');
-  const finalReport = implement.match(/^6\. \*\*Report per Comment shape\.\*\*[^\n]+/m)?.[0] ?? '';
+  const finalReport = hostedChecks.match(/^6\. \*\*Report per Comment shape\.\*\*[^\n]+/m)?.[0] ?? '';
   assert.doesNotMatch(finalReport, /then what was built/i, 'do-implement final check report must omit what was built');
   assert.doesNotMatch(finalReport, /`✅ \*\*Checks:\*\*`/, 'do-implement final check report must not require a passing Checks line');
   assert.match(finalReport, /only when a check failed, was skipped, or is still running\./i, 'do-implement final check report must limit Checks strictly to failed, skipped, or running checks');
@@ -1085,7 +1103,9 @@ test('do-factory-fridays skill, tracker doc, README, and public page agree on th
   assert.match(linearDoc, /Coverage limit[\s\S]*updatedAt[\s\S]*after `<end>`/i, 'linear-friction.md must document the updatedAt coverage limit for issues edited after <end>');
 
   const tracker = read('docs/issue-tracker.md');
-  assert.match(tracker, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/issue-tracker.md must declare the Factory Fridays reports initiative');
+  const trackerRef = read('docs/tracker-reference.md');
+  assert.match(tracker, /^## Factory Fridays\n[\s\S]*tracker-reference\.md#factory-fridays/m, 'docs/issue-tracker.md must link Factory Fridays in tracker-reference.md');
+  assert.match(trackerRef, /^## Factory Fridays\n[\s\S]*\*\*Reports initiative:\*\*/m, 'docs/tracker-reference.md must declare the Factory Fridays reports initiative');
 
   const readme = read('README.md');
   assert.match(readme, /^\|\s*`do-factory-fridays`\s*\|/m, 'README.md Skills table must include do-factory-fridays');
@@ -1118,8 +1138,8 @@ test('do-implement, do-closeout, issue-format, and GLOSSARY agree on the Orca Ne
   assert.match(implDelegated, /blocked stop[\s\S]*unread dot only[\s\S]*never a question card/i, 'do-implement blocked stops must get the unread dot only and never a question card');
   assert.match(implDelegated, /orca worktree set --worktree current[^\n]*--unread/, 'do-implement Orca mark on stops must set --unread in delegated runs');
 
-  const finalCheck = implement.match(/^### Final check\n([\s\S]*?)\n## After the merge$/m)?.[1] ?? '';
-  assert.ok(finalCheck, 'do-implement must have ### Final check before ## After the merge');
+  const finalCheck = read('skills/do-implement/hosted-checks.md').match(/^## Final check\n([\s\S]*)$/m)?.[1] ?? '';
+  assert.ok(finalCheck, 'hosted-checks.md must have ## Final check');
   const item6Idx = finalCheck.indexOf('6. **Report per Comment shape.**');
   const watcherIdx = finalCheck.search(/end any checks watcher or other background command/i);
   const implAskIdx = finalCheck.search(/^\*\*Ask last \(delegated runs in Orca\):\*\*/m);
@@ -1497,26 +1517,27 @@ test('every skill that spells out its session report ends it on the Next move li
   };
   // The stretch of each skill that shapes the session report, and the links it must follow.
   const reports: [string, string, string, string][] = [
-    ['do-implement', '6. **Report per Comment shape.**', '\n**Ask last', 'Close with a bullet list of labeled links'],
-    ['do-review', 'Send a short session report', '\n**Ask last', '- [Full report](<PR comment URL>)'],
-    ['do-closeout', 'Send the closing verdict', '**Status.**', '- [<Label>](<URL>)'],
-    ['do-refine', 'End every session with a short wrap-up report', 'Every next step under', '**Links:**'],
-    ['do-triage', '## 5. Wrap up', '## 6.', '**Links:**'],
-    ['do-post-its', '### 6. Report', '## Boundaries', '**Links:**'],
-    ['do-factory-fridays', '5. End with a short report', '## Boundaries', 'close with the labeled link list'],
-    ['do-design-review', '### 6. Report', 'Then stop.', '**Links:**'],
+    ['skills/do-implement/hosted-checks.md', '6. **Report per Comment shape.**', '\n**Ask last', 'Close with a bullet list of labeled links'],
+    ['skills/do-review/SKILL.md', 'Send a short session report', '\n**Ask last', '- [Full report](<PR comment URL>)'],
+    ['skills/do-closeout/SKILL.md', 'Send the closing verdict', '**Status.**', '- [<Label>](<URL>)'],
+    ['skills/do-refine/SKILL.md', 'End every session with a short wrap-up report', 'Every next step under', '**Links:**'],
+    ['skills/do-triage/SKILL.md', '## 5. Wrap up', '## 6.', '**Links:**'],
+    ['skills/do-post-its/SKILL.md', '### 6. Report', '## Boundaries', '**Links:**'],
+    ['skills/do-factory-fridays/SKILL.md', '5. End with a short report', '## Boundaries', 'close with the labeled link list'],
+    ['skills/do-design-review/SKILL.md', '### 6. Report', 'Then stop.', '**Links:**'],
   ];
-  for (const [skill, start, end, links] of reports) {
-    const report = between(`skills/${skill}/SKILL.md`, start, end);
+  for (const [file, start, end, links] of reports) {
+    const report = between(file, start, end);
     const linksIdx = report.indexOf(links);
-    assert.ok(linksIdx >= 0, `${skill} session report must close with links`);
-    assert.match(report.slice(linksIdx), /\*\*Next move/, `${skill} session report must end on the Next move line, after the links`);
-    assert.match(report, /\*\*Comment shape\*\*|per Comment shape/, `${skill} must cite Comment shape for the line`);
+    assert.ok(linksIdx >= 0, `${file} session report must close with links`);
+    assert.match(report.slice(linksIdx), /\*\*Next move/, `${file} session report must end on the Next move line, after the links`);
+    assert.match(report, /\*\*Comment shape\*\*|per Comment shape/, `${file} must cite Comment shape for the line`);
   }
 
   // It is the only next-action line in a session report.
   assert.doesNotMatch(read('skills/do-review/SKILL.md'), /👉 \*\*Next:\*\*/, 'do-review must drop its **Next:** line');
   assert.doesNotMatch(read('skills/do-implement/SKILL.md'), /next action for the reader/i, 'do-implement must drop its next-action sentence');
+  assert.doesNotMatch(read('skills/do-implement/hosted-checks.md'), /next action for the reader/i, 'hosted-checks.md must drop its next-action sentence');
 
   // A running research subagent never hides an open question, and has a glossary name for the line.
   const refine = between('skills/do-refine/SKILL.md', 'End every session with a short wrap-up report', 'Every next step under');
@@ -1524,20 +1545,24 @@ test('every skill that spells out its session report ends it on the Next move li
   assert.match(read('GLOSSARY.md'), /^\*\*Research subagent\*\*:$/m, 'GLOSSARY.md must name the research subagent');
 
   // Automatic reviews are a pool switch the session can't read, so the line never promises one.
-  const implement = between('skills/do-implement/SKILL.md', '6. **Report per Comment shape.**', '\n**Ask last');
+  const implement = between('skills/do-implement/hosted-checks.md', '6. **Report per Comment shape.**', '\n**Ask last');
   assert.match(implement, /names Hopper only when the repo's review rule in `AGENTS\.md` says Hopper reviews its drafts\./, 'do-implement must name Hopper only for a confirmed automatic review');
   assert.match(implement, /Without that rule you can't tell, so name `you`: `Check whether a review is queued/, 'do-implement must name you when it cannot tell whether a review will start');
 
   // Question card: the report points at the card, and the follow-up after an answer restates the line.
-  for (const [skill, end] of [['do-implement', '## After the merge'], ['do-review', '## Boundaries'], ['do-closeout', '## 7.']]) {
-    const ask = between(`skills/${skill}/SKILL.md`, '\n**Ask last', end);
-    assert.ok(ask.includes('`👉 **Next move: you.** Answer the card below.`'), `${skill} Ask last must point the report at the card`);
-    assert.match(ask, /dismissed or never answered[^\n]*\*\*Next move\*\* line/i, `${skill} must leave the first line standing when the card goes unanswered`);
-    assert.match(ask, /\*\*Act on the answer\.\*\*[^\n]*session[^\n]*fresh \*\*Next move\*\* line/i, `${skill} follow-up must end on a fresh Next move line`);
+  const implAsk = read('skills/do-implement/hosted-checks.md').slice(read('skills/do-implement/hosted-checks.md').indexOf('\n**Ask last'));
+  for (const [name, ask] of [
+    ['do-implement', implAsk],
+    ['do-review', between('skills/do-review/SKILL.md', '\n**Ask last', '## Boundaries')],
+    ['do-closeout', between('skills/do-closeout/SKILL.md', '\n**Ask last', '## 7.')],
+  ]) {
+    assert.ok(ask.includes('`👉 **Next move: you.** Answer the card below.`'), `${name} Ask last must point the report at the card`);
+    assert.match(ask, /dismissed or never answered[^\n]*\*\*Next move\*\* line/i, `${name} must leave the first line standing when the card goes unanswered`);
+    assert.match(ask, /\*\*Act on the answer\.\*\*[^\n]*session[^\n]*fresh \*\*Next move\*\* line/i, `${name} follow-up must end on a fresh Next move line`);
   }
 
   // Chat only: PR bodies and Linear comments keep closing on their links.
-  for (const file of ['skills/do-implement/pr-template.md', 'skills/do-refine/brief-template.md', 'skills/do-refine/maps.md']) {
+  for (const file of ['skills/do-implement/pr-template.md', 'skills/do-implement/pr-full-form.md', 'skills/do-refine/brief-template.md', 'skills/do-refine/maps.md']) {
     assert.doesNotMatch(read(file), /Next move/, `${file} must not carry the Next move line`);
   }
   for (const [skill, start] of [['do-implement', '- Post the **PR opened**'], ['do-review', '3. **Short issue comment:**'], ['do-closeout', '**Completion comment.** For a merged PR'], ['do-triage', 'On every routed issue, post one']]) {
@@ -1576,13 +1601,13 @@ test('do-closeout runs every step with an exact command in both kinds of run, an
   assert.match(verdict, /- \*\*Done:\*\*[^\n]*tick/i, 'Done ticks the PR box');
   assert.match(verdict, /no failed step before them is still open[^\n]*never counts as a guard passing/, 'a dismissal never releases a guarded or later step');
 
-  const template = read('skills/do-implement/pr-template.md');
+  const template = read('skills/do-implement/pr-full-form.md');
   const label = template.match(/^- \*\*Closeout runs it:\*\*.*$/m)?.[0] ?? '';
-  assert.match(label, /exact command/, 'pr-template.md: an exact command earns the label');
-  assert.doesNotMatch(label, /and a `Pass:` line/, 'pr-template.md: a Pass: line does not decide the label');
-  assert.match(label, /deploy[^\n]*`AGENTS\.md`/i, 'pr-template.md: a deploy step carries the label only where the repo allows it');
-  assert.match(template, /^- \*\*New shell:\*\*[^\n]*Never rehearse a command that changes a live service/m, 'pr-template.md: a deploy is never rehearsed before the merge');
-  assert.match(template, /^- \*\*Something to paste:\*\*[^\n]*`Pass:` line/m, 'pr-template.md: every pasteable step still has a Pass: line');
+  assert.match(label, /exact command/, 'pr-full-form.md: an exact command earns the label');
+  assert.doesNotMatch(label, /and a `Pass:` line/, 'pr-full-form.md: a Pass: line does not decide the label');
+  assert.match(label, /deploy[^\n]*`AGENTS\.md`/i, 'pr-full-form.md: a deploy step carries the label only where the repo allows it');
+  assert.match(template, /^- \*\*New shell:\*\*[^\n]*Never rehearse a command that changes a live service/m, 'pr-full-form.md: a deploy is never rehearsed before the merge');
+  assert.match(template, /^- \*\*Something to paste:\*\*[^\n]*`Pass:` line/m, 'pr-full-form.md: every pasteable step still has a Pass: line');
 
   // Setup writes the same line closeout reads and this repo carries.
   const allow = '- **Deploys:** Closeout may run production deploys.';
@@ -1614,4 +1639,70 @@ test('do-implement, do-review and the launched reviewer read code in ranges', ()
   for (const [name, text] of Object.entries({ 'do-implement Context': context, 'do-review step 2': brief, 'reviewer-brief.md Rules': reviewer })) {
     assert.match(text, /search first[^\n]*range you need[^\n]*`cat`[^\n]*`sed`[^\n]*whole file only when it's short or [^\n]*most of it/i, `${name} must say to search first and read only the range needed`);
   }
+});
+
+test('core do-implement files stay at least 25% under the 64,594-byte baseline and every citation resolves', () => {
+  const coreFiles = ['skills/do-implement/SKILL.md', 'skills/do-implement/pr-template.md', 'docs/issue-tracker.md'];
+  const totalBytes = coreFiles.reduce((sum, f) => sum + Buffer.byteLength(read(f), 'utf8'), 0);
+  const maxBytes = Math.floor(64594 * 0.75);
+  assert.ok(totalBytes <= maxBytes, `core files total ${totalBytes} bytes, exceeding 25%-cut ceiling of ${maxBytes}`);
+
+  // GitHub-style heading slugger for markdown files.
+  const slugsOf = (text: string) => {
+    const counts = new Map<string, number>();
+    const slugs = new Set<string>();
+    let inFence = false;
+    for (const line of text.split('\n')) {
+      if (/^```/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const m = line.match(/^#{1,6}\s+(.+)$/);
+      if (!m) continue;
+      const base = m[1]
+        .trim()
+        .toLowerCase()
+        .replace(/[`*_~]/g, '')
+        .replace(/[^\p{L}\p{N}\s-]/gu, '')
+        .replace(/\s+/g, '-');
+      const n = counts.get(base) ?? 0;
+      counts.set(base, n + 1);
+      slugs.add(n === 0 ? base : `${base}-${n}`);
+    }
+    return slugs;
+  };
+
+  const allFiles = git('ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter((f) => f && existsSync(join(root, f)));
+  const mdFiles = allFiles.filter((f) => f.endsWith('.md') && (f.startsWith('skills/') || f.startsWith('docs/') || ['AGENTS.md', 'README.md', 'GLOSSARY.md'].includes(f)));
+  const targets = new Set(['skills/do-implement/', 'docs/issue-tracker.md', 'docs/tracker-reference.md']);
+  const isTarget = (rel: string) => rel.startsWith('skills/do-implement/') || targets.has(rel);
+
+  const dangling: string[] = [];
+  for (const f of mdFiles) {
+    const dir = dirname(f);
+    let inFence = false;
+    for (const line of read(f).split('\n')) {
+      if (/^```/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      for (const [, raw] of line.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^(https?:|mailto:|#)/.test(raw)) {
+          if (raw.startsWith('#') && isTarget(f)) {
+            const anchor = raw.slice(1);
+            if (!slugsOf(read(f)).has(anchor)) dangling.push(`${f} -> ${raw}`);
+          }
+          continue;
+        }
+        const [pathPart, anchor] = raw.split('#');
+        if (!pathPart.endsWith('.md')) continue;
+        const resolved = join(dir, pathPart).replace(/\\/g, '/');
+        if (!isTarget(resolved) && !isTarget(f)) continue;
+        if (!existsSync(join(root, resolved))) {
+          dangling.push(`${f} -> ${raw} (missing file ${resolved})`);
+          continue;
+        }
+        if (anchor && !slugsOf(read(resolved)).has(anchor)) {
+          dangling.push(`${f} -> ${raw} (missing anchor #${anchor} in ${resolved})`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(dangling, []);
 });

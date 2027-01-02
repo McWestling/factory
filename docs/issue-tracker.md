@@ -1,52 +1,42 @@
 # Issue tracker
 
-This is McWestling's config. Other repos point to it from their `AGENTS.md` instead of keeping a copy.
-
-The skills hold the procedure. This file holds only the values they look up, under the headings below. Keep the headings stable: skills cite them by name.
+McWestling's values-only tracker config (other repos link here from `AGENTS.md`). Keep headings stable: skills cite them by name.
 
 ## Tracker
 
 - **Tool:** Linear, workspace **McWestling**.
-- **Access:** Linear MCP only. It is unavailable only if `GetCurrentUser` fails.
-- **Tools:** `GetCurrentUser`, `DescribeEntityTypes`, `RetrieveEntities`, `SearchEntities`, `ListTeams`, `ListIssueLabels`, `CreateIssueLabel`, `ListInitiativesInView`, `UpdateInitiative`, `ListIssueViews`, `ListProjectViews`, `ListDocuments`, `CreateDocument`, `UpdateDocument`, `ListIssues`, `CreateIssue`, `UpdateIssue`, `PostComment`, `ListProjects`, `CreateProject`, and `UpdateProject`. Prefix each with your agent's Linear MCP server prefix (for example `mcp__linear__` in Codex or `mcp__claude_ai_Linear__` in Claude Code) and load by exact name; do not search the tool catalog by keyword.
-- **Load once:** load every Linear tool schema the session needs in one lookup, by exact name.
-- **Select fields:** pass a field selection on every retrieve, search and list call. To read an issue, pass this `selectByType` to `RetrieveEntities`, with no `DescribeEntityTypes` call first:
+- **Access:** Linear MCP only; unavailable only if `GetCurrentUser` fails.
+- **Tools:** `GetCurrentUser`, `DescribeEntityTypes`, `RetrieveEntities`, `SearchEntities`, `ListTeams`, `ListIssueLabels`, `CreateIssueLabel`, `ListInitiativesInView`, `UpdateInitiative`, `ListIssueViews`, `ListProjectViews`, `ListDocuments`, `CreateDocument`, `UpdateDocument`, `ListIssues`, `CreateIssue`, `UpdateIssue`, `PostComment`, `ListProjects`, `CreateProject`, `UpdateProject`. Prefix with your Linear MCP server prefix (e.g. `mcp__linear__`, `mcp__claude_ai_Linear__`) and load by exact name; never search the catalog by keyword.
+- **Load once:** load every Linear tool schema needed this session in one lookup, by exact name.
+- **Select fields:** pass a field selection on every retrieve, search, and list call. Read an issue with this `selectByType` on `RetrieveEntities`, no `DescribeEntityTypes` first:
   `{"Issue": {"title": true, "url": true, "description": true, "status": true, "assignee": true, "delegate": true, "labels": true, "project": true, "relations": true, "comments": {"limit": 10}}}`
-- **Fetch once:** don't re-fetch fields or pages already read this session, unless time has passed and you are about to change the entity. When something is missing, request only that.
-- **Window long lists:** comments come oldest first. When `hasMore` is true, fetch the tail with `"offset": <max(10, totalCount - 10)>` before reading any. Read the newest ten across both pages, newest first. Read further back only when the brief or a comment points there.
+- **Fetch once:** don't re-fetch fields or pages already read this session unless time has passed and you're about to edit; request only what's missing.
+- **Window long lists:** comments come oldest first. If `hasMore` is true, fetch the tail with `"offset": <max(10, totalCount - 10)>` first; read the newest ten across both pages, newest first; read older comments only when the brief or a comment points there.
 
 ## Team
 
-- **Name:** McWestling
-- **Key:** `DO` (issue ids look like `DO-<number>`)
-- **Scope:** the one team holds every product and company issue.
-- **Flat issues:** issues have no parents, including follow-ups. Link related work as related instead.
+- **Name:** McWestling | **Key:** `DO` (`DO-<number>`)
+- **Scope:** one team holds every product and company issue.
+- **Flat issues:** no parents (including follow-ups); link related work as related.
 
 ## Issue statuses
 
-| Status        | Meaning                                                                                                                      |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `Triage`      | Captured, not yet reviewed. Default for new issues.                                                                          |
-| `Backlog`     | In a map but not ready yet.                                                                                                  |
-| `Todo`        | Ready. Blockers still decide whether work can start.                                                                         |
-| `🗺️ Refining` | Claimed, with a `wayfinder:` label.                                                                                          |
-| `🛠️ Implementing` | Claimed, any other issue, including draft PRs.                                                                           |
-| `🔍 In Review` | PR out of draft and ready to merge. A draft PR stays `🛠️ Implementing`. Set only by Linear's GitHub automation, never by agents. |
-| `🧹 Closing Out` | PR merged, closeout not finished. Set by Linear's GitHub automation on merge; `do-closeout` sets `Done`.                  |
-| `Done`        | Decision resolved, or closeout finished.                                                                                     |
-| `Canceled`    | Declined or won't do.                                                                                                        |
-| `Duplicate`   | Duplicate of another issue.                                                                                                  |
+| Status | Meaning |
+| --- | --- |
+| `Triage` | Captured, not yet reviewed. Default for new issues. |
+| `Backlog` | In a map, not ready yet. |
+| `Todo` | Ready; blockers still decide if work can start. |
+| `🗺️ Refining` | Claimed, with a `wayfinder:` label. |
+| `🛠️ Implementing` | Claimed, any other issue (including draft PRs). |
+| `🔍 In Review` | PR out of draft and ready to merge (draft PRs stay `🛠️ Implementing`). Set only by Linear's GitHub automation, never agents. |
+| `🧹 Closing Out` | PR merged, closeout not finished. Set by Linear's GitHub automation on merge; `do-closeout` sets `Done`. |
+| `Done` | Decision resolved, or closeout finished. |
+| `Canceled` | Declined or won't do. |
+| `Duplicate` | Duplicate of another issue. |
 
 ## Project statuses
 
-| Status      | Meaning                                                                       |
-| ----------- | ----------------------------------------------------------------------------- |
-| `Uncharted` | Stub map from triage, not yet charted                                         |
-| `Idea`      | Charted with a Destination; decisions still open, nothing sliced              |
-| `Planned`   | Enough decisions made that implementation issues are sliced or ready to slice |
-| `Ongoing`   | Work has started                                                              |
-| `Done`      | Destination reached                                                           |
-| `Won't Do`  | Abandoned                                                                     |
+When charting, updating, or closing maps (`do-refine`, `do-triage`, `do-closeout`), read [tracker-reference.md#project-statuses](tracker-reference.md#project-statuses).
 
 ## Priority
 
@@ -54,66 +44,49 @@ Not used. Leave every issue at **No priority**.
 
 ## Labels
 
-- **Product** (group, single-select): the product an issue belongs to; matches its initiative.
-- **Dispatch target** (group, single-select): the tool doing the work. See [Dispatch targets](#dispatch-targets).
-- **Bug:** a concrete defect. A Triage item without it is a muse.
+- **Product** (single-select): matches the product's initiative.
+- **Dispatch target** (single-select): see [Dispatch targets](#dispatch-targets).
+- **Bug:** concrete defect (a Triage item without it is a muse).
 - **Decision types:** `wayfinder:research`, `wayfinder:grilling`, `wayfinder:prototype`, `wayfinder:task`.
-- **Retired, never apply:** `ready-for-agent`, `ready-for-human`, `needs-triage`, `needs-info`, `wontfix`, `wayfinder:map`, the `Repo` group, and the `Conductor`, `Linear/Codex`, `Linear/Cursor` and `Orca/Cursor` dispatch targets. Any other label with `retiredAt` is retired too.
+- **Retired, never apply:** `ready-for-agent`, `ready-for-human`, `needs-triage`, `needs-info`, `wontfix`, `wayfinder:map`, the `Repo` group, `Conductor`, `Linear/Codex`, `Linear/Cursor`, `Orca/Cursor`, and any label with `retiredAt`.
 
 ## Tool stack
 
-A Linear document lists the services McWestling uses. **(default)** marks the one new products use when a row offers a choice. A linked service has its own page with setup details. Read it before choosing infrastructure for a product.
-
-- **Document:** [Tool Stack](https://linear.app/mcwestling/document/tool-stack-aefb0d3bca48).
+When choosing infrastructure or running repo setup (`do-refine`, `do-repo-setup`), read [tracker-reference.md#tool-stack](tracker-reference.md#tool-stack).
 
 ## Initiatives
 
-Each product has an initiative with the same name as its Product label. Its description opens with a `Repo:` line; see [Repo routing](#repo-routing). Company work has no product initiative.
+Each product has an initiative matching its Product label whose description opens with `Repo:` (see [Repo routing](#repo-routing)). Company work has none.
 
 ## Repo routing
 
-- **Source:** each product initiative's description opens with exactly `Repo: owner/name`, or `Repo: none` for a product with no repo yet. Several products may share a repo. This is the only product-to-repo mapping.
-- **On the issue:** a `` `[repo=owner/name]` `` tag in the issue description, written as a code span. Linear escapes bare brackets to `\[repo=…\]`, which also counts. It overrides everything else.
-- **Lookup:** Product label → the initiative with the same name → its `Repo:` line. One hop; never inferred from anything else.
-- **Cross-check:** PRs already linked to other issues of the same product. A mismatch stops the work.
-- **Unresolved:** no tag and `Repo: none` (or no `Repo:` line). There is no default repo.
+- **Source:** product initiative description opens with `Repo: owner/name` or `Repo: none` (several products may share a repo); the only product-to-repo mapping.
+- **On the issue:** `` `[repo=owner/name]` `` (or Linear-escaped `\[repo=…\]`) in the description overrides everything.
+- **Lookup:** Product label → matching initiative → its `Repo:` line (one hop; never infer elsewhere).
+- **Cross-check:** PRs linked to other issues of the same product; a mismatch stops work.
+- **Unresolved:** no tag and `Repo: none` (or no `Repo:` line); no default repo.
 
 ## Dispatch targets
 
-| Label           | Use it when                                                                      |
-| --------------- | -------------------------------------------------------------------------------- |
-| `Orca`          | Dispatched from Orca                                                             |
-| `Claude`        | Claude Code outside Orca                                                         |
-| `Codex`         | Codex outside Orca                                                               |
+| Label | Use it when |
+| --- | --- |
+| `Orca` | Dispatched from Orca |
+| `Claude` | Claude Code outside Orca |
+| `Codex` | Codex outside Orca |
 
-The label records where the work was dispatched from, not where the session runs or which model ran. Set it when work starts: a session with any `ORCA_*` environment variable set is `Orca`.
-
-**Default target:** `Orca`. Never suggest a legacy target.
+Records where work was dispatched from, not the session host or model. Set on start: any `ORCA_*` env var means `Orca`. **Default target:** `Orca`. Never suggest a legacy target.
 
 ## Views
 
-The factory expects the shared Factory views below and one work view per active product on the `DO` team. Keep them, and find them by exact name with `ListIssueViews` and `ListProjectViews`.
-
-| View                  | Kind     | Filters                                                                                                                                       |
-| --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Factory: Maps`       | Projects | Project status not `Done` or `Won't Do`; grouped by initiative (product), sub-grouped and ordered by project status                           |
-| `Factory: Uncharted`  | Projects | Project status `Uncharted`; grouped by initiative                                                                                             |
-| `Factory: Decisions`  | Issues   | Status `Todo`, no assignee, not blocked, a `wayfinder:` label, in a project                                                                   |
-| `Factory: Ready`      | Issues   | Status `Todo`, no assignee, not blocked, no `wayfinder:` label; grouped by Product, then project                                              |
-| `Factory: Agent Work` | Issues   | Status `🗺️ Refining`, `🛠️ Implementing`, `🔍 In Review` or `🧹 Closing Out`, and either delegated to an agent or carrying a `Dispatch target` label; grouped by Product, then project |
-| `Factory: All Work`   | Issues   | Status `🗺️ Refining`, `🛠️ Implementing`, `🔍 In Review` or `🧹 Closing Out`, or `Todo` with an assignee or a delegate                                                                 |
-
-Each active product (an initiative with status `Active`) has one shared work view named `Work: <Product>` on the same team. It includes issues with that Product label and either (`Todo` and not blocked), `🗺️ Refining`, `🛠️ Implementing`, `🔍 In Review` or `🧹 Closing Out`, including decision tickets. Group it by status, with Project and Labels as row properties.
+When opening, checking, or updating views (`do-triage`, `do-refine`, `do-repo-setup`), read [tracker-reference.md#views](tracker-reference.md#views).
 
 ## Triage
 
-- **Queue:** every `DO` issue in `Triage`, across all products.
-- **Look-back:** survey Done and Canceled issues from the last 90 days.
+When running `do-triage`, read [tracker-reference.md#triage](tracker-reference.md#triage).
 
 ## Factory Fridays
 
-- **Reports initiative:** `Factory` (documents titled `Factory Fridays: <start> to <end>`)
-- **First window start:** `2026-12-30` (used when no prior report document exists on the initiative)
+When running `do-factory-fridays`, read [tracker-reference.md#factory-fridays](tracker-reference.md#factory-fridays).
 
 ## Comment shape
 
@@ -150,6 +123,6 @@ Datelines in use (first line of a Linear comment, `YYYY-MM-DD — <summary>`, ex
 
 ## Pull requests
 
-- **Title:** a plain imperative subject ending with the issue id in parentheses, like `Fix the login redirect bug (DO-<number>)`.
-- **Branch:** the issue's Linear branch name (`gitBranchName` from `RetrieveEntities`), or the branch the host already made for the issue when its name contains the issue id. Linear builds the prefix for whoever asks, and the prefix shows whether a delegated agent or a person did the work, so keep the host's branch rather than renaming it. Never invent or prefix one yourself.
-- **Review:** each repo's `AGENTS.md` holds its own review rule: whether it has a PR autopilot, and who marks PRs ready and merges.
+- **Title:** plain imperative subject ending with ` (DO-<number>)`, e.g. `Fix the login redirect bug (DO-<number>)`.
+- **Branch:** Linear's `gitBranchName` (from `RetrieveEntities`) or the host's existing branch when its name contains the issue id. Keep the host's prefix (it distinguishes delegated vs attended work); never invent or prefix one yourself.
+- **Review:** each repo's `AGENTS.md` sets its review rule (PR autopilot, who marks ready, who merges).
