@@ -1671,7 +1671,7 @@ test('core do-implement files stay at least 25% under the 64,594-byte baseline a
   };
 
   const allFiles = git('ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter((f) => f && existsSync(join(root, f)));
-  const mdFiles = allFiles.filter((f) => f.endsWith('.md') && (f.startsWith('skills/') || f.startsWith('docs/') || ['AGENTS.md', 'README.md', 'GLOSSARY.md'].includes(f)));
+  const mdFiles = allFiles.filter((f) => f.endsWith('.md'));
   const targets = new Set(['skills/do-implement/', 'docs/issue-tracker.md', 'docs/tracker-reference.md']);
   const isTarget = (rel: string) => rel.startsWith('skills/do-implement/') || targets.has(rel);
 
@@ -1705,4 +1705,14 @@ test('core do-implement files stay at least 25% under the 64,594-byte baseline a
     }
   }
   assert.deepEqual(dangling, []);
+});
+
+test('do-implement preserves lifecycle, glossary, and fallback rules', () => {
+  const implement = read('skills/do-implement/SKILL.md');
+  assert.match(implement, /read the lifecycle from \[brief-template\.md\]\(\.\.\/do-refine\/brief-template\.md\)/i, 'do-implement must read the lifecycle from brief-template.md');
+  assert.match(implement, /use the repo's domain language if it keeps a glossary/i, 'do-implement must require using the repo glossary domain language');
+  assert.match(implement, /per \*\*Pull requests\*\* \(if silent, the tracker's `gitBranchName`\)/i, 'do-implement must fall back to gitBranchName only when Pull requests is silent');
+  assert.match(implement, /Confirm seams with the user before writing tests in an interactive run/i, 'do-implement must confirm seams with the user before writing tests interactively');
+  assert.match(implement, /Skill tool if present; otherwise read `SKILL\.md`/i, 'do-implement must fall back to reading SKILL.md only when the Skill tool is absent');
+  assert.match(implement, /run `scripts\/setup` once \(if absent, the `orca\.yaml` setup command\)/i, 'do-implement must fall back to orca.yaml setup only when scripts/setup is absent');
 });

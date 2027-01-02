@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Take one implementation issue (id like `ABC-123` or URL) to one verified **draft** PR, then work hosted checks until ready for the maintainer. Never merge; closeout runs via `do-closeout` after merge.
 
-Sibling files: `do-refine`'s [dispatch-gates.md](../do-refine/dispatch-gates.md) and [brief-template.md](../do-refine/brief-template.md); PR bodies follow [pr-template.md](pr-template.md).
+Sibling files: check issues against `do-refine`'s [dispatch-gates.md](../do-refine/dispatch-gates.md) and read the lifecycle from [brief-template.md](../do-refine/brief-template.md); PR bodies follow [pr-template.md](pr-template.md).
 
 ## Workspace values
 
@@ -40,7 +40,7 @@ b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree cu
 
    **Resuming:** if your branch or PR exists, check it out and continue from where it stands (usually [step 4](#4-build) or [step 10](#10-work-the-hosted-checks)). A PR only behind the default branch whose head checks passed goes straight to [Final check](#final-check). Any pushed change still goes through [step 8](#8-verify-and-push). Never open a second PR.
 4. **Repo.** Read the repo tag from the description; if missing, resolve per **Repo routing** and add it as the first line of **Agent brief** per [brief-template.md](../do-refine/brief-template.md). Confirm `origin` matches and run **Repo routing**'s cross-check. On any unresolved repo or mismatch, stop and name the required repo (per **Stops** when delegated) — never guess or work in another repo.
-5. **Context.** Read Context, linked decisions/specs, **Touches:** code, and the repo glossary if present. When reading code, here and in later steps, search first, then read only the range you need, in shell reads (`cat`, `sed`) as well as the host's file tool. Read a whole file only when it's short or you're changing most of it.
+5. **Context.** Read Context, linked decisions/specs, and **Touches:** code; use the repo's domain language if it keeps a glossary. When reading code, here and in later steps, search first, then read only the range you need, in shell reads (`cat`, `sed`) as well as the host's file tool. Read a whole file only when it's short or you're changing most of it.
 
 ## 2. Claim
 
@@ -57,12 +57,12 @@ On an open product/design fork or AC-vs-code conflict, ask if someone is in the 
 
 ## 4. Build
 
-1. **Branch.** Keep a host-created branch whose name already contains the issue id (any case, e.g. `<prefix>/abc-123-…`). Otherwise use the name per **Pull requests** (or the tracker's `gitBranchName`): switch if it exists locally or on `origin`; else rename a fresh host branch with no commits beyond default (`git branch -m <name>`); else branch from latest default. Never rename the default branch or a branch with another issue's commits. Keep host-required branch names; apply any PR autopilot branch label `AGENTS.md` requires when opening the PR.
+1. **Branch.** Keep a host-created branch whose name already contains the issue id (any case, e.g. `<prefix>/abc-123-…`). Otherwise use the name per **Pull requests** (if silent, the tracker's `gitBranchName`): switch if it exists locally or on `origin`; else rename a fresh host branch with no commits beyond default (`git branch -m <name>`); else branch from latest default. Never rename the default branch or a branch with another issue's commits. Keep host-required branch names; apply any PR autopilot branch label `AGENTS.md` requires when opening the PR.
 2. **Test first.** Where there is a testable seam:
-   - Confirm seams interactively, or take them per [Delegated runs](#delegated-runs).
-   - Load `mattpocock-skills:tdd` (else bare `tdd`) via the Skill tool or by reading `SKILL.md` (searching installed-skill locations if needed). Stop only if unlocatable/unreadable: report what failed, stop per [Claim](#2-claim), and name `do-repo-setup` as next step.
+   - Confirm seams with the user before writing tests in an interactive run; otherwise take them per [Delegated runs](#delegated-runs).
+   - Load `mattpocock-skills:tdd` (else bare `tdd`) via the Skill tool if present; otherwise read `SKILL.md` (searching installed-skill locations if needed). Stop only if unlocatable/unreadable: report what failed, stop per [Claim](#2-claim), and name `do-repo-setup` as next step.
    - Follow TDD (red → implement → green); a red test starts implementation, never a handoff.
-3. **Check as you go.** Run typecheck and touched test files per `AGENTS.md`. If a required dependency (e.g. `node_modules`) is missing, run `scripts/setup` once (or `orca.yaml` setup) and retry — never run setup just because the worktree is new.
+3. **Check as you go.** Run typecheck and touched test files per `AGENTS.md`. If a required dependency (e.g. `node_modules`) is missing, run `scripts/setup` once (if absent, the `orca.yaml` setup command) and retry — never run setup just because the worktree is new.
 4. **Stay in scope.** Build only the brief's requirements and respect **Out of scope**. File anything else as a flat triage issue per **Issue statuses** (no parent, linked as related, short title, what you saw, this issue's project, Product label if obvious), and list each in PR `## Links` as `- Related to <ID>: [<title>](<URL>)` using the tracker URL (other phrasings change status).
 5. **Follow repo rules.** Follow playbooks touched by the change; never edit files `AGENTS.md` forbids.
 6. **Help.** When `AGENTS.md` has `## Help` and the brief's **Help:** line names an article, write or update it per the linked Help guide.
