@@ -3512,6 +3512,12 @@ const sampleLeanSettings = {
   ],
 };
 
+const leanConfig: RunnerConfig = { ...config, leanSettings: sampleLeanSettings };
+/** Orca's reply to a create: the new worktree's path and branch. */
+const createdAt = (path: string, branch = goodTask.branchName) =>
+  JSON.stringify({ ok: true, result: { worktree: { path, branch: `refs/heads/${branch}` } } });
+const worktreeCreates = (argv: string[][]) => argv.filter((args) => args[0] === 'worktree' && args[1] === 'create');
+
 /** A real git repo with one linked worktree at `branch`, returning paths to both and `<git-common-dir>/info/exclude`. */
 function gitWorktreeFixture(branch = goodTask.branchName) {
   const root = mkdtempSync(join(tmpdir(), 'runner-lean-'));
@@ -3542,6 +3548,7 @@ async function leanFakes(
   kind: 'review' | 'fix' | 'closeout' | 'reused-implement' | 'refine' | 'fresh-implement',
   worktreePath: string,
   excludePath?: string,
+  launches?: (string | Error)[],
 ) {
   const wt = { ...matchingWorktree, path: worktreePath };
   const f = kind === 'review' ? await reviewFakes(reviewTask, [ok], [wt])
@@ -3549,7 +3556,7 @@ async function leanFakes(
     : kind === 'closeout' ? await closeoutFakes(closeoutTask, [ok], [wt])
     : kind === 'reused-implement' ? await retryFakes({ worktrees: [wt] })
     : kind === 'refine' ? await retryFakes({ task: refineTask, worktrees: [wt] })
-    : await retryFakes({ worktrees: [] });
+    : await retryFakes({ worktrees: [], launches: launches ?? [createdAt(worktreePath), ok] });
   const logs: Record<string, string | number>[] = [];
   f.deps.log = (fields) => { logs.push(fields); };
   const seenAtLaunch: { settings: string | null; exclude: string | null }[] = [];
@@ -3637,14 +3644,127 @@ test('with no leanSettings set, no file is written and the launch argv is unchan
     '--prompt', '/do-closeout ABC-123\nDelegated run: nobody is watching this session.', '--json']]);
 });
 
-for (const kind of ['refine', 'fresh-implement'] as const) {
-  test(`a ${kind} launch writes nothing even with leanSettings set`, async () => {
+test('a refine launch keeps the single create call and writes nothing even with leanSettings set', async () => {
+  const fixture = gitWorktreeFixture();
+  const beforeExclude = readFileSync(fixture.exclude, 'utf8');
+  const f = await leanFakes('refine', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+  assert.equal(fs.existsSync(join(fixture.worktree, '.claude', 'settings.local.json')), false);
+  assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(worktreeCreates(f.argv), [['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
+    '--branch', goodTask.branchName, '--agent', 'claude', '--model', 'claude-opus-5-5', '--effort', 'high',
+    `--prompt=/do-refine ABC-123\n${attended}`, '--setup', 'skip', '--linear-issue', 'ABC-123', '--json']]);
+});
+
+const bareCreate = ['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
+  '--branch', goodTask.branchName, '--setup', 'run', '--linear-issue', 'ABC-123', '--json'];
+const implementLaunch = (worktree: string) => ['agent', 'launch', '--agent', 'claude', '--worktree', `path:${worktree}`,
+  '--model', 'claude-opus-5-5', '--effort', 'high',
+  '--prompt', '/do-implement ABC-123\nDelegated run: nobody is watching this session.', '--json'];
+
+test('with leanSettings set, a fresh implement launch creates the worktree without an agent, writes the file, then launches the agent', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+  const calls = f.argv.filter((args) => args[0] === 'agent' || (args[0] === 'worktree' && args[1] === 'create'));
+  assert.deepEqual(calls, [bareCreate, implementLaunch(fixture.worktree)]);
+  assert.deepEqual(JSON.parse(f.seenAtLaunch[0]!.settings!), sampleLeanSettings);
+  assert.equal(fixture.git(fixture.worktree, 'status', '--porcelain'), '');
+  // The record, the thought, the watch and the rename are the single call's.
+  assert.deepEqual(f.argv.at(-1), renamed(fixture.worktree, '🛠️ abc-123-do-the-thing'));
+  assert.deepEqual(f.updates, [['thought', '🛠️ Started Claude Opus 5.5 in Orca on `someone/abc-123-do-the-thing`. Pinned.']]);
+  assert.deepEqual(readWatches(f.deps)['session-1']?.launch, { repo: 'owner/repo', branch: goodTask.branchName });
+  assert.equal(JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'].launched, true);
+});
+
+test('a split launch records the branch from the create reply', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude, [createdAt(fixture.worktree, suffixed), ok]);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+  assert.deepEqual(readWatches(f.deps)['session-1']?.launch, { repo: 'owner/repo', branch: suffixed });
+});
+
+test('with no leanSettings set, a fresh implement launch is the single create call', async () => {
+  const f = await retryFakes({ worktrees: [] });
+  assert.equal(await handleJob(config, f.deps, await f.claim()), 'launched');
+  assert.deepEqual(agentLaunches(f.argv), []);
+  assert.deepEqual(worktreeCreates(f.argv), [['worktree', 'create', '--name', 'abc-123-do-the-thing', '--repo', 'path:/repos/repo',
+    '--branch', goodTask.branchName, '--agent', 'claude', '--model', 'claude-opus-5-5', '--effort', 'high',
+    '--prompt=/do-implement ABC-123\nDelegated run: nobody is watching this session.', '--setup', 'run', '--linear-issue', 'ABC-123', '--json']]);
+});
+
+test('a failed agent launch after a successful create is refused with a retry message, and delegating again launches into the worktree', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude, [createdAt(fixture.worktree), orcaError('agent_failed')]);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'orca-agent_failed');
+  assert.deepEqual(f.updates, [['error',
+    "Orca couldn't start the agent (`agent_failed`). Check Orca on Example Mac. Fix it and delegate again to retry."]]);
+  // A reclaim of this launch must not take the worktree as proof the agent started.
+  assert.equal(JSON.parse(readFileSync(f.deps.launches, 'utf8'))['session-1'].reused, true);
+
+  await f.inbox.delegate(2);
+  const again = await retryFakes({ worktrees: [{ ...matchingWorktree, path: fixture.worktree }], shared: f.inbox });
+  assert.equal(await handleJob(leanConfig, again.deps, await again.claim()), 'launched');
+  assert.deepEqual(worktreeCreates(again.argv), []);
+  assert.deepEqual(agentLaunches(again.argv), [implementLaunch(fixture.worktree)]);
+});
+
+test('a lost split-launch reply is replayed once by its id, never as a fresh launch', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude, [createdAt(fixture.worktree), lostLaunch(), ok]);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+  const first = implementLaunch(fixture.worktree);
+  assert.deepEqual(agentLaunches(f.argv), [first, [...first, '--retry-launch', '1800000000000-0123456789abcdef0123456789abcdef']]);
+  assert.equal(worktreeCreates(f.argv).length, 1);
+});
+
+test('a failed bare create launches no agent', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude, [orcaError('worktree_conflict')]);
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'orca-worktree_conflict');
+  assert.deepEqual(agentLaunches(f.argv), []);
+});
+
+test('the split launch gives its agent launch only the time the create left of the single call\'s allowance', async () => {
+  const fixture = gitWorktreeFixture();
+  const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude);
+  let now = 1_800_000_000_000;
+  f.deps.now = () => now;
+  const timeouts: number[] = [];
+  const exec = f.deps.exec;
+  f.deps.exec = async (file, args, timeout, options) => {
+    if (args[0] === 'agent' || args[1] === 'create') timeouts.push(timeout);
+    if (args[1] === 'create') now += 30_000;
+    return exec(file, args, timeout, options);
+  };
+  assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+  assert.deepEqual(timeouts, [120_000, 90_000]);
+});
+
+for (const [label, arrange] of [
+  ['its Orca settings', (): unknown => ({ ...registeredRepo, hookSettings: { setupAgentStartupPolicy: 'wait-for-setup' } })],
+  ['its orca.yaml', (): unknown => {
+    const path = mkdtempSync(join(tmpdir(), 'runner-checkout-'));
+    writeFileSync(join(path, 'orca.yaml'), 'scripts:\n  setup: ./scripts/setup\nsetupAgentStartupPolicy: wait-for-setup\n');
+    return { ...registeredRepo, path };
+  }],
+] as const) {
+  test(`a repo that holds the agent for setup in ${label} keeps the single create call, which is the only launch Orca holds`, async () => {
     const fixture = gitWorktreeFixture();
-    const beforeExclude = readFileSync(fixture.exclude, 'utf8');
-    const f = await leanFakes(kind, fixture.worktree, fixture.exclude);
-    assert.equal(await handleJob({ ...config, leanSettings: sampleLeanSettings }, f.deps, await f.claim()), 'launched');
+    const repo = arrange() as typeof registeredRepo;
+    const f = await leanFakes('fresh-implement', fixture.worktree, fixture.exclude);
+    const exec = f.deps.exec;
+    f.deps.exec = async (file, args, timeout, options) => {
+      if (args[0] === 'repo' && args[1] === 'list') { f.argv.push(args); return { stdout: repoList([repo]) }; }
+      if (args[0] === 'repo' && args[1] === 'show') { f.argv.push(args); return { stdout: JSON.stringify({ ok: true, result: { repo: { id: 'repo-1', path: repo.path } } }) }; }
+      return exec(file, args, timeout, options);
+    };
+    assert.equal(await handleJob(leanConfig, f.deps, await f.claim()), 'launched');
+    assert.deepEqual(agentLaunches(f.argv), []);
+    assert.ok(worktreeCreates(f.argv)[0]!.includes('--agent'));
     assert.equal(fs.existsSync(join(fixture.worktree, '.claude', 'settings.local.json')), false);
-    assert.equal(readFileSync(fixture.exclude, 'utf8'), beforeExclude);
+    assert.ok(f.logs.some((entry) => entry.outcome === 'lean-settings-skipped-setup-wait'));
   });
 }
 
