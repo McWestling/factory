@@ -13,7 +13,7 @@ The skills hold the procedure. This file holds only the values they look up, und
 - **Select fields:** pass a field selection on every retrieve, search and list call. To read an issue, pass this `selectByType` to `RetrieveEntities`, with no `DescribeEntityTypes` call first:
   `{"Issue": {"title": true, "url": true, "description": true, "status": true, "assignee": true, "delegate": true, "labels": true, "project": true, "relations": true, "comments": {"limit": 10}}}`
 - **Fetch once:** don't re-fetch fields or pages already read this session, unless time has passed and you are about to change the entity. When something is missing, request only that.
-- **Window long lists:** comments come oldest first. When `hasMore` is true, read the newest ten with `"offset": <max(10, totalCount - 10)>`. Read further back only when the brief or a comment points there.
+- **Window long lists:** comments come oldest first. When `hasMore` is true, fetch the tail with `"offset": <max(10, totalCount - 10)>` before reading any. Read the newest ten across both pages, newest first. Read further back only when the brief or a comment points there.
 
 ## Team
 
