@@ -1605,3 +1605,13 @@ test('do-implement and do-review keep Merge Danger correct through later PR body
   assert.doesNotMatch(loop, /--json body/, 'do-review must cite the live-body rule, not copy it');
   assert.match(loop, /^After round 3[^\n]*correcting Merge Danger reasons/m, 'do-review must still allow the reason fix after round 3');
 });
+
+test('do-implement, do-review and the launched reviewer read code in ranges', () => {
+  const context = read('skills/do-implement/SKILL.md').match(/^5\. \*\*Context\.\*\*[^\n]*/m)?.[0] ?? '';
+  const brief = read('skills/do-review/SKILL.md').split(/^## 2\. Brief the reviewer$/m)[1]?.split(/^## /m)[0] ?? '';
+  // The reviewer sees only the text below the line, so the rule must be in it.
+  const reviewer = read('skills/do-review/reviewer-brief.md').split(/^---$/m)[1]?.split(/^## Rules$/m)[1]?.split(/^## /m)[0] ?? '';
+  for (const [name, text] of Object.entries({ 'do-implement Context': context, 'do-review step 2': brief, 'reviewer-brief.md Rules': reviewer })) {
+    assert.match(text, /search first[^\n]*range you need[^\n]*`cat`[^\n]*`sed`[^\n]*whole file only when it's short or [^\n]*most of it/i, `${name} must say to search first and read only the range needed`);
+  }
+});

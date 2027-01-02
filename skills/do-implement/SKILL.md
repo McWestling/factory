@@ -44,7 +44,7 @@ b=$(git branch --show-current) && [ -n "$b" ] && orca worktree set --worktree cu
 
    **Resuming:** if the issue already has your branch or PR, check it out and carry on from where it stands, usually [Build](#4-build) or [the hosted checks](#10-work-the-hosted-checks). A PR that is only behind the default branch needs nothing new: when its head's checks have passed, go straight to the [final check](#final-check). Any change you do push still goes through [step 8](#8-verify-and-push), which brings in the latest default branch. Don't open a second PR.
 4. **Repo.** Read the repo tag from the description. If it has none, resolve it per **Repo routing** and add the tag before starting, as the first line of the **Agent brief**, where [brief-template.md](../do-refine/brief-template.md) puts it. Check that this checkout's `origin` is that repo, and run the cross-check **Repo routing** gives. If the repo can't be resolved, isn't this checkout, or anything disagrees, stop and report which repo the issue needs, following the stop rule in [Delegated runs](#delegated-runs) when delegated. Never guess, and never work in another repo.
-5. **Context.** Read the brief's Context, the decisions and specs it links, and the files on its **Touches:** line. Use the repo's domain language if it keeps a glossary.
+5. **Context.** Read the brief's Context, the decisions and specs it links, and the code on its **Touches:** line. Use the repo's domain language if it keeps a glossary. When reading code, here and in later steps, search first, then read only the range you need, in shell reads (`cat`, `sed`) as well as the host's file tool. Read a whole file only when it's short or you're changing most of it.
 
 ## 2. Claim
 
