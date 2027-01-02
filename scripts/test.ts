@@ -1,6 +1,6 @@
 // The full check: every test in the repo. Run `npm test` from the root before every push; CI runs the same.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, openSync, closeSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,21 +39,30 @@ const suites: [string, string[], string?][] = [
 ];
 
 // A passing suite prints only its name; a failing one prints everything it wrote. Hosted CI logs keep it all.
-// The output goes through a file, which keeps stdout and stderr in order and has no size limit.
 const quiet = !process.env.GITHUB_ACTIONS;
-const logs = mkdtempSync(join(tmpdir(), 'factory-test-'));
-const log = join(logs, 'suite.log');
+// A file keeps stdout and stderr in order and has no size limit. It is unlinked while open, so an interrupted run leaves nothing.
+function openLog() {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
+  const log = join(dir, 'suite.log');
+  const fds = { write: openSync(log, 'w'), read: openSync(log, 'r') };
+  rmSync(dir, { recursive: true });
+  return fds;
+}
 const failed: string[] = [];
 for (const [name, [cmd, ...args], skip] of suites) {
   if (skip) { console.log(`== ${name}: skipped, ${skip}`); continue; }
   console.log(`== ${name}`);
-  const out = quiet ? openSync(log, 'w') : 'inherit';
+  const log = quiet ? openLog() : undefined;
+  const out = log?.write ?? 'inherit';
   const passed = spawnSync(cmd, args, { cwd: root, stdio: ['inherit', out, out] }).status === 0;
-  if (out !== 'inherit') closeSync(out);
-  if (passed) continue;
-  failed.push(name);
-  if (quiet) console.log(readFileSync(log, 'utf8'));
+  if (!passed) failed.push(name);
+  if (!log) continue;
+  if (!passed) {
+    spawnSync('cat', { stdio: [log.read, 'inherit', 'inherit'] });
+    console.log();
+  }
+  closeSync(log.write);
+  closeSync(log.read);
 }
-rmSync(logs, { recursive: true, force: true });
 console.log(failed.length ? `Failed: ${failed.join(', ')}` : 'All checks passed.');
 process.exitCode = failed.length ? 1 : 0; // process.exit() would cut off output still being written to a pipe
