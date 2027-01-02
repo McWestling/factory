@@ -1,7 +1,7 @@
 #!/bin/sh
 # Self-check for dev-port: sh skills/do-repo-setup/dev-port.test.sh
 # Uses a temporary XDG_STATE_HOME and temporary git repos. Assumes nothing
-# else on this machine is listening on 20000-20029 or 21000.
+# else on this machine is listening on 20000-20029 or 21000. Client ports 55002 and 55003 must be free.
 set -eu
 
 script="$(cd "$(dirname "$0")" && pwd)/dev-port"
@@ -24,14 +24,31 @@ repo a
 repo b
 mkdir -p "$(dirname "$registry")"
 printf '%s 55000\n%s 55010\n' "$tmp/a" "$tmp/b" > "$registry"
-[ "$(port_in a)" = 20000 ] || fail "move old registrations below temporary ports"
-python3 - <<'PYTHON'
+base=$(port_in a)
+[ "$base" = 20000 ] || fail "move old registrations below temporary ports"
+python3 - "$base" <<'PYTHON'
+import errno
 import socket
+import sys
 
-servers = [socket.create_server(("127.0.0.1", port)) for port in (20000, 20001)]
-client = socket.socket()
-client.connect(servers[1].getsockname())
-servers.append(socket.create_server(("127.0.0.1", 20002)))
+host = "127.0.0.1"
+base = int(sys.argv[1])
+app = socket.create_server((host, base))
+db = socket.create_server((host, base + 1))
+# Pin the two source ports from the Linux reproduction without changing host settings.
+clients = [socket.create_connection(db.getsockname(), source_address=(host, port))
+           for port in (55002, 55003)]
+legacy = socket.socket()
+try:
+    legacy.bind((host, 55002))
+except OSError as error:
+    if error.errno != errno.EADDRINUSE:
+        raise
+else:
+    raise AssertionError("expected a collision on the legacy browser port")
+browser = socket.socket()
+browser.bind((host, base + 2))
+browser.listen()
 PYTHON
 [ "$(port_in a)" = 20000 ] || fail "same worktree should get the same port"
 [ "$(port_in b)" = 20010 ] || fail "second worktree should get 20010"
@@ -44,7 +61,7 @@ grep -q "^$tmp/a " "$registry" && fail "removed worktree should be pruned"
 echo "ok: removed worktree's block reused"
 
 rm -rf "$tmp/b" "$tmp/c"
-nc -l 127.0.0.1 20002 >/dev/null 2>&1 &
+nc -l 127.0.0.1 20004 >/dev/null 2>&1 &
 listener=$!
 nc -6 -l ::1 20019 >/dev/null 2>&1 &
 listener="$listener $!"
