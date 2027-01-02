@@ -9,6 +9,11 @@ The skills hold the procedure. This file holds only the values they look up, und
 - **Tool:** Linear, workspace **McWestling**.
 - **Access:** Linear MCP only. It is unavailable only if `GetCurrentUser` fails.
 - **Tools:** `GetCurrentUser`, `DescribeEntityTypes`, `RetrieveEntities`, `SearchEntities`, `ListTeams`, `ListIssueLabels`, `CreateIssueLabel`, `ListInitiativesInView`, `UpdateInitiative`, `ListIssueViews`, `ListProjectViews`, `ListDocuments`, `CreateDocument`, `UpdateDocument`, `ListIssues`, `CreateIssue`, `UpdateIssue`, `PostComment`, `ListProjects`, `CreateProject`, and `UpdateProject`. Prefix each with your agent's Linear MCP server prefix (for example `mcp__linear__` in Codex or `mcp__claude_ai_Linear__` in Claude Code) and load by exact name; do not search the tool catalog by keyword.
+- **Load once:** load every Linear tool schema the session needs in one lookup, by exact name.
+- **Select fields:** pass a field selection on every retrieve, search and list call. To read an issue, pass this `selectByType` to `RetrieveEntities`, with no `DescribeEntityTypes` call first:
+  `{"Issue": {"title": true, "url": true, "description": true, "status": true, "assignee": true, "delegate": true, "labels": true, "project": true, "relations": true, "comments": {"limit": 10}}}`
+- **Fetch once:** don't re-fetch fields or pages already read this session, unless time has passed and you are about to change the entity. When something is missing, request only that.
+- **Window long lists:** comments come oldest first. When `hasMore` is true, fetch the tail with `"offset": <max(10, totalCount - 10)>` before reading any. Read the newest ten across both pages, newest first. Read further back only when the brief or a comment points there.
 
 ## Team
 
